@@ -38,7 +38,9 @@ Vercel → **Add New → Project** → Import `M2MROOM` จาก GitHub
 | Project Name | `m2mroom-api` |
 | Root Directory | `backend` |
 | Framework Preset | Other |
-| Build Command | ปล่อยว่าง (ระบบใช้ `npm run vercel-build` อัตโนมัติ = สร้าง Prisma Client + สร้าง/อัปเดตตาราง) |
+| Build Command | ปล่อยว่าง (ระบบใช้ `npm run vercel-build` อัตโนมัติ = สร้าง Prisma Client) |
+
+API ทำงานที่ region Singapore (`sin1`) ใกล้ฐานข้อมูล — ตั้งไว้ใน `backend/vercel.json` แล้ว · การสร้าง/อัปเดตตารางทำจากเครื่องตัวเอง (ข้อ 4) เพราะเครื่อง build ของ Vercel อยู่สหรัฐฯ และเชื่อมฐานข้อมูลที่สิงคโปร์ไม่ทันเวลา
 
 Environment Variables (ตั้งทั้ง Production และ Preview โดยใช้ฐานข้อมูลคนละตัว):
 
@@ -74,23 +76,17 @@ Preview ของ frontend ให้ชี้ `VITE_API_URL` ไปที่ bac
 
 ไฟล์ [`frontend/vercel.json`](../frontend/vercel.json) ตั้งให้ทุก path ส่งกลับ `index.html` แล้ว (จำเป็นสำหรับ React Router)
 
-## 4) ข้อมูลเริ่มต้น
+## 4) สร้างตารางและข้อมูลเริ่มต้น (จากเครื่องตัวเอง)
 
-รันจากเครื่องตัวเอง โดยชี้ไปที่ฐานข้อมูลบน Supabase ชั่วคราว (สร้างไฟล์ `backend/.env.supabase` ห้าม commit):
+ใส่ `DATABASE_URL` และ `DIRECT_URL` ของ Supabase ในไฟล์ `backend/.env.vercel` (ไฟล์นี้ถูก .gitignore ไว้ ห้าม commit) แล้วรันอย่างใดอย่างหนึ่ง:
 
-**Staging** — ใส่ข้อมูลตัวอย่างทั้งหมด (ล้างข้อมูลเดิม!):
+| คำสั่ง (ในโฟลเดอร์ `backend`) | ทำอะไร |
+|---|---|
+| `npm run remote:push` | สร้าง/อัปเดตตารางอย่างเดียว (รันใหม่ทุกครั้งที่แก้ `schema.prisma`) |
+| `npm run remote:seed` | ตาราง + ข้อมูลตัวอย่างทั้งหมด — **ล้างข้อมูลเดิม** ใช้กับ staging เท่านั้น |
+| `npm run remote:admin -- you@domain.com รหัสผ่าน` | ตาราง + Super Admin + แพ็กเกจเริ่มต้น — ใช้กับ production |
 
-```powershell
-cd backend; node --env-file=.env.supabase prisma/seed.js
-```
-
-**Production** — สร้างเฉพาะ Super Admin + แพ็กเกจเริ่มต้น (ห้ามรัน seed):
-
-```powershell
-cd backend; node --env-file=.env.supabase scripts/create-admin.js you@yourdomain.com รหัสผ่านที่ปลอดภัย
-```
-
-> หรือตั้ง `DATABASE_URL` / `DIRECT_URL` ใน terminal แล้วรัน `node prisma/seed.js` / `node scripts/create-admin.js ...` ตรง ๆ ก็ได้
+สคริปต์ ([`backend/scripts/remote-setup.js`](../backend/scripts/remote-setup.js)) สลับกลับเป็น SQLite สำหรับพัฒนาบนเครื่องให้อัตโนมัติเมื่อเสร็จ
 
 ## 5) โดเมนของตัวเอง (ไม่บังคับ)
 
