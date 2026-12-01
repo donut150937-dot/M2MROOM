@@ -3,6 +3,8 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { HttpError } from './lib/http.js';
+import { prisma } from './db.js';
+import { sweep, sweepOnRequest } from './services/sweep.js';
 import authRoutes from './routes/auth.routes.js';
 import publicRoutes from './routes/public.routes.js';
 import ownerRoutes from './routes/owner.routes.js';
@@ -12,9 +14,19 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.use(cors({ origin: config.corsOrigin }));
-  app.use(express.json({ limit: '6mb' })); // สลิป/รูปส่งเป็น data URL
+  app.use(express.json({ limit: '4mb' })); // สลิป/รูปส่งเป็น data URL (Vercel จำกัดคำขอไม่เกิน 4.5 MB)
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, time: new Date().toISOString() }));
+
+  // Vercel Cron เรียกพร้อม header Authorization: Bearer <CRON_SECRET>
+  app.get('/api/cron/sweep', async (req, res, next) => {
+    try {
+      if (!config.cronSecret || req.headers.authorization !== `Bearer ${config.cronSecret}`) throw new HttpError(401, 'unauthorized');
+      res.json({ cancelled: await sweep(prisma) });
+    } catch (e) { next(e); }
+  });
+  app.use('/api', sweepOnRequest(prisma));
+
   app.use('/api/auth', authRoutes);
   app.use('/api/public', publicRoutes);
   app.use('/api/owner', ownerRoutes);

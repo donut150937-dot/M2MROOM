@@ -15,7 +15,12 @@ export async function loadCtx(prisma, tenantId, opts = {}) {
     prisma.roomType.findMany({ where: { tenantId }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }),
     prisma.room.findMany({ where: { tenantId } }),
     prisma.booking.findMany({
-      where: { tenantId, status: { in: LIVE_STATUSES }, ...(from && to ? { checkin: { lt: to }, checkout: { gt: from } } : {}) },
+      where: {
+        tenantId, status: { in: LIVE_STATUSES },
+        // การจองที่หมดเวลาชำระแล้ว ไม่ถือว่าจองห้อง แม้งานยกเลิกอัตโนมัติยังไม่ได้ทำงาน
+        NOT: { status: 'pending_payment', holdUntil: { lte: new Date() } },
+        ...(from && to ? { checkin: { lt: to }, checkout: { gt: from } } : {}),
+      },
       include: { items: { orderBy: { sort: 'asc' } } },
     }),
     prisma.block.findMany({ where: { tenantId, ...dateFilter } }),

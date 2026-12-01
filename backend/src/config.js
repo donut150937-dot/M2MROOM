@@ -16,6 +16,7 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
   showDemoAccounts: process.env.SHOW_DEMO_ACCOUNTS === 'true',
+  cronSecret: process.env.CRON_SECRET || '',
   platform: process.env.PLATFORM_NAME || 'HotelHub',
   domain: process.env.PLATFORM_DOMAIN || 'hotelhub.app',
 };

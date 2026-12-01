@@ -14,7 +14,9 @@
     "db:seed": "node prisma/seed.js",
     "db:reset": "node scripts/set-db-provider.js && prisma db push --force-reset && node prisma/seed.js",
     "db:studio": "prisma studio",
-    "setup": "npm run db:push && npm run db:seed"
+    "setup": "npm run db:push && npm run db:seed",
+    "vercel-build": "node scripts/set-db-provider.js && prisma generate && prisma db push --skip-generate",
+    "create-admin": "node scripts/create-admin.js"
   },
   "dependencies": {
     "@prisma/client": "~6.19.3",

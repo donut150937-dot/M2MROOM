@@ -89,4 +89,4 @@ npm run dev
 
 - [docs/API.md](docs/API.md) — รายการ REST API ทั้งหมด
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) — ขั้นตอนพัฒนา, Git workflow, แก้ไขก่อนขึ้นจริง
-- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — นำขึ้นออนไลน์ (GitHub → Render/Neon/Vercel)
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — นำขึ้นออนไลน์ (GitHub → Supabase + Vercel)

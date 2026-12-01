@@ -1,65 +1,116 @@
-# นำขึ้นออนไลน์
+# นำขึ้นออนไลน์ (Supabase + Vercel)
 
-แนะนำชุดที่มีแพ็กเกจฟรีสำหรับเริ่มต้น (เปลี่ยนผู้ให้บริการได้ เพราะ FN/BN แยกกัน):
+| ส่วน | ใช้อะไร | หมายเหตุ |
+|---|---|---|
+| ฐานข้อมูล PostgreSQL | [Supabase](https://supabase.com) | ภายหลังใช้ Supabase Storage เก็บรูปสลิป/รูปห้องได้ |
+| Backend (API) | [Vercel](https://vercel.com) โปรเจค `backend` | รันแบบ serverless ผ่าน [`backend/api/index.js`](../backend/api/index.js) |
+| Frontend (เว็บ) | Vercel โปรเจค `frontend` | React build เป็นไฟล์ static |
 
-| ส่วน | ผู้ให้บริการ (ตัวอย่าง) |
-|---|---|
-| ฐานข้อมูล PostgreSQL | [Neon](https://neon.tech) หรือ [Supabase](https://supabase.com) |
-| Backend API | [Render](https://render.com) Web Service |
-| Frontend | [Vercel](https://vercel.com) หรือ Render Static Site |
+ทั้ง 2 โปรเจคบน Vercel ผูกกับ GitHub repo เดียวกัน (แยกด้วย Root Directory) จึง deploy อัตโนมัติทุกครั้งที่ push
 
-ทำ 2 ชุด: **Staging** (จาก branch `develop`) และ **Production** (จาก branch `main`) แต่ละชุดใช้ฐานข้อมูลแยกกัน
+## แยก Staging กับ Production (แก้ไขได้ก่อนขึ้นจริง)
 
-## 1) ฐานข้อมูล
+| | Branch | Vercel | Supabase |
+|---|---|---|---|
+| **Production** (ลูกค้าใช้จริง) | `main` | Production deployment | โปรเจค `m2mroom-prod` |
+| **Staging / Preview** (ทดสอบ) | `develop` และ branch อื่น | Preview deployment | โปรเจค `m2mroom-staging` |
 
-สร้างฐานข้อมูล PostgreSQL แล้วคัดลอก connection string (`postgresql://...?sslmode=require`)
+Vercel ตั้ง Environment Variables แยกเป็น **Production** กับ **Preview** ได้ ให้ Preview ชี้ไปที่ฐานข้อมูล staging เสมอ จะได้ทดสอบโดยไม่กระทบข้อมูลจริง
 
-## 2) Backend (Render → New → Web Service → เลือก repo จาก GitHub)
+---
+
+## 1) Supabase — สร้างฐานข้อมูล
+
+1. สร้างโปรเจคที่ https://supabase.com/dashboard (เลือก Region: **Southeast Asia (Singapore)**) จดรหัสผ่านฐานข้อมูลไว้
+2. ไปที่ปุ่ม **Connect** → แท็บ **ORMs** → **Prisma** จะได้ 2 ค่า:
+   - `DATABASE_URL` — Transaction pooler **พอร์ต 6543** (ต่อท้ายด้วย `?pgbouncer=true&connection_limit=1`)
+   - `DIRECT_URL` — **พอร์ต 5432** (ใช้ตอนสร้างตาราง)
+3. ทำซ้ำอีกโปรเจคสำหรับ staging
+
+> ทำไมต้อง 2 URL: serverless เปิดการเชื่อมต่อใหม่บ่อย จึงต้องผ่าน pooler (6543) ส่วนการสร้าง/แก้ตารางต้องใช้การเชื่อมต่อตรง (5432)
+
+## 2) Vercel — Backend (API)
+
+Vercel → **Add New → Project** → Import `M2MROOM` จาก GitHub
 
 | ช่อง | ค่า |
 |---|---|
+| Project Name | `m2mroom-api` |
 | Root Directory | `backend` |
-| Build Command | `npm install && npm run db:push` |
-| Start Command | `npm start` |
-| Branch | `main` (production) / `develop` (staging) |
+| Framework Preset | Other |
+| Build Command | ปล่อยว่าง (ระบบใช้ `npm run vercel-build` อัตโนมัติ = สร้าง Prisma Client + สร้าง/อัปเดตตาราง) |
 
-Environment variables:
+Environment Variables (ตั้งทั้ง Production และ Preview โดยใช้ฐานข้อมูลคนละตัว):
 
 | ตัวแปร | ค่า |
 |---|---|
-| `NODE_ENV` | `production` |
-| `DATABASE_URL` | connection string จากข้อ 1 (ระบบสลับ provider เป็น postgresql ให้อัตโนมัติ) |
-| `JWT_SECRET` | ค่าสุ่มยาว ๆ (ห้ามใช้ค่าตัวอย่าง — เซิร์ฟเวอร์จะไม่ยอมเริ่ม) |
-| `CORS_ORIGIN` | URL ของ frontend เช่น `https://hotelhub.vercel.app` |
-| `SHOW_DEMO_ACCOUNTS` | `false` |
+| `DATABASE_URL` | จาก Supabase (พอร์ต 6543 + `?pgbouncer=true&connection_limit=1`) |
+| `DIRECT_URL` | จาก Supabase (พอร์ต 5432) |
+| `JWT_SECRET` | ค่าสุ่มยาว ๆ — สร้างด้วยคำสั่งด้านล่าง |
+| `CRON_SECRET` | ค่าสุ่มอีกตัว (Vercel Cron ใช้เรียก `/api/cron/sweep`) |
+| `CORS_ORIGIN` | URL ของ frontend เช่น `https://m2mroom.vercel.app` (ใส่หลายค่าคั่นด้วย `,` ได้) |
+| `SHOW_DEMO_ACCOUNTS` | `false` (Production) · `true` ได้บน Preview |
+| `TZ` | `Asia/Bangkok` |
 
-ครั้งแรกถ้าต้องการข้อมูลตัวอย่างบน **staging**: รัน `npm run db:seed` จาก Render Shell (ห้ามรันบน production — จะล้างข้อมูลทั้งหมด)
+สร้างค่าสุ่ม:
 
-สร้าง Super Admin บน production (รันครั้งเดียวจาก Render Shell — สร้างแพ็กเกจเริ่มต้นให้ด้วย):
-
+```powershell
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
-node scripts/create-admin.js you@yourdomain.com รหัสผ่านที่ปลอดภัย
-```
 
-## 3) Frontend (Vercel → Add New Project → เลือก repo)
+Deploy แล้วทดสอบ: เปิด `https://m2mroom-api.vercel.app/api/health` ต้องเห็น `{"ok":true,...}`
+
+## 3) Vercel — Frontend (เว็บ)
+
+Add New → Project → Import repo เดิมอีกครั้ง
 
 | ช่อง | ค่า |
 |---|---|
+| Project Name | `m2mroom` |
 | Root Directory | `frontend` |
-| Build Command | `npm run build` |
-| Output Directory | `dist` |
-| Environment variable | `VITE_API_URL` = URL ของ backend เช่น `https://hotelhub-api.onrender.com` |
+| Framework Preset | Vite (ตรวจให้อัตโนมัติ) |
+| Environment Variable | `VITE_API_URL` = URL ของ backend เช่น `https://m2mroom-api.vercel.app` |
 
-เพราะเป็น SPA ต้องให้ทุก path ส่งกลับ `index.html` — ไฟล์ [`frontend/vercel.json`](../frontend/vercel.json) ตั้งไว้แล้ว
+Preview ของ frontend ให้ชี้ `VITE_API_URL` ไปที่ backend Preview (staging) และเพิ่ม URL preview ของ frontend ใน `CORS_ORIGIN` ของ backend Preview
 
-## 4) โดเมนของตัวเอง
+ไฟล์ [`frontend/vercel.json`](../frontend/vercel.json) ตั้งให้ทุก path ส่งกลับ `index.html` แล้ว (จำเป็นสำหรับ React Router)
 
-ตั้ง DNS ของโดเมนให้ชี้ไปที่ Vercel (เว็บ) และ Render (API เช่น `api.โดเมน`) แล้วอัปเดต `CORS_ORIGIN` และ `VITE_API_URL`
+## 4) ข้อมูลเริ่มต้น
+
+รันจากเครื่องตัวเอง โดยชี้ไปที่ฐานข้อมูลบน Supabase ชั่วคราว (สร้างไฟล์ `backend/.env.supabase` ห้าม commit):
+
+**Staging** — ใส่ข้อมูลตัวอย่างทั้งหมด (ล้างข้อมูลเดิม!):
+
+```powershell
+cd backend; node --env-file=.env.supabase prisma/seed.js
+```
+
+**Production** — สร้างเฉพาะ Super Admin + แพ็กเกจเริ่มต้น (ห้ามรัน seed):
+
+```powershell
+cd backend; node --env-file=.env.supabase scripts/create-admin.js you@yourdomain.com รหัสผ่านที่ปลอดภัย
+```
+
+> หรือตั้ง `DATABASE_URL` / `DIRECT_URL` ใน terminal แล้วรัน `node prisma/seed.js` / `node scripts/create-admin.js ...` ตรง ๆ ก็ได้
+
+## 5) โดเมนของตัวเอง (ไม่บังคับ)
+
+Vercel → Project → Settings → Domains: เพิ่ม `m2mroom.com` ให้ frontend และ `api.m2mroom.com` ให้ backend แล้วอัปเดต `CORS_ORIGIN` และ `VITE_API_URL`
+
+---
+
+## ข้อจำกัดของ Vercel ที่ควรรู้
+
+- **ขนาดคำขอไม่เกิน 4.5 MB** — หน้าเว็บย่อรูปสลิปก่อนส่ง (ประมาณ 100–400 KB) จึงไม่มีปัญหา
+- **Cold start** — คำขอแรกหลังไม่มีคนใช้สักพักอาจช้า 1–2 วินาที
+- **Cron แพ็กเกจฟรีรันได้วันละครั้ง** — ไม่เป็นไร เพราะระบบยกเลิกการจองที่หมดเวลาชำระทุกครั้งที่มีคนใช้งาน API (ไม่เกิน 1 ครั้ง/นาที) และการคำนวณห้องว่างไม่นับการจองที่หมดเวลาอยู่แล้ว
+- **ไม่มีดิสก์ถาวร** — ห้ามใช้ SQLite บน Vercel ต้องใช้ Supabase เท่านั้น
 
 ## ก่อนเปิดใช้งานจริง (checklist)
 
-- [ ] `JWT_SECRET` เป็นค่าสุ่มใหม่ และ `SHOW_DEMO_ACCOUNTS=false`
-- [ ] ย้ายรูปสลิป/รูปห้องจากฐานข้อมูลไปเก็บที่ object storage (ดู ROADMAP)
+- [ ] `JWT_SECRET`, `CRON_SECRET` เป็นค่าสุ่มใหม่ และ `SHOW_DEMO_ACCOUNTS=false` บน Production
+- [ ] Production กับ Preview ใช้ฐานข้อมูล Supabase คนละโปรเจค
+- [ ] ย้ายรูปสลิป/รูปห้องไปเก็บที่ Supabase Storage (ดู [ROADMAP](ROADMAP.md))
 - [ ] ต่อระบบส่งอีเมล/LINE จริง (`backend/src/services/notify.js`)
-- [ ] ตั้ง backup ฐานข้อมูลอัตโนมัติ
-- [ ] ทดสอบบน staging ครบทุก flow ก่อน merge เข้า `main`
+- [ ] เปิด backup อัตโนมัติของ Supabase (แพ็กเกจ Pro) หรือ export ข้อมูลเป็นระยะ
+- [ ] ทดสอบบน Preview ครบทุก flow ก่อน merge `develop` → `main`
