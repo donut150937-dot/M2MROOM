@@ -50,7 +50,6 @@ Environment Variables (ตั้งทั้ง Production และ Preview โ
 | `CRON_SECRET` | ค่าสุ่มอีกตัว (Vercel Cron ใช้เรียก `/api/cron/sweep`) |
 | `CORS_ORIGIN` | URL ของ frontend เช่น `https://m2mroom.vercel.app` (ใส่หลายค่าคั่นด้วย `,` ได้) |
 | `SHOW_DEMO_ACCOUNTS` | `false` (Production) · `true` ได้บน Preview |
-| `TZ` | `Asia/Bangkok` |
 
 สร้างค่าสุ่ม:
 

@@ -1,7 +1,8 @@
 import 'dotenv/config';
 
-// ใช้เวลาไทยในการคำนวณ "วันนี้" (วันเช็คอิน/หมดอายุ) เว้นแต่ตั้ง TZ ไว้เอง
-process.env.TZ = process.env.TZ || 'Asia/Bangkok';
+// ใช้เวลาไทยในการคำนวณ "วันนี้" (วันเช็คอิน/หมดอายุ)
+// บังคับตั้งเสมอ เพราะ Vercel ตั้ง TZ=UTC ไว้และห้ามแก้ (ชื่อสงวน) · เปลี่ยนเขตเวลาได้ด้วย APP_TZ
+process.env.TZ = process.env.APP_TZ || 'Asia/Bangkok';
 
 const isProd = process.env.NODE_ENV === 'production';
 
