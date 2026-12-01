@@ -22,6 +22,8 @@ export const publicApi = {
   sendSlip: (slug, token, slip) => api.post(site(slug) + '/bookings/' + token + '/slip', { slip }, { auth: false }),
   cancel: (slug, token) => api.post(site(slug) + '/bookings/' + token + '/cancel', {}, { auth: false }),
   taxRequest: (slug, token, body) => api.post(site(slug) + '/bookings/' + token + '/tax-request', body, { auth: false }),
+  doc: (slug, token, no) => api.get(site(slug) + '/bookings/' + token + '/docs/' + encodeURIComponent(no), { auth: false }),
+  lineLoginPath: (slug) => site(slug) + '/line/login',
 };
 
 // หลังบ้านที่พัก
@@ -39,6 +41,11 @@ export const ownerApi = {
   checkout: (id, body) => api.post(`/owner/bookings/${id}/checkout`, body),
   refundDeposit: (id, body) => api.post(`/owner/bookings/${id}/deposit/refund`, body),
   addPayment: (id, body) => api.post(`/owner/bookings/${id}/payments`, body),
+  issueDoc: (id, body) => api.post(`/owner/bookings/${id}/docs`, body),
+  doc: (id, no) => api.get(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`),
+  sendDoc: (id, no) => api.post(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}/send`),
+  addPhoto: (typeId, body) => api.post(`/owner/room-types/${typeId}/photos`, body),
+  setPhotos: (typeId, ids) => api.put(`/owner/room-types/${typeId}/photos`, { ids }),
   availability: (ci, co) => api.get('/owner/availability' + qs({ ci, co })),
   createBooking: (body) => api.post('/owner/bookings', body),
   roomTypes: () => api.get('/owner/room-types'),

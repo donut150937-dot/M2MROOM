@@ -44,7 +44,7 @@ export default function Billing() {
               <label key={p.id} className="plan"><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="plan" checked={planId === p.id} onChange={() => setPlanId(p.id)} /><b>{p.name}</b></span><b>{money(p.price)}</b></span><span className="muted sm">{p.days} วัน · ≈ {money((p.price / p.days) * 30)}/เดือน</span></label>
             ))}</div>
             <div className="row" style={{ gap: 20 }}>
-              {pay.promptpay && <QR value={pay.promptpay + plan.price} size={140} />}
+              {pay.promptpay && <QR promptpay={pay.promptpay} amount={plan.price} size={140} />}
               <div className="stack-sm"><span className="muted">โอนเข้าบัญชี</span><b style={{ fontSize: 26 }}>{money(plan.price)}</b>{pay.promptpay && <span>พร้อมเพย์ <b>{pay.promptpay}</b></span>}{pay.accNo && <span>{pay.bank} <b>{pay.accNo}</b></span>}<span className="muted sm">{pay.accName}</span></div>
             </div>
             {pay.note && <p className="muted sm">{pay.note}</p>}

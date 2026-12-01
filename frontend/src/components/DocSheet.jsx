@@ -1,0 +1,64 @@
+// แผ่นเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี (ขนาด A4 สำหรับพิมพ์หรือบันทึกเป็น PDF)
+// ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
+import { th, fmt2, vatSplit, bahtText, PM, KD, kdBreak } from '../utils/format.js';
+import { PLATFORM, DOMAIN } from './PlatformHeader.jsx';
+
+export default function DocSheet({ view }) {
+  const { doc: d, seller: s, booking: b } = view;
+  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {}, kd = b.keyDep || { amount: 0 };
+  return (
+    <div className="docsheet">
+      <div className="dh">
+        <div>
+          <div className="dseller">{s.name}</div>
+          {s.address && <div className="dsm">{s.address}</div>}
+          {s.phone && <div className="dsm">โทร {s.phone}</div>}
+          {vat && <div className="dsm">เลขประจำตัวผู้เสียภาษี {s.taxId || '-'} · {s.branch}</div>}
+        </div>
+        <div className="dtitle">
+          <b>{d.title}</b><span className="dorig">ต้นฉบับ</span>
+          <table className="dmeta"><tbody>
+            <tr><td>เลขที่</td><td><b>{d.no}</b></td></tr>
+            <tr><td>วันที่</td><td>{th(d.at)}</td></tr>
+            <tr><td>อ้างอิงการจอง</td><td>{b.code}</td></tr>
+          </tbody></table>
+        </div>
+      </div>
+      <div className="dbuyer">
+        <div className="dsm">ลูกค้า / ผู้ซื้อ</div>
+        {d.type === 'tax' ? <>
+          <b>{by.name}</b><div>{by.address}</div>
+          {by.taxId && <div className="dsm">เลขประจำตัวผู้เสียภาษี {by.taxId}{by.branch && ' · ' + by.branch}</div>}
+          {by.phone && <div className="dsm">โทร {by.phone}</div>}
+        </> : <><b>{by.name || b.name}</b><div className="dsm">โทร {b.phone}</div></>}
+      </div>
+      <table className="ditems">
+        <thead><tr><th>#</th><th>รายการ</th><th className="r">จำนวน</th><th className="r">ราคา/หน่วย</th><th className="r">จำนวนเงิน (บาท)</th></tr></thead>
+        <tbody>{b.items.map((i, k) => (
+          <tr key={k}><td>{k + 1}</td><td>ค่าห้องพัก {i.typeName} ห้อง {i.roomNo}<div className="dsm">{th(b.checkin)} – {th(b.checkout)}</div></td>
+            <td className="r">{b.nights} คืน</td><td className="r">{fmt2(i.total / b.nights)}</td><td className="r">{fmt2(i.total)}</td></tr>
+        ))}</tbody>
+      </table>
+      <div className="dsum">
+        <div className="dwords">({bahtText(b.total)})</div>
+        <table className="dtotals"><tbody>
+          {vat && <><tr><td>มูลค่าสินค้า/บริการ (ไม่รวมภาษี)</td><td className="r">{fmt2(sp.base)}</td></tr><tr><td>ภาษีมูลค่าเพิ่ม 7%</td><td className="r">{fmt2(sp.vat)}</td></tr></>}
+          <tr className="dtot"><td>รวมทั้งสิ้น</td><td className="r">{fmt2(b.total)}</td></tr>
+        </tbody></table>
+      </div>
+      <div className="dpay"><b>การชำระเงิน</b>
+        {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} ({PM[p.method] || p.method})</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
+        {b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
+      </div>
+      {kd.amount > 0 && (
+        <div className="dnote">
+          {kd.label || 'เงินประกัน'} {fmt2(kd.amount)} บาท{(kd.items || []).length > 1 && ` (${kdBreak(kd.items, b.items.length)})`} — ไม่รวมในยอดข้างต้น (เงินมัดจำ คืนเมื่อเช็คเอาท์) · สถานะ: {KD[kd.status]}
+          {kd.refund && !kd.refund.forfeit && ` · คืน ${fmt2(kd.refund.amount)} บาท เมื่อ ${th(kd.refund.at)} (${PM[kd.refund.method]})`}
+          {kd.refund?.forfeit && ` · ไม่คืน เนื่องจาก${kd.refund.reason}`}
+        </div>
+      )}
+      <div className="dsign"><div><span />ผู้รับเงิน</div><div><span />ผู้มีอำนาจลงนาม</div></div>
+      <div className="dfoot">เอกสารนี้ออกโดยระบบ {PLATFORM} · {s.slug}.{DOMAIN}</div>
+    </div>
+  );
+}

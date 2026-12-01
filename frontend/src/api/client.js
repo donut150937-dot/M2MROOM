@@ -34,6 +34,11 @@ async function request(method, path, body, { auth = true } = {}) {
   return data;
 }
 
+// URL ของ API (ใช้เปิด popup LINE Login ฯลฯ)
+export const apiUrl = (path) => BASE + path;
+// URL รูปห้อง: รูปที่อัปโหลดเปิดผ่าน API · รูปตัวอย่างเก่าเป็น data URL
+export const photoUrl = (p) => (p?.url ? p.url : `${BASE}/public/photos/${p?.id}`);
+
 // สร้าง query string โดยตัดค่าว่างทิ้ง
 export function qs(params) {
   const p = new URLSearchParams();

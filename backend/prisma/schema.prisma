@@ -68,6 +68,7 @@ model Tenant {
   payments   SubscriptionPayment[]
   holds      Hold[]
   outbox     OutboxMessage[]
+  photos     Photo[]
 }
 
 // หมวดหมู่ห้อง เช่น "ห้องดีลักซ์"
@@ -192,6 +193,19 @@ model BookingItem {
   @@index([roomId])
 }
 
+// รูปภาพ (รูปห้อง) เก็บเป็นไฟล์ในฐานข้อมูล แล้วเปิดผ่าน /api/public/photos/:id (cache ได้ 1 ปี)
+// RoomType.photos เก็บเฉพาะ [{id,w,h,kb}] เพื่อให้ข้อมูลหน้าเว็บเบา
+model Photo {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@index([tenantId])
+}
+
 // ล็อกห้องชั่วคราวระหว่างลูกค้ากำลังชำระเงิน
 model Hold {
   key      String   @id // holdKey ของผู้เข้าชม (สุ่มจากฝั่งเว็บ)
@@ -232,6 +246,8 @@ model OutboxMessage {
   lines    Json
   link     String
   at       String
+  status   String   @default("simulated") // sent | failed | simulated (ยังไม่ได้ตั้งค่าผู้ให้บริการ)
+  error    String   @default("")
   ts       DateTime @default(now())
 
   @@index([tenantId, code])

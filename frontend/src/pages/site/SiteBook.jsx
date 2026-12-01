@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
+import { apiUrl } from '../../api/client.js';
 import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading } from '../../components/ui.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey } from './SiteLayout.jsx';
@@ -44,6 +45,22 @@ export default function SiteBook() {
     );
   }
 
+  // LINE Login จริง: เปิด popup → backend คุยกับ LINE → ส่ง lineToken กลับมาด้วย postMessage
+  function lineLogin() {
+    if (!nt.lineLogin) { setF((x) => ({ ...x, viaLine: true, lineName: x.name || 'ผู้เข้าพัก' })); return; } // โหมดจำลอง
+    const url = apiUrl(publicApi.lineLoginPath(slug));
+    const apiOrigin = new URL(url, window.location.href).origin;
+    const w = window.open(url, 'line-login', 'width=480,height=680');
+    if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่าง LINE — อนุญาต popup แล้วลองใหม่', true); return; }
+    const onMsg = (e) => {
+      if (e.origin !== apiOrigin || e.data?.type !== 'hotelhub-line') return;
+      window.removeEventListener('message', onMsg);
+      if (e.data.error) toast('เชื่อมต่อ LINE ไม่สำเร็จ', true);
+      else setF((x) => ({ ...x, viaLine: true, lineName: e.data.name, lineToken: e.data.token }));
+    };
+    window.addEventListener('message', onMsg);
+  }
+
   const removeRoom = (id) => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${ids.filter((x) => x !== id).join(',')}`);
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
@@ -82,8 +99,8 @@ export default function SiteBook() {
             {nt.line && <>
               <Check label={<>LINE <span className="muted sm">ผ่าน LINE OA {nt.lineOA}</span></>} checked={f.viaLine} onChange={set('viaLine')} />
               <div className="row" style={{ paddingLeft: 30 }}>
-                <button type="button" className="btn sm" style={{ background: '#06C755', borderColor: '#06C755' }} onClick={() => setF({ ...f, viaLine: true, lineName: f.name || 'ผู้เข้าพัก' })}>เข้าสู่ระบบด้วย LINE และเพิ่มเพื่อน</button>
-                <span className="sm" style={f.lineName ? { color: '#06893B', fontWeight: 600 } : { color: 'var(--muted)' }}>{f.lineName ? `✓ เชื่อมต่อแล้ว: ${f.lineName} (จำลอง LINE Login)` : 'ยังไม่เชื่อมต่อ'}</span>
+                <button type="button" className="btn sm" style={{ background: '#06C755', borderColor: '#06C755' }} onClick={lineLogin}>เข้าสู่ระบบด้วย LINE และเพิ่มเพื่อน</button>
+                <span className="sm" style={f.lineName ? { color: '#06893B', fontWeight: 600 } : { color: 'var(--muted)' }}>{f.lineName ? `✓ เชื่อมต่อแล้ว: ${f.lineName}${nt.lineLogin ? '' : ' (จำลอง LINE Login)'}` : 'ยังไม่เชื่อมต่อ'}</span>
               </div>
             </>}
             {!nt.email && !nt.line && <p className="muted">ที่พักนี้ยังไม่เปิดการแจ้งเตือนออนไลน์ กรุณาบันทึกรหัสการจองไว้ในหน้าถัดไป</p>}
@@ -103,7 +120,7 @@ export default function SiteBook() {
           <div className="card stack"><h2 style={{ fontSize: 20 }}>ชำระเงิน{s.depositPct < 100 && ` (มัดจำ ${s.depositPct}%)`}</h2>
             {s.promptpay || s.bankAcc ? (
               <div className="row" style={{ gap: 24, alignItems: 'center' }}>
-                {s.promptpay && <QR value={s.promptpay + quote.payNow} />}
+                {s.promptpay && <QR promptpay={s.promptpay} amount={quote.payNow} />}
                 <div className="stack-sm" style={{ flex: '1 1 220px' }}>
                   <span className="muted">ยอดที่ต้องชำระ (ยอดเดียวทุกห้อง)</span><b style={{ fontSize: 30 }}>{money(quote.payNow)}</b>
                   {kd.online > 0 && <span className="sm muted">ค่าห้อง {money(quote.roomDep)} + {kd.label} {money(kd.online)}</span>}

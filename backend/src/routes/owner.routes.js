@@ -2,6 +2,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
+import { config } from '../config.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS } from '../lib/defaults.js';
@@ -13,6 +14,8 @@ import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRang
 import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText } from '../services/notify.js';
 import { isImageDataUrl } from './public.routes.js';
+import { issueDocument, docView, docTitle } from '../services/documents.js';
+import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -168,6 +171,8 @@ async function detail(req, b) {
     options: freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
   }));
   out.messages = await prisma.outboxMessage.findMany({ where: { tenantId: req.tenant.id, code: b.code }, orderBy: { ts: 'desc' } });
+  out.docs = (b.docs || []).map((d) => ({ ...d, title: docTitle(d.type, d.vat) }));
+  out.invoiceVat = settingsOf(req.tenant).invoice.vat;
   return out;
 }
 const save = (b, data) => prisma.booking.update({ where: { id: b.id }, data, include: { items: { orderBy: { sort: 'asc' } } } });
@@ -308,6 +313,40 @@ r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(asyn
   res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})`, booking: await detail(req, upd) });
 }));
 
+// ---------- ใบเสร็จ / ใบกำกับภาษี ----------
+r.post('/bookings/:id/docs', requireActive, requirePerm('docs'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (b.status === 'cancelled') throw bad('การจองถูกยกเลิก ไม่สามารถออกเอกสารได้');
+  const type = d.type === 'tax' ? 'tax' : 'receipt', vat = !!d.vat;
+  let buyer = null;
+  if (type === 'tax') {
+    const by = d.buyer || {};
+    buyer = { name: str(by.name, 200), taxId: str(by.taxId, 13), phone: str(by.phone, 30), branch: str(by.branch, 60), address: str(by.address, 500) };
+    if (!buyer.name || !buyer.address) throw bad('กรอกชื่อและที่อยู่ผู้ซื้อ');
+    if ((vat || buyer.taxId) && !/^\d{13}$/.test(buyer.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก' + (vat ? ' (จำเป็นสำหรับใบกำกับภาษี)' : ''));
+    if (vat && !/^\d{13}$/.test(settingsOf(req.tenant).invoice.taxId || '')) throw bad('ตั้งค่าเลขประจำตัวผู้เสียภาษีของที่พักก่อน (ตั้งค่าระบบจอง → ใบเสร็จ / ใบกำกับภาษี)');
+  }
+  const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer });
+  const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}`), ...(buyer ? { taxReq: buyer } : {}) });
+  res.status(201).json({ message: `ออก${docTitle(type, vat)} เลขที่ ${doc.no}`, booking: await detail(req, upd) });
+}));
+
+r.get('/bookings/:id/docs/:no', requireActive, ah(async (req, res) => {
+  if (!can(req.user, 'docs') && !can(req.user, 'bookings_view')) throw forbidden();
+  const b = await getBooking(req);
+  const view = docView(req.tenant, await loadCtx(prisma, req.tenant.id), b, req.params.no);
+  if (!view) throw notFound('ไม่พบเอกสาร');
+  res.json(view);
+}));
+
+r.post('/bookings/:id/docs/:no/send', requireActive, requirePerm('docs'), ah(async (req, res) => {
+  const b = await getBooking(req), doc = (b.docs || []).find((x) => x.no === req.params.no);
+  if (!doc) throw notFound('ไม่พบเอกสาร');
+  const sent = await notifyGuest(prisma, req.tenant, await loadCtx(prisma, req.tenant.id), b, 'doc', { doc: { ...doc, title: docTitle(doc.type, doc.vat) }, forceEmail: true });
+  if (!sent.length) throw bad('ลูกค้าไม่มีอีเมล/LINE ที่ส่งได้ — เปิดเอกสารแล้วพิมพ์ให้ลูกค้าแทน');
+  res.json({ message: `ส่ง ${doc.no} ให้ลูกค้าทาง ${channelsText(sent)} แล้ว` });
+}));
+
 // ห้องว่างสำหรับจองหน้าเคาน์เตอร์
 r.get('/availability', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
   const { ci, co } = req.query;
@@ -418,7 +457,32 @@ r.delete('/room-types/:id', requireActive, admin, ah(async (req, res) => {
   if (!x) throw notFound();
   if (await prisma.bookingItem.count({ where: { typeId: x.id } })) throw bad('หมวดนี้มีประวัติการจอง ลบไม่ได้ — ใช้ "ปิดขาย" แทน');
   await prisma.roomType.delete({ where: { id: x.id } });
+  await deletePhotos(prisma, req.tenant.id, (x.photos || []).map((p) => p.id));
   res.json({ message: `ลบหมวด ${x.name} แล้ว` });
+}));
+
+// ---------- รูปห้อง (สูงสุด 5 รูป/หมวด · รูปแรก = รูปปก) ----------
+async function getType(req) {
+  const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  return { ...x, photos: (x.photos || []).map((p, i) => ({ ...p, id: p.id || 'seed' + i })) };
+}
+r.post('/room-types/:id/photos', requireActive, admin, ah(async (req, res) => {
+  const x = await getType(req);
+  if (x.photos.length >= PHOTO_MAX) throw bad(`ใส่รูปได้สูงสุด ${PHOTO_MAX} รูปต่อหมวด`);
+  const p = await savePhoto(prisma, req.tenant.id, req.body?.image);
+  const entry = { id: p.id, kb: p.kb, w: int(req.body?.w) || null, h: int(req.body?.h) || null };
+  await prisma.roomType.update({ where: { id: x.id }, data: { photos: [...x.photos, entry] } });
+  res.status(201).json({ message: 'เพิ่มรูปแล้ว', photo: entry });
+}));
+// จัดลำดับ / ลบ: ส่งรายการ id ที่ต้องการเก็บไว้ตามลำดับ { ids: [...] }
+r.put('/room-types/:id/photos', requireActive, admin, ah(async (req, res) => {
+  const x = await getType(req), ids = (req.body?.ids || []).map(String);
+  const keep = ids.map((id) => x.photos.find((p) => p.id === id)).filter(Boolean);
+  const removed = x.photos.filter((p) => !ids.includes(p.id)).map((p) => p.id);
+  await prisma.roomType.update({ where: { id: x.id }, data: { photos: keep } });
+  await deletePhotos(prisma, req.tenant.id, removed);
+  res.json({ message: removed.length ? `ลบ ${removed.length} รูปแล้ว` : 'บันทึกลำดับรูปแล้ว' });
 }));
 
 r.patch('/rooms/:id', requireActive, admin, ah(async (req, res) => {
@@ -442,8 +506,15 @@ r.delete('/rooms/:id', requireActive, admin, ah(async (req, res) => {
 
 // ---------- ตั้งค่าระบบจอง (Admin เท่านั้น) ----------
 r.get('/settings', requireActive, admin, ah(async (req, res) => {
-  const t = req.tenant;
-  res.json({ name: t.name, type: t.type, slug: t.slug, settings: settingsOf(t), colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY });
+  const t = req.tenant, s = settingsOf(t);
+  // ไม่ส่งรหัสลับของ LINE กลับไปที่หน้าเว็บ — บอกแค่ว่าตั้งไว้แล้วหรือยัง
+  const { lineChannelToken, lineLoginSecret, ...notify } = s.notify;
+  res.json({
+    name: t.name, type: t.type, slug: t.slug, colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY,
+    settings: { ...s, notify: { ...notify, lineChannelTokenSet: !!lineChannelToken, lineLoginSecretSet: !!lineLoginSecret } },
+    lineCallbackUrl: config.apiUrl + '/api/public/line/callback',
+    emailReady: !!(config.resendKey && config.emailFrom),
+  });
 }));
 
 // อัปเดตเฉพาะฟิลด์ที่ส่งมา (ตามแท็บ)
@@ -467,7 +538,12 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
       email: !!n.email, line: !!n.line, lineOA: str(n.lineOA, 60), lineConnected: !!str(n.lineOA, 60) && !!n.lineConnected,
       reminderDays: Math.min(14, Math.max(0, int(n.reminderDays, 1))),
       events: Object.fromEntries(Object.keys(cur.notify.events).map((e) => [e, !!(n.events || {})[e]])),
+      // LINE จริง: ช่องรหัสลับเว้นว่าง = ใช้ค่าเดิม · lineClear = ลบทิ้ง
+      lineLoginChannelId: str(n.lineLoginChannelId, 20),
+      lineChannelToken: n.lineClear ? '' : str(n.lineChannelToken, 300) || cur.notify.lineChannelToken || '',
+      lineLoginSecret: n.lineClear ? '' : str(n.lineLoginSecret, 100) || cur.notify.lineLoginSecret || '',
     };
+    if (patch.notify.line && patch.notify.lineChannelToken && !patch.notify.lineLoginChannelId) throw bad('ใส่ LINE Login Channel ID ด้วย เพื่อให้ลูกค้าเข้าสู่ระบบ LINE ตอนจองได้');
   }
   if (d.invoice) {
     const inv = d.invoice;

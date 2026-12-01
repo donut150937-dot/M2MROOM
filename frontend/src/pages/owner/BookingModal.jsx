@@ -59,6 +59,57 @@ function CheckoutForm({ b, onDone, busy }) {
   );
 }
 
+// แท็บเอกสาร: ออกใบเสร็จ / ใบกำกับภาษีเต็มรูป · เปิดพิมพ์ · ส่งให้ลูกค้า
+function DocsTab({ b, busy, run }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const tr = b.taxReq || {};
+  const [rcVat, setRcVat] = useState(b.invoiceVat);
+  const [tax, setTax] = useState({ vat: b.invoiceVat, name: tr.name || '', taxId: tr.taxId || '', phone: tr.phone || b.phone || '', branch: tr.branch || 'สำนักงานใหญ่', address: tr.address || '' });
+  const setT = (k) => (e) => setTax({ ...tax, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const send = async (no) => { try { toast((await ownerApi.sendDoc(b.id, no)).message); } catch (x) { toast(x.message, true); } };
+  return (
+    <>
+      {b.docs.length > 0 && (
+        <div className="box"><b>เอกสารที่ออกแล้ว</b>
+          {b.docs.map((d) => (
+            <div key={d.no} className="row between" style={{ borderTop: '1px solid var(--soft)', paddingTop: 8 }}>
+              <span><b>{d.no}</b> <span className="muted sm">{d.title} · {th(d.at)}{d.type === 'tax' && d.buyer ? ' · ' + d.buyer.name : ''}</span></span>
+              <span className="row" style={{ gap: 6 }}>
+                <a className="btn sec sm" href={`/doc/${b.id}/${encodeURIComponent(d.no)}`} target="_blank" rel="noreferrer">เปิด / พิมพ์</a>
+                {can(user, 'docs') && <button className="btn ghost sm" onClick={() => send(d.no)}>ส่งให้ลูกค้า</button>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {b.due > 0 && b.status !== 'cancelled' && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14 }}>ยังค้างชำระ {money(b.due)} — เอกสารจะแสดงยอดคงค้าง แนะนำให้รับชำระให้ครบก่อนออกเอกสาร</div>}
+      {!can(user, 'docs') ? <p className="muted sm">คุณดูเอกสารได้ แต่ไม่มีสิทธิ์ออกเอกสารใหม่</p>
+        : b.status === 'cancelled' ? <p className="muted">การจองถูกยกเลิก ไม่สามารถออกเอกสารได้</p> : <>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rcVat })); }}>
+            <b>ใบเสร็จรับเงิน{rcVat && ' / ใบกำกับภาษีอย่างย่อ'}</b>
+            <span className="muted sm">ออกในนาม {b.name} · ยอด {money(b.total)}</span>
+            <Check label="แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)" checked={rcVat} onChange={(e) => setRcVat(e.target.checked)} />
+            <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy}>ออกใบเสร็จ</button>
+          </form>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: tax })); }}>
+            <b>เอกสารเต็มรูป (ระบุข้อมูลผู้ซื้อ)</b>
+            <Check label="มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน” · ไม่ติ๊ก → “ใบเสร็จรับเงิน (เต็มรูป)”" checked={tax.vat} onChange={setT('vat')} />
+            {b.taxReq && <span className="pill st-trial" style={{ justifySelf: 'start' }}>ลูกค้าขอใบกำกับภาษีไว้ — กรอกข้อมูลให้แล้ว</span>}
+            <div className="grid">
+              <Field label="ชื่อผู้ซื้อ / บริษัท" value={tax.name} onChange={setT('name')} required />
+              <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)" value={tax.taxId} onChange={setT('taxId')} inputMode="numeric" maxLength={13} required={tax.vat} />
+              <Field label="เบอร์โทร" type="tel" value={tax.phone} onChange={setT('phone')} />
+              <Field label="สาขา" value={tax.branch} onChange={setT('branch')} />
+            </div>
+            <div className="fld"><label htmlFor="tax-addr">ที่อยู่</label><textarea id="tax-addr" value={tax.address} onChange={setT('address')} required /></div>
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ออกเอกสารเต็มรูป</button>
+          </form>
+        </>}
+    </>
+  );
+}
+
 export default function BookingModal({ id, onClose, onChanged }) {
   const { user } = useAuth();
   const toast = useToast();
@@ -79,7 +130,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const canAssign = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage');
   const op = (o, confirmMsg) => () => { if (confirmMsg && !window.confirm(confirmMsg)) return; run(() => ownerApi.bookingOp(b.id, o)); };
   const picks = rooms || b.items.map((i) => i.roomId || '');
-  const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['msg', 'แจ้งเตือน']];
+  const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
   const manage = can(user, 'bookings_manage');
 
   return (
@@ -176,11 +227,15 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {kd.status === 'held' && b.status !== 'checked_out' && b.status !== 'cancelled' && <p className="muted sm">คืนเงินประกันได้หลังเช็คเอาท์</p>}
       </> : <div className="box"><span className="muted">การจองนี้ไม่มีเงินประกัน</span></div>)}
 
+      {tab === 'doc' && <DocsTab b={b} busy={busy} run={run} />}
+
       {tab === 'msg' && <div className="stack-sm">
-        <p className="muted sm">ข้อความที่ระบบส่งถึงลูกค้า (ตอนนี้เป็นการจำลอง — ต่อระบบอีเมล/LINE จริงได้ที่ backend/src/services/notify.js)</p>
+        <p className="muted sm">ข้อความที่ระบบส่งถึงลูกค้า · อีเมลส่งจริงเมื่อตั้งค่า Resend ที่ backend · LINE ส่งจริงเมื่อที่พักตั้งค่า LINE (ตั้งค่าระบบจอง → การแจ้งเตือน)</p>
         {b.messages.length ? b.messages.map((m) => (
           <div key={m.id} className={'msg' + (m.channel === 'line' ? ' line' : '')}>
-            <div className="mh"><span><b>{m.channel === 'email' ? 'อีเมล' : 'LINE'}</b> · ถึง {m.to}</span><span>{th(m.at)}</span></div>
+            <div className="mh"><span><b>{m.channel === 'email' ? 'อีเมล' : 'LINE'}</b> · ถึง {m.to}</span>
+              <span>{{ sent: '✓ ส่งแล้ว', failed: '✗ ส่งไม่สำเร็จ', simulated: 'จำลอง (ยังไม่ได้ตั้งค่า)' }[m.status] || ''} · {th(m.at)}</span></div>
+            {m.status === 'failed' && m.error && <div className="sm" style={{ padding: '6px 14px', color: 'var(--danger)', background: '#fff' }}>{m.error}</div>}
             {m.channel === 'line' ? <div className="bubble">{m.lines.join('\n')}</div> : <div className="mb"><b>{m.subject}</b>{'\n\n' + m.lines.join('\n')}</div>}
           </div>
         )) : <div className="empty">ยังไม่มีข้อความ</div>}

@@ -25,6 +25,31 @@ export const floorTxt = (f) => (/^\d+$/.test(f) ? 'ชั้น ' + f : f);
 export const kdBreak = (items, n) => (items || []).map((i) => `${i.label} ${money(i.unit)}${i.per === 'booking' ? '/การจอง' : n > 1 ? ` × ${n} ห้อง` : '/ห้อง'}`).join(' + ');
 export const maskEmail = (e) => { if (!e) return ''; const [u, d] = e.split('@'); return u.slice(0, 2) + '***@' + (d || ''); };
 
+// ---------- เอกสาร ----------
+export const fmt2 = (n) => Number(n).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// แยกภาษีมูลค่าเพิ่ม 7% จากยอดที่รวมภาษีแล้ว
+export function vatSplit(total) { const base = Math.round((total * 10000) / 107) / 100; return { base, vat: Math.round((total - base) * 100) / 100 }; }
+// จำนวนเงินเป็นตัวอักษรไทย เช่น 1,250.50 → หนึ่งพันสองร้อยห้าสิบบาทห้าสิบสตางค์
+export function bahtText(num) {
+  const D = ['', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า'], P = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน'];
+  const rd = (x) => {
+    if (!x) return '';
+    if (x >= 1e6) return rd(Math.floor(x / 1e6)) + 'ล้าน' + rd(x % 1e6);
+    const str = String(x), L = str.length; let s = '';
+    for (let i = 0; i < L; i++) {
+      const d = +str[i], pos = L - i - 1;
+      if (!d) continue;
+      if (pos === 0 && d === 1 && L > 1) s += 'เอ็ด';
+      else if (pos === 1 && d === 2) s += 'ยี่';
+      else if (!(pos === 1 && d === 1)) s += D[d];
+      s += P[pos];
+    }
+    return s;
+  };
+  const n = Math.round(num * 100), baht = Math.floor(n / 100), sat = n % 100;
+  return (baht ? rd(baht) + 'บาท' : 'ศูนย์บาท') + (sat ? rd(sat) + 'สตางค์' : 'ถ้วน');
+}
+
 // ตรวจเลขบัตรประชาชนไทย (ใช้เตือนก่อนส่ง — backend ตรวจซ้ำอีกครั้ง)
 export function thaiIdOk(v) {
   const d = String(v).replace(/\D/g, ''); if (d.length !== 13) return false;

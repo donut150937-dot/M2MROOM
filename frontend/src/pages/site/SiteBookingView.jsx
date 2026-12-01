@@ -37,7 +37,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
 
       {st === 'pending_payment' && actions && (
         <div className="stack"><b>แนบสลิปการชำระ {money(b.payNow)}</b>
-          {s.promptpay && <div className="row"><QR value={s.promptpay + b.payNow} size={130} /><span>พร้อมเพย์ <b>{s.promptpay}</b></span></div>}
+          {s.promptpay && <div className="row"><QR promptpay={s.promptpay} amount={b.payNow} size={130} /><span>พร้อมเพย์ <b>{s.promptpay}</b></span></div>}
           <SlipInput value={slip} onChange={setSlip} demo={{ amount: b.payNow, from: b.name, to: site.name }} />
           <button className="btn" disabled={busy || !slip} onClick={() => run(() => publicApi.sendSlip(site.slug, b.token, slip), 'ส่งสลิปแล้ว รอที่พักตรวจสอบ')}>ส่งสลิป</button>
         </div>
@@ -51,6 +51,17 @@ export function ReservationCard({ site, b, actions, onChange }) {
           <KV k="สถานะ">{kd.status === 'none' ? (kd.mode === 'online' ? 'รวมในยอดชำระตอนจอง' : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน') : KD_GUEST[kd.status]}</KV>
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}</KV>}
           {kd.refund?.forfeit && <KV k="เหตุผล">{kd.refund.reason}</KV>}
+        </div>
+      )}
+
+      {(b.docs || []).length > 0 && (
+        <div className="box"><b>ใบเสร็จ / ใบกำกับภาษี</b>
+          {b.docs.map((d) => (
+            <div key={d.no} className="row between">
+              <span>{d.no} <span className="muted sm">{th(d.at)}</span></span>
+              <Link className="btn sec sm" to={`/h/${site.slug}/doc/${b.token}/${encodeURIComponent(d.no)}`}>เปิด / ดาวน์โหลด</Link>
+            </div>
+          ))}
         </div>
       )}
 

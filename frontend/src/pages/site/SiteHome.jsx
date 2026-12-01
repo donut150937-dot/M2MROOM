@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
+import { photoUrl } from '../../api/client.js';
 import { Field, Select, Modal } from '../../components/ui.jsx';
 import { getHoldKey } from './SiteLayout.jsx';
 import { addDays, money, thShort, floorTxt, todayIso } from '../../utils/format.js';
@@ -11,10 +12,10 @@ function Gallery({ type, onClose }) {
   const ph = type.photos;
   return (
     <Modal title={type.name} onClose={onClose} wide>
-      <div className="gal"><img src={ph[i].url} alt={`${type.name} รูปที่ ${i + 1}`} />
+      <div className="gal"><img src={photoUrl(ph[i])} alt={`${type.name} รูปที่ ${i + 1}`} />
         {ph.length > 1 && <><button className="gnav gprev" onClick={() => setI((i - 1 + ph.length) % ph.length)} aria-label="รูปก่อนหน้า">‹</button><button className="gnav gnext" onClick={() => setI((i + 1) % ph.length)} aria-label="รูปถัดไป">›</button></>}
       </div>
-      <div className="gthumbs">{ph.map((p, k) => <button key={k} className={k === i ? 'on' : ''} onClick={() => setI(k)}><img src={p.url} alt="" /></button>)}</div>
+      <div className="gthumbs">{ph.map((p, k) => <button key={k} className={k === i ? 'on' : ''} onClick={() => setI(k)}><img src={photoUrl(p)} alt="" /></button>)}</div>
     </Modal>
   );
 }
@@ -75,7 +76,7 @@ export default function SiteHome() {
             return (
               <div key={x.id} className="card flat room">
                 {x.photos.length
-                  ? <button className="rphoto" onClick={() => setGallery(x)} aria-label={`ดูรูป ${x.name} ทั้งหมด ${x.photos.length} รูป`}><img src={x.photos[0].url} alt={x.name} /><span className="cnt">ดูรูปทั้งหมด ({x.photos.length})</span></button>
+                  ? <button className="rphoto" onClick={() => setGallery(x)} aria-label={`ดูรูป ${x.name} ทั้งหมด ${x.photos.length} รูป`}><img src={photoUrl(x.photos[0])} alt={x.name} /><span className="cnt">ดูรูปทั้งหมด ({x.photos.length})</span></button>
                   : <div className="ph">ยังไม่มีรูป {x.name}</div>}
                 <div className="bd">
                   <h3 style={{ fontSize: 20 }}>{x.name}</h3>

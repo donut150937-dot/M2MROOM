@@ -12,7 +12,12 @@ export function defaultSettings() {
     depositPct: 100, cancelDays: 3, minNights: 1, maxAdvance: 365, terms: '', holdMinutes: 30,
     keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
     invoice: { vat: false, legalName: '', taxId: '', branch: 'สำนักงานใหญ่', address: '', prefixRc: 'RC', prefixInv: 'INV', seq: {} },
-    notify: { email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1, events: { created: true, slip: true, confirmed: true, cancelled: true, reminder: true } },
+    notify: {
+      email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1,
+      events: { created: true, slip: true, confirmed: true, cancelled: true, reminder: true },
+      // LINE จริง (Messaging API + LINE Login ของที่พัก) — รหัสลับไม่ถูกส่งออกไปหน้าเว็บ
+      lineChannelToken: '', lineLoginChannelId: '', lineLoginSecret: '',
+    },
   };
 }
 

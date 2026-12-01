@@ -1,5 +1,10 @@
-// การแจ้งเตือนลูกค้า (อีเมล / LINE) — ตอนนี้ "จำลองการส่ง" โดยบันทึกลงตาราง OutboxMessage
-// ต่อผู้ให้บริการจริงภายหลังได้ที่ฟังก์ชัน deliver() (เช่น Resend/SendGrid สำหรับอีเมล, LINE Messaging API)
+// การแจ้งเตือนลูกค้า (อีเมล / LINE)
+//
+// ทุกข้อความถูกบันทึกในตาราง OutboxMessage เสมอ แล้วส่งจริงเมื่อตั้งค่าผู้ให้บริการไว้:
+//   • อีเมล — Resend (https://resend.com) ตั้ง RESEND_API_KEY + EMAIL_FROM ที่ backend (ใช้ร่วมทุกที่พัก)
+//   • LINE  — LINE Messaging API ของแต่ละที่พัก (ตั้งค่าที่ ตั้งค่าระบบจอง → การแจ้งเตือน)
+//            ส่งได้เมื่อลูกค้าเข้าสู่ระบบด้วย LINE ตอนจอง (ได้ userId) และเพิ่ม OA เป็นเพื่อนแล้ว
+// ถ้ายังไม่ได้ตั้งค่า ข้อความจะมีสถานะ "simulated" (บันทึกไว้ดูได้ในหลังบ้าน แต่ไม่ได้ส่งออกไป)
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
@@ -9,10 +14,39 @@ import { roomNo, typeName } from './inventory.js';
 export const EV = {
   created: 'ยืนยันการรับจอง', slip: 'ได้รับสลิปแล้ว', confirmed: 'ยืนยันการจองแล้ว', cancelled: 'ยกเลิกการจอง',
   expired: 'การจองหมดเวลาชำระเงิน', reminder: 'แจ้งเตือนก่อนเข้าพัก', lookup: 'รหัสการจองของคุณ', resend: 'ข้อมูลการจองของคุณ',
+  doc: 'ใบเสร็จ / ใบกำกับภาษี',
 };
 
-async function deliver(_msg) {
-  // TODO(เฟส 2): ส่งอีเมล / LINE จริง
+// LINE ของที่พักพร้อมส่งจริงหรือไม่ (มี Channel access token)
+export const lineReady = (n) => !!(n.line && n.lineChannelToken);
+// เปิดให้ลูกค้าเลือก LINE ได้ไหม (ส่งจริง หรือโหมดจำลองเดิม)
+export const lineOffered = (n) => !!(n.line && (n.lineChannelToken ? n.lineLoginChannelId : n.lineConnected));
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function sendEmail(msg, linkUrl) {
+  if (!config.resendKey || !config.emailFrom) return { status: 'simulated' };
+  const fromAddr = (config.emailFrom.match(/<([^>]+)>/) || [, config.emailFrom])[1];
+  const html = `<div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1B2B2A;max-width:560px">${msg.lines.map((l) => (l ? esc(l) : '<br>')).join('<br>')}<p style="margin-top:20px"><a href="${esc(linkUrl)}" style="background:#0F6B63;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">เปิดดูการจอง</a></p></div>`;
+  const r = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: `${msg.fromName} <${fromAddr}>`, to: [msg.to], subject: msg.subject, html, text: msg.lines.join('\n') + '\n\n' + linkUrl }),
+  });
+  if (!r.ok) return { status: 'failed', error: `Resend ${r.status}: ${(await r.text()).slice(0, 200)}` };
+  return { status: 'sent' };
+}
+
+async function sendLine(token, userId, msg, linkUrl) {
+  if (!token || !userId) return { status: 'simulated' };
+  const text = (msg.lines.join('\n') + '\n\n' + linkUrl).slice(0, 4900);
+  const r = await fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ to: userId, messages: [{ type: 'text', text }] }),
+  });
+  if (!r.ok) return { status: 'failed', error: `LINE ${r.status}: ${(await r.text()).slice(0, 200)}` };
+  return { status: 'sent' };
 }
 
 /** ส่งแจ้งเตือนตามช่องทางที่ลูกค้าเลือกและที่พักเปิดไว้ · คืนรายการข้อความที่ส่ง */
@@ -23,10 +57,11 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
   if (ev === 'expired' && !n.events.cancelled) return [];
   const ch = [];
   if (n.email && pref.email && b.email) ch.push('email');
-  if (n.line && n.lineConnected && pref.line) ch.push('line');
+  if (lineOffered(n) && pref.line) ch.push('line');
   if (extra.forceEmail && b.email && !ch.includes('email')) ch.push('email');
   if (!ch.length) return [];
 
+  const doc = extra.doc;
   const intro = {
     created: b.status === 'paid_review' ? 'ได้รับการจองและสลิปของคุณแล้ว ที่พักกำลังตรวจสอบการชำระเงิน'
       : `ได้รับการจองของคุณแล้ว กรุณาชำระเงินและแนบสลิปภายใน ${b.holdUntil ? hhmm(b.holdUntil) + ' น.' : 'เวลาที่กำหนด'} มิฉะนั้นห้องจะถูกปล่อยว่าง`,
@@ -37,6 +72,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     reminder: `อีก ${diffDays(today(), b.checkin)} วันถึงวันเข้าพัก เช็คอินได้ตั้งแต่ ${s.checkin} น.`,
     lookup: 'มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง',
     resend: 'รายละเอียดการจองของคุณ',
+    doc: doc ? `${doc.title} เลขที่ ${doc.no} ยอด ${money(doc.total)} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง` : '',
   }[ev] || '';
   const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เข้าพัก: ${th(b.checkin)} – ${th(b.checkout)} (${diffDays(b.checkin, b.checkout)} คืน)`,
     ...b.items.map((i) => `• ${typeName(ctx, i.typeId)} · ห้อง ${roomNo(ctx, i.roomId)}`), `ยอดรวม: ${money(b.total)}`];
@@ -46,20 +82,29 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     if (s.bankAcc) lines.push(`${s.bank} ${s.bankAcc}`);
   }
   lines.push('', `${tenant.name}${s.phone ? ' · โทร ' + s.phone : ''}`);
+  const link = doc ? `/h/${tenant.slug}/doc/${b.token}/${doc.no}` : `/h/${tenant.slug}/my/${b.token}`;
+  const linkUrl = (config.appUrl || '') + link;
 
   const sent = [];
   for (const chn of ch) {
-    const msg = await prisma.outboxMessage.create({
+    const msg = {
+      channel: chn, lines, fromName: tenant.name,
+      to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
+      subject: `[${tenant.name}] ${EV[ev] || ev} · ${b.code}`,
+    };
+    let result;
+    try {
+      result = chn === 'email' ? await sendEmail(msg, linkUrl) : await sendLine(lineReady(n) ? n.lineChannelToken : '', pref.lineUserId, msg, linkUrl);
+    } catch (e) { result = { status: 'failed', error: e.message }; }
+    if (result.status === 'failed') console.error('[notify]', chn, result.error);
+    const row = await prisma.outboxMessage.create({
       data: {
-        tenantId: tenant.id, code: b.code, ev, channel: chn, at: today(), lines,
-        to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
-        from: chn === 'email' ? `${tenant.name} <no-reply@${tenant.slug}.${config.domain}>` : 'LINE OA ' + (n.lineOA || tenant.name),
-        subject: `[${tenant.name}] ${EV[ev] || ev} · ${b.code}`,
-        link: `/h/${tenant.slug}/my/${b.token}`,
+        tenantId: tenant.id, code: b.code, ev, channel: chn, at: today(), lines, link, to: msg.to, subject: msg.subject,
+        from: chn === 'email' ? `${tenant.name} <${config.emailFrom || 'no-reply@' + config.domain}>` : 'LINE OA ' + (n.lineOA || tenant.name),
+        status: result.status, error: result.error || '',
       },
     });
-    await deliver(msg);
-    sent.push(msg);
+    sent.push(row);
   }
   return sent;
 }

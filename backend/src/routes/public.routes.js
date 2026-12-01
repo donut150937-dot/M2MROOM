@@ -8,7 +8,9 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking } from '../services/bookings.js';
-import { notifyGuest, channelsText } from '../services/notify.js';
+import { notifyGuest, channelsText, lineReady, lineOffered } from '../services/notify.js';
+import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage } from '../services/lineLogin.js';
+import { docView } from '../services/documents.js';
 
 const r = Router();
 
@@ -45,9 +47,37 @@ function publicSettings(s) {
     color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
     keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
     invoiceVat: s.invoice.vat,
-    notify: { email: s.notify.email, line: s.notify.line && s.notify.lineConnected, lineOA: s.notify.lineOA, reminderDays: s.notify.reminderDays },
+    notify: {
+      email: s.notify.email, line: lineOffered(s.notify), lineOA: s.notify.lineOA, reminderDays: s.notify.reminderDays,
+      lineLogin: lineReady(s.notify) && !!s.notify.lineLoginChannelId, // true = ใช้ LINE Login จริง (popup)
+    },
   };
 }
+
+// รูปห้อง (ไฟล์ภาพ) — cache ที่เบราว์เซอร์/CDN ได้ 1 ปี เพราะ id ไม่ซ้ำและรูปไม่ถูกแก้ทับ
+r.get('/photos/:id', ah(async (req, res) => {
+  const p = await prisma.photo.findUnique({ where: { id: String(req.params.id) } });
+  if (!p) throw notFound('ไม่พบรูป');
+  res.set({ 'Content-Type': p.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' });
+  res.send(Buffer.from(p.data));
+}));
+
+// LINE Login callback (ไม่อยู่ใต้ /sites เพราะต้องลงทะเบียน URL เดียวใน LINE Developers)
+r.get('/line/callback', ah(async (req, res) => {
+  const st = readState(req.query.state);
+  let payload;
+  try {
+    if (!st || !req.query.code) throw new Error(req.query.error_description || 'invalid state');
+    const t = await prisma.tenant.findUnique({ where: { slug: st.slug } });
+    const n = settingsOf(t).notify;
+    const u = await exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret);
+    payload = { token: signLineToken(st.slug, u.uid, u.name), name: u.name };
+  } catch (e) {
+    console.error('[line login]', e.message);
+    payload = { error: true };
+  }
+  res.set('Content-Type', 'text/html; charset=utf-8').send(callbackPage(payload));
+}));
 
 r.get('/plans', ah(async (_req, res) => {
   const [plans, cfg] = await Promise.all([prisma.plan.findMany({ orderBy: { sort: 'asc' } }), prisma.platformConfig.findUnique({ where: { id: 1 } })]);
@@ -61,6 +91,13 @@ r.get('/sites/:slug', ah(async (req, res) => {
     id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice, capacity: x.capacity, size: x.size, desc: x.desc, photos: x.photos || [], roomCount: rc(ctx, x),
   }));
   res.json({ id: t.id, slug: t.slug, name: t.name, type: t.type, open: req.siteStatus.canUse, settings: publicSettings(s), roomTypes, today: today() });
+}));
+
+// เริ่ม LINE Login (หน้าจองเปิดเป็น popup)
+r.get('/sites/:slug/line/login', ah(async (req, res) => {
+  const n = req.siteSettings.notify;
+  if (!lineReady(n) || !n.lineLoginChannelId) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
+  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId));
 }));
 
 // ค้นหาห้องว่าง: ?ci=&co=&holdKey=
@@ -133,9 +170,16 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   if (gone.length || !rooms.length) throw bad(`ห้อง ${gone.map((z) => z.number).join(', ')} ไม่ว่างแล้ว`);
   const cap = rooms.reduce((a, z) => a + ctx.typeById.get(z.typeId).capacity, 0);
   if (cap < g) throw bad(`ห้องที่เลือกรองรับ ${cap} ท่าน ไม่พอสำหรับ ${g} ท่าน`);
-  const viaEmail = !!d.viaEmail && nt.email, viaLine = !!d.viaLine && nt.line && nt.lineConnected;
+  const viaEmail = !!d.viaEmail && nt.email;
+  let viaLine = !!d.viaLine && lineOffered(nt), lineUserId = '', lineName = str(d.lineName, 80);
+  if (viaLine && lineReady(nt)) {
+    // LINE จริง: ต้องมี token จากการเข้าสู่ระบบ LINE (ได้ userId สำหรับส่งข้อความ)
+    const lt = verifyLineToken(d.lineToken, t.slug);
+    if (!lt) throw bad('กด “เข้าสู่ระบบด้วย LINE” ก่อน เพื่อรับแจ้งเตือนทาง LINE');
+    lineUserId = lt.uid; lineName = lt.name;
+  }
   if (viaEmail && !/^\S+@\S+\.\S+$/.test(email)) throw bad('กรอกอีเมลเพื่อรับข้อมูลการจอง');
-  if ((nt.email || (nt.line && nt.lineConnected)) && !viaEmail && !viaLine) throw bad('เลือกช่องทางรับข้อมูลการจองอย่างน้อย 1 ช่องทาง เพื่อไม่ให้ลืมรหัสการจอง');
+  if ((nt.email || lineOffered(nt)) && !viaEmail && !viaLine) throw bad('เลือกช่องทางรับข้อมูลการจองอย่างน้อย 1 ช่องทาง เพื่อไม่ให้ลืมรหัสการจอง');
   let taxReq = null;
   if (d.wantTax) {
     const tx = d.tax || {};
@@ -153,7 +197,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
       data: {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
-        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName: str(d.lineName, 80) },
+        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}) },
         keyDep: newKeyDep(s, items.length), pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
         items: { create: items },
       },
@@ -182,6 +226,14 @@ async function guestView(req, b) {
 }
 
 r.get('/sites/:slug/bookings/:token', ah(async (req, res) => res.json(await guestView(req, await bookingByToken(req)))));
+
+// เอกสาร (ใบเสร็จ/ใบกำกับภาษี) สำหรับลูกค้าเปิด/พิมพ์จากลิงก์ส่วนตัว
+r.get('/sites/:slug/bookings/:token/docs/:no', ah(async (req, res) => {
+  const b = await bookingByToken(req);
+  const view = docView(req.site, await loadCtx(prisma, req.site.id), b, String(req.params.no));
+  if (!view) throw notFound('ไม่พบเอกสาร');
+  res.json(view);
+}));
 
 // ค้นหาด้วยรหัส + เบอร์โทร → คืน token
 r.post('/sites/:slug/lookup', ah(async (req, res) => {

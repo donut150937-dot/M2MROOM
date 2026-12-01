@@ -64,7 +64,10 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   if (guest) {
     out.token = b.token;
     delete out.source;
-    if (full) out.taxReq = !!b.taxReq;
+    if (full) {
+      out.taxReq = !!b.taxReq;
+      out.docs = (b.docs || []).map((d) => ({ no: d.no, type: d.type, vat: d.vat, at: d.at }));
+    }
     return out;
   }
   if (full) {

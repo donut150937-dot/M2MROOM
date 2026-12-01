@@ -18,6 +18,12 @@ export const config = {
   corsOrigin: (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()).filter(Boolean),
   showDemoAccounts: process.env.SHOW_DEMO_ACCOUNTS === 'true',
   cronSecret: process.env.CRON_SECRET || '',
+  // URL ของหน้าเว็บ (frontend) ใช้สร้างลิงก์ในอีเมล/LINE — ถ้าไม่ตั้ง ใช้ค่าแรกของ CORS_ORIGIN
+  appUrl: (process.env.APP_URL || (process.env.CORS_ORIGIN || 'http://localhost:5173').split(',')[0]).trim().replace(/\/$/, ''),
+  // URL ของ API เอง (ใช้เป็น redirect ของ LINE Login) — Vercel ตั้ง VERCEL_PROJECT_PRODUCTION_URL ให้อัตโนมัติ
+  apiUrl: (process.env.API_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : `http://localhost:${Number(process.env.PORT) || 4000}`)).replace(/\/$/, ''),
+  resendKey: process.env.RESEND_API_KEY || '',
+  emailFrom: process.env.EMAIL_FROM || '',
   platform: process.env.PLATFORM_NAME || 'HotelHub',
   domain: process.env.PLATFORM_DOMAIN || 'hotelhub.app',
 };

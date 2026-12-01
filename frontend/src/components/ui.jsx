@@ -2,7 +2,9 @@
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BK } from '../utils/format.js';
-import { resizeImage, fakeSlip, qrRects } from '../utils/images.js';
+import QRCode from 'qrcode';
+import { resizeImage, fakeSlip } from '../utils/images.js';
+import { promptpayPayload } from '../utils/promptpay.js';
 
 export function Field({ label, type = 'text', ...props }) {
   const id = useId();
@@ -118,13 +120,25 @@ export function SlipInput({ value, onChange, label = 'แนบสลิปก�
   );
 }
 
-export function QR({ value, size = 168 }) {
-  const n = 25, c = size / n;
-  const f = (x, y) => <g key={x + '-' + y}><rect x={x * c} y={y * c} width={7 * c} height={7 * c} /><rect x={(x + 1) * c} y={(y + 1) * c} width={5 * c} height={5 * c} fill="#fff" /><rect x={(x + 2) * c} y={(y + 2) * c} width={3 * c} height={3 * c} /></g>;
+// QR พร้อมเพย์จริง (Thai QR Payment) ระบุยอดเงิน — สแกนด้วยแอปธนาคารได้ทันที
+export function QR({ promptpay, amount, size = 168 }) {
+  const [svg, setSvg] = useState('');
+  const payload = promptpayPayload(promptpay, amount);
+  useEffect(() => {
+    let alive = true;
+    if (!payload) { setSvg(''); return undefined; }
+    QRCode.toString(payload, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } })
+      .then((s) => alive && setSvg(s)).catch(() => alive && setSvg(''));
+    return () => { alive = false; };
+  }, [payload]);
+  if (!payload) return <span className="muted sm">เลขพร้อมเพย์ไม่ถูกต้อง (ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลข 13 หลัก)</span>;
   return (
-    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR พร้อมเพย์ (ตัวอย่าง)" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 8, boxSizing: 'content-box' }}>
-      <g fill="#1B2B2A">{qrRects(value, n).map(([x, y]) => <rect key={x + '_' + y} x={x * c} y={y * c} width={c} height={c} />)}{f(0, 0)}{f(18, 0)}{f(0, 18)}</g>
-    </svg>
+    <div style={{ display: 'grid', justifyItems: 'center', gap: 4 }}>
+      <div role="img" aria-label={`QR พร้อมเพย์ ${amount ? 'ยอด ' + Number(amount).toLocaleString() + ' บาท' : ''}`}
+        style={{ width: size, height: size, background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 6, boxSizing: 'content-box' }}
+        dangerouslySetInnerHTML={{ __html: svg }} />
+      <span style={{ fontSize: 11, fontWeight: 700, color: '#113566', letterSpacing: 0.5 }}>PromptPay · พร้อมเพย์</span>
+    </div>
   );
 }
 
