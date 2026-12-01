@@ -1,0 +1,77 @@
+# REST API
+
+ทุก endpoint อยู่ใต้ `/api` · รับ/ส่ง JSON · error ตอบเป็น `{ "error": "ข้อความ" }` พร้อม HTTP status
+
+การยืนยันตัวตน: ส่ง header `Authorization: Bearer <token>` (token ได้จาก `/api/auth/login` หรือ `/api/auth/signup`)
+
+ฝั่ง frontend เรียกผ่าน [`frontend/src/api/endpoints.js`](../frontend/src/api/endpoints.js) ทั้งหมด
+
+## Auth — `/api/auth`
+
+| Method | Path | คำอธิบาย |
+|---|---|---|
+| POST | `/signup` | สมัครที่พักใหม่ `{name,type,slug,contact,phone,email,password,accept}` → `{token,user}` |
+| POST | `/login` | `{email,password}` → `{token,user}` |
+| GET | `/me` | ผู้ใช้ปัจจุบัน + สถานะที่พัก (ต้องล็อกอิน) |
+| GET | `/demo-accounts` | บัญชีทดลอง (เฉพาะเมื่อ `SHOW_DEMO_ACCOUNTS=true`) |
+
+## เว็บจองลูกค้า — `/api/public` (ไม่ต้องล็อกอิน)
+
+| Method | Path | คำอธิบาย |
+|---|---|---|
+| GET | `/plans` | แพ็กเกจ + วันทดลองใช้ (หน้าแรก) |
+| GET | `/sites/:slug` | ข้อมูลที่พัก, การตั้งค่าสาธารณะ, หมวดห้อง |
+| GET | `/sites/:slug/availability?ci&co&holdKey` | ห้องว่างรายเลขห้อง (`free`/`held`/`booked`) + ราคา |
+| POST | `/sites/:slug/holds` | ล็อกห้อง `{holdKey,roomIds,ci,co}` → ใบเสนอราคา + เวลาหมดล็อก |
+| POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` |
+| GET | `/sites/:slug/bookings/:token` | ดูการจองด้วยลิงก์ส่วนตัว |
+| POST | `/sites/:slug/lookup` | `{code,phone}` → `{token}` |
+| POST | `/sites/:slug/forgot` | `{phone,email?}` ส่งรหัสการจองไปช่องทางที่ลงทะเบียนไว้ |
+| POST | `/sites/:slug/bookings/:token/slip` | แนบสลิป `{slip: dataURL}` |
+| POST | `/sites/:slug/bookings/:token/cancel` | ลูกค้ายกเลิกเอง (ตามนโยบายยกเลิก) |
+| POST | `/sites/:slug/bookings/:token/tax-request` | ขอใบกำกับภาษี |
+
+## หลังบ้านที่พัก — `/api/owner` (role: owner / operator)
+
+สิทธิ์ของ Operator ตรวจที่ backend ทุก endpoint (ดู `PERMS` ใน [`backend/src/lib/constants.js`](../backend/src/lib/constants.js)) · `admin` = เฉพาะเจ้าของ · ถ้าแพ็กเกจหมดอายุจะได้ HTTP 402 `{locked:true}` (ยกเว้น billing)
+
+| Method | Path | สิทธิ์ | คำอธิบาย |
+|---|---|---|---|
+| GET | `/overview` | — | ข้อมูลที่พัก, สถานะแพ็กเกจ, จำนวนรอตรวจ |
+| GET | `/dashboard?month=YYYY-MM` | dashboard | ภาพรวมวันนี้ + รายได้ (ถ้ามีสิทธิ์ revenue) |
+| GET | `/calendar?start=` | calendar_view | ปฏิทิน 14 วัน |
+| POST | `/calendar/block` | calendar_block | เปิด/ปิดขาย `{typeId,date}` |
+| POST | `/calendar/block-day` | calendar_block | เปิด/ปิดทุกห้อง `{date}` |
+| GET | `/bookings?f&view&d&m&q&p` | bookings_view | รายการ + ตัวนับสถานะ + แบ่งหน้า (20/หน้า) |
+| GET | `/bookings/:id` | bookings_view | รายละเอียด + ห้องที่เปลี่ยนได้ + ข้อความที่ส่ง |
+| POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) |
+| POST | `/bookings/:id/op` | bookings_manage / bookings_cancel | `{op: confirm \| badslip \| cancel}` |
+| PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{roomIds:[]}` |
+| POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm}` |
+| POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` |
+| POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method}` |
+| POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
+| GET | `/availability?ci&co` | bookings_manage | ห้องว่างสำหรับ Walk-in |
+| GET/POST | `/room-types` | admin | รายการ / เพิ่มหมวดห้อง (+ `numbers: "101-105"`) |
+| PUT/DELETE | `/room-types/:id` | admin | แก้ไข / ลบ |
+| PATCH | `/room-types/:id/active` | admin | เปิด/ปิดขายหมวด |
+| PATCH/DELETE | `/rooms/:id` | admin | แก้ไข / ลบเลขห้อง |
+| GET/PUT | `/settings` | admin | ตั้งค่าระบบจอง (ส่งเฉพาะฟิลด์ที่แก้) |
+| GET | `/billing` | admin | แพ็กเกจ + ประวัติชำระ |
+| POST | `/billing/payments` | admin | แนบสลิปค่าแพ็กเกจ `{planId,slip}` |
+| GET/POST | `/users` | admin | รายการ / สร้าง Operator |
+| PATCH | `/users/:id` | admin | แก้ไข / เปิด-ปิดใช้งาน |
+
+## Super Admin — `/api/admin` (role: super)
+
+| Method | Path | คำอธิบาย |
+|---|---|---|
+| GET | `/dashboard` | ภาพรวมแพลตฟอร์ม |
+| GET | `/tenants?status&q` | รายชื่อที่พัก |
+| GET/PATCH | `/tenants/:id` | รายละเอียด / ระงับ-เปิดใช้งาน `{enabled}` |
+| POST | `/tenants/:id/days` | เพิ่ม/ลดวัน `{days,reason}` |
+| POST | `/tenants/:id/impersonate` | ขอ token เข้าใช้ในนามเจ้าของที่พัก |
+| GET | `/payments?status` | สลิปค่าแพ็กเกจ |
+| POST | `/payments/:id/approve` | อนุมัติ → ต่ออายุอัตโนมัติ |
+| POST | `/payments/:id/reject` | ปฏิเสธ `{reason}` |
+| GET/PUT | `/plans` | แพ็กเกจ, วันทดลองใช้, บัญชีรับเงิน |

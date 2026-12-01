@@ -1,0 +1,64 @@
+// แพ็กเกจและการชำระค่าบริการระบบ (ใช้ได้แม้ระบบถูกล็อก)
+import { useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { ownerApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useToast } from '../../context/ToastContext.jsx';
+import { KV, SlipInput, QR, Loading, ErrorBox } from '../../components/ui.jsx';
+import { th, money, PY, planName } from '../../utils/format.js';
+import { PLATFORM } from '../../components/PlatformHeader.jsx';
+
+export default function Billing() {
+  const { ov, reloadOverview } = useOutletContext();
+  const toast = useToast();
+  const { data, error, reload } = useLoad(() => ownerApi.billing(), []);
+  const [planId, setPlanId] = useState('m6');
+  const [slip, setSlip] = useState(null);
+  const [busy, setBusy] = useState(false);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <Loading />;
+  const plan = data.plans.find((p) => p.id === planId) || data.plans[0];
+  const pending = data.payments.some((p) => p.status === 'pending');
+  const pay = data.payTo;
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await ownerApi.payPlan(plan.id, slip); toast(r.message); setSlip(null); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  return (
+    <>
+      <h1 className="ph1" style={{ marginBottom: 16 }}>แพ็กเกจและการชำระเงิน</h1>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
+        <div className="card stack-sm"><h3>แพ็กเกจปัจจุบัน</h3>
+          <KV k="แพ็กเกจ"><b>{planName(data.plan, data.plans)}</b></KV>
+          <KV k="ใช้งานได้ถึง">{th(data.expiresAt)}</KV>
+          <KV k="สถานะ"><span className={'pill st-' + data.status.status}>{data.status.label}</span></KV>
+          <KV k="เหลือ">{data.status.daysLeft < 0 ? `เกิน ${-data.status.daysLeft} วัน` : `${data.status.daysLeft} วัน`}</KV>
+        </div>
+        {pending ? (
+          <div className="card stack-sm" style={{ background: '#E6DDF5' }}><b>ได้รับสลิปแล้ว · รอตรวจสอบ</b><p className="sm">ทีมงาน {PLATFORM} จะตรวจสอบภายใน 24 ชั่วโมง ระหว่างนี้ใช้งานได้ตามปกติ</p></div>
+        ) : ov.status.status === 'off' ? (
+          <div className="card stack-sm"><b>บัญชีถูกระงับ</b><p className="muted sm">กรุณาติดต่อทีมงาน {PLATFORM}</p></div>
+        ) : (
+          <form className="card stack" onSubmit={submit}><h3>ต่ออายุ / ชำระค่าบริการ</h3>
+            <div className="stack-sm">{data.plans.map((p) => (
+              <label key={p.id} className="plan"><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="plan" checked={planId === p.id} onChange={() => setPlanId(p.id)} /><b>{p.name}</b></span><b>{money(p.price)}</b></span><span className="muted sm">{p.days} วัน · ≈ {money((p.price / p.days) * 30)}/เดือน</span></label>
+            ))}</div>
+            <div className="row" style={{ gap: 20 }}>
+              {pay.promptpay && <QR value={pay.promptpay + plan.price} size={140} />}
+              <div className="stack-sm"><span className="muted">โอนเข้าบัญชี</span><b style={{ fontSize: 26 }}>{money(plan.price)}</b>{pay.promptpay && <span>พร้อมเพย์ <b>{pay.promptpay}</b></span>}{pay.accNo && <span>{pay.bank} <b>{pay.accNo}</b></span>}<span className="muted sm">{pay.accName}</span></div>
+            </div>
+            {pay.note && <p className="muted sm">{pay.note}</p>}
+            <SlipInput value={slip} onChange={setSlip} demo={{ amount: plan.price, from: ov.tenant.name, to: PLATFORM }} />
+            <button className="btn" disabled={busy || !slip}>ส่งสลิป {money(plan.price)}</button>
+          </form>
+        )}
+      </div>
+      <div className="card flat" style={{ marginTop: 18 }}>
+        <div style={{ padding: '12px 16px' }}><b>ประวัติการชำระ</b></div>
+        {data.payments.length ? <div className="tblw"><table className="tbl"><thead><tr><th>วันที่</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
+          <tbody>{data.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId, data.plans)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td><td className="muted sm">{p.reason}</td></tr>)}</tbody></table></div>
+          : <div className="empty">ยังไม่มีประวัติการชำระ</div>}
+      </div>
+    </>
+  );
+}

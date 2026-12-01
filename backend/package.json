@@ -1,0 +1,35 @@
+{
+  "name": "hotelhub-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "HotelHub REST API (Express + Prisma)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "db:provider": "node scripts/set-db-provider.js",
+    "db:generate": "node scripts/set-db-provider.js && prisma generate",
+    "db:push": "node scripts/set-db-provider.js && prisma db push",
+    "db:seed": "node prisma/seed.js",
+    "db:reset": "node scripts/set-db-provider.js && prisma db push --force-reset && node prisma/seed.js",
+    "db:studio": "prisma studio",
+    "setup": "npm run db:push && npm run db:seed"
+  },
+  "dependencies": {
+    "@prisma/client": "~6.19.3",
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  },
+  "devDependencies": {
+    "prisma": "~6.19.3"
+  },
+  "allowScripts": {
+    "prisma@6.19.3": true,
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true
+  }
+}

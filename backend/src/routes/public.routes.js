@@ -1,0 +1,241 @@
+// /api/public — เว็บจองของแต่ละที่พัก (ลูกค้าทั่วไป ไม่ต้องเข้าสู่ระบบ)
+import { Router } from 'express';
+import { prisma } from '../db.js';
+import { ah, bad, notFound, str, int } from '../lib/http.js';
+import { today, diffDays, isDate, nightsList } from '../lib/dates.js';
+import { settingsOf } from '../lib/defaults.js';
+import { bookingCode, bookingToken } from '../lib/ids.js';
+import { tenantStatus } from '../services/subscription.js';
+import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
+import { kdCalc, kdLabel, newKeyDep, serializeBooking } from '../services/bookings.js';
+import { notifyGuest, channelsText } from '../services/notify.js';
+
+const r = Router();
+
+export function isImageDataUrl(v, maxBytes = 5 * 1024 * 1024) {
+  return typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/.test(v) && v.length <= maxBytes * 1.37;
+}
+
+function searchErr(s, ci, co) {
+  const d = today();
+  if (!isDate(ci) || !isDate(co)) return 'กรุณาเลือกวันเช็คอินและเช็คเอาท์';
+  if (ci < d) return 'วันเช็คอินต้องไม่ก่อนวันนี้';
+  if (co <= ci) return 'วันเช็คเอาท์ต้องหลังวันเช็คอิน';
+  if (diffDays(ci, co) < s.minNights) return `ต้องพักอย่างน้อย ${s.minNights} คืน`;
+  if (diffDays(d, ci) > s.maxAdvance) return `จองล่วงหน้าได้ไม่เกิน ${s.maxAdvance} วัน`;
+  if (diffDays(ci, co) > 60) return 'จองได้ครั้งละไม่เกิน 60 คืน';
+  return '';
+}
+
+// โหลดที่พักจาก slug ไว้ใน req.site
+r.use('/sites/:slug', ah(async (req, _res, next) => {
+  const t = await prisma.tenant.findUnique({ where: { slug: req.params.slug } });
+  if (!t) throw notFound('ไม่พบเว็บจองนี้');
+  req.site = t;
+  req.siteSettings = settingsOf(t);
+  req.siteStatus = await tenantStatus(prisma, t);
+  next();
+}));
+const requireOpen = (req) => { if (!req.siteStatus.canUse) throw bad('ที่พักปิดรับจองออนไลน์ชั่วคราว'); };
+
+// ข้อมูลที่ส่งให้ลูกค้า (เฉพาะส่วนสาธารณะของการตั้งค่า)
+function publicSettings(s) {
+  const { color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
+  return {
+    color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
+    keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
+    invoiceVat: s.invoice.vat,
+    notify: { email: s.notify.email, line: s.notify.line && s.notify.lineConnected, lineOA: s.notify.lineOA, reminderDays: s.notify.reminderDays },
+  };
+}
+
+r.get('/plans', ah(async (_req, res) => {
+  const [plans, cfg] = await Promise.all([prisma.plan.findMany({ orderBy: { sort: 'asc' } }), prisma.platformConfig.findUnique({ where: { id: 1 } })]);
+  res.json({ plans, trialDays: cfg?.trialDays || 30 });
+}));
+
+r.get('/sites/:slug', ah(async (req, res) => {
+  const t = req.site, s = req.siteSettings;
+  const ctx = await loadCtx(prisma, t.id, { from: today(), to: today() });
+  const roomTypes = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => ({
+    id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice, capacity: x.capacity, size: x.size, desc: x.desc, photos: x.photos || [], roomCount: rc(ctx, x),
+  }));
+  res.json({ id: t.id, slug: t.slug, name: t.name, type: t.type, open: req.siteStatus.canUse, settings: publicSettings(s), roomTypes, today: today() });
+}));
+
+// ค้นหาห้องว่าง: ?ci=&co=&holdKey=
+r.get('/sites/:slug/availability', ah(async (req, res) => {
+  requireOpen(req);
+  const { ci, co } = req.query, holdKey = str(req.query.holdKey, 64);
+  const err = searchErr(req.siteSettings, ci, co);
+  if (err) throw bad(err);
+  const ctx = await loadCtx(prisma, req.site.id, { from: ci, to: co });
+  const n = diffDays(ci, co);
+  const held = new Set(heldRoomIds(ctx, ci, co, holdKey));
+  const types = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => {
+    const free = new Set(guestFree(ctx, x, ci, co, holdKey).map((z) => z.id));
+    const total = priceRange(ctx, x, ci, co);
+    return {
+      id: x.id, total, avg: Math.round(total / n),
+      rooms: roomsOf(ctx, x.id, true).map((z) => ({ id: z.id, number: z.number, floor: z.floor, state: free.has(z.id) ? 'free' : held.has(z.id) ? 'held' : 'booked' })),
+    };
+  });
+  res.json({ ci, co, nights: n, types });
+}));
+
+// ใบเสนอราคา + ล็อกห้อง เมื่อลูกค้าเข้าหน้ากรอกข้อมูล/ชำระเงิน
+r.post('/sites/:slug/holds', ah(async (req, res) => {
+  requireOpen(req);
+  const t = req.site, s = req.siteSettings;
+  const { ci, co } = req.body || {};
+  const holdKey = str(req.body?.holdKey, 64), roomIds = [...new Set((req.body?.roomIds || []).map(String))].slice(0, 30);
+  if (!holdKey) throw bad('missing holdKey');
+  const err = searchErr(s, ci, co);
+  if (err) throw bad(err);
+  if (!roomIds.length) throw bad('กรุณาเลือกห้อง');
+  const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
+  const rooms = roomIds.map((id) => ctx.roomById.get(id)).filter(Boolean);
+  if (rooms.length !== roomIds.length) throw bad('ไม่พบห้องที่เลือก');
+  const gone = rooms.filter((z) => !guestFree(ctx, ctx.typeById.get(z.typeId), ci, co, holdKey).some((f) => f.id === z.id));
+  if (gone.length) throw bad(`ห้อง ${gone.map((z) => z.number).join(', ')} เพิ่งถูกจองไป`, { gone: gone.map((z) => z.id) });
+  const hold = await holdRooms(prisma, t.id, holdKey, roomIds, ci, co, s.holdMinutes);
+
+  const lines = rooms.map((z) => {
+    const x = ctx.typeById.get(z.typeId);
+    return { roomId: z.id, number: z.number, typeName: x.name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d) })) };
+  });
+  const total = lines.reduce((a, l) => a + l.total, 0);
+  const roomDep = Math.round((total * s.depositPct) / 100);
+  const kd = kdCalc(s, rooms.length);
+  const kdOnline = s.keyDeposit.mode === 'online' ? kd.amount : 0;
+  res.json({
+    until: hold.until, lines, total, roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep,
+    capacity: lines.reduce((a, l) => a + l.capacity, 0),
+    keyDeposit: { amount: kd.amount, items: kd.items, label: kdLabel(s), online: kdOnline },
+  });
+}));
+
+// สร้างการจอง
+r.post('/sites/:slug/bookings', ah(async (req, res) => {
+  requireOpen(req);
+  const t = req.site, s = req.siteSettings, nt = s.notify, d = req.body || {};
+  const { ci, co } = d, g = int(d.guests, 1), holdKey = str(d.holdKey, 64);
+  const err = searchErr(s, ci, co);
+  if (err) throw bad(err);
+  const name = str(d.name, 120), phone = str(d.phone, 30), email = str(d.email, 120);
+  if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรศัพท์');
+  const hold = await prisma.hold.findUnique({ where: { key: holdKey } });
+  if (!hold || hold.tenantId !== t.id || hold.until <= new Date()) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true });
+  const roomIds = hold.rooms;
+  const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
+  const rooms = roomIds.map((id) => ctx.roomById.get(id)).filter(Boolean);
+  const gone = rooms.filter((z) => !guestFree(ctx, ctx.typeById.get(z.typeId), ci, co, holdKey).some((x) => x.id === z.id));
+  if (gone.length || !rooms.length) throw bad(`ห้อง ${gone.map((z) => z.number).join(', ')} ไม่ว่างแล้ว`);
+  const cap = rooms.reduce((a, z) => a + ctx.typeById.get(z.typeId).capacity, 0);
+  if (cap < g) throw bad(`ห้องที่เลือกรองรับ ${cap} ท่าน ไม่พอสำหรับ ${g} ท่าน`);
+  const viaEmail = !!d.viaEmail && nt.email, viaLine = !!d.viaLine && nt.line && nt.lineConnected;
+  if (viaEmail && !/^\S+@\S+\.\S+$/.test(email)) throw bad('กรอกอีเมลเพื่อรับข้อมูลการจอง');
+  if ((nt.email || (nt.line && nt.lineConnected)) && !viaEmail && !viaLine) throw bad('เลือกช่องทางรับข้อมูลการจองอย่างน้อย 1 ช่องทาง เพื่อไม่ให้ลืมรหัสการจอง');
+  let taxReq = null;
+  if (d.wantTax) {
+    const tx = d.tax || {};
+    if (!str(tx.name) || !str(tx.address) || (s.invoice.vat && !/^\d{13}$/.test(tx.taxId || ''))) throw bad('กรอกข้อมูลผู้ซื้อให้ครบ' + (s.invoice.vat ? ' (เลขผู้เสียภาษี 13 หลัก)' : ''));
+    taxReq = { name: str(tx.name), taxId: str(tx.taxId, 13), phone: str(tx.phone || phone, 30), branch: str(tx.branch || 'สำนักงานใหญ่'), address: str(tx.address, 500) };
+  }
+  const slip = d.slip ? (isImageDataUrl(d.slip) ? d.slip : null) : null;
+  if (d.slip && !slip) throw bad('ไฟล์สลิปต้องเป็นรูปภาพ ขนาดไม่เกิน 5 MB');
+
+  const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
+  const total = items.reduce((a, i) => a + i.total, 0);
+  let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
+  const b = await prisma.$transaction(async (tx) => {
+    const created = await tx.booking.create({
+      data: {
+        tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
+        status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
+        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName: str(d.lineName, 80) },
+        keyDep: newKeyDep(s, items.length), pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
+        items: { create: items },
+      },
+      include: { items: { orderBy: { sort: 'asc' } } },
+    });
+    await tx.hold.delete({ where: { key: holdKey } });
+    return created;
+  });
+  const sent = await notifyGuest(prisma, t, ctx, b, 'created');
+  res.status(201).json({ code: b.code, token: b.token, sent: channelsText(sent) });
+}));
+
+async function bookingByToken(req) {
+  const b = await prisma.booking.findUnique({ where: { token: String(req.params.token) }, include: { items: { orderBy: { sort: 'asc' } } } });
+  if (!b || b.tenantId !== req.site.id) throw notFound('ลิงก์ไม่ถูกต้องหรือหมดอายุ');
+  return b;
+}
+async function guestView(req, b) {
+  const ctx = await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout });
+  const out = serializeBooking(ctx, b, { full: true, guest: true });
+  const s = req.siteSettings;
+  out.canCancel = ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && s.cancelDays > 0 && diffDays(today(), b.checkin) >= s.cancelDays && req.siteStatus.canUse;
+  out.sentVia = [...new Set((await prisma.outboxMessage.findMany({ where: { tenantId: req.site.id, code: b.code }, select: { channel: true } })).map((m) => m.channel))];
+  out.maskedEmail = b.email ? b.email.slice(0, 2) + '***@' + (b.email.split('@')[1] || '') : '';
+  return out;
+}
+
+r.get('/sites/:slug/bookings/:token', ah(async (req, res) => res.json(await guestView(req, await bookingByToken(req)))));
+
+// ค้นหาด้วยรหัส + เบอร์โทร → คืน token
+r.post('/sites/:slug/lookup', ah(async (req, res) => {
+  const code = str(req.body?.code, 20).toUpperCase(), phone = str(req.body?.phone, 30).replace(/\D/g, '');
+  const b = await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: req.site.id, code } } });
+  if (!b || !phone || b.phone.replace(/\D/g, '') !== phone) throw notFound('ไม่พบการจอง ตรวจสอบรหัสและเบอร์โทรอีกครั้ง');
+  res.json({ token: b.token });
+}));
+
+// ลืมรหัสการจอง → ส่งข้อมูลไปยังช่องทางที่ลงทะเบียนไว้ (ไม่แสดงบนหน้าเว็บ)
+r.post('/sites/:slug/forgot', ah(async (req, res) => {
+  const ph = str(req.body?.phone, 30).replace(/\D/g, ''), email = str(req.body?.email, 120).toLowerCase();
+  if (!ph) throw bad('กรอกเบอร์โทร');
+  const list = (await prisma.booking.findMany({ where: { tenantId: req.site.id, status: { not: 'cancelled' }, checkout: { gte: today() } }, include: { items: true } }))
+    .filter((b) => b.phone.replace(/\D/g, '') === ph);
+  const ctx = await loadCtx(prisma, req.site.id);
+  let sent = [];
+  for (const b of list) sent = sent.concat(await notifyGuest(prisma, req.site, ctx, b, 'lookup', { forceEmail: email && b.email.toLowerCase() === email }));
+  res.json({ count: sent.length ? list.length : 0, via: channelsText(sent) });
+}));
+
+r.post('/sites/:slug/bookings/:token/slip', ah(async (req, res) => {
+  const b = await bookingByToken(req);
+  if (b.status !== 'pending_payment') throw bad('การจองนี้ไม่อยู่ในสถานะรอชำระแล้ว');
+  if (!isImageDataUrl(req.body?.slip)) throw bad('กรุณาแนบสลิป (รูปภาพไม่เกิน 5 MB)');
+  const upd = await prisma.booking.update({
+    where: { id: b.id }, include: { items: true },
+    data: { slip: req.body.slip, status: 'paid_review', holdUntil: null, hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'แนบสลิป' }, ...(b.hist || [])] },
+  });
+  const ctx = await loadCtx(prisma, req.site.id);
+  const sent = await notifyGuest(prisma, req.site, ctx, upd, 'slip');
+  res.json({ ok: true, sent: channelsText(sent) });
+}));
+
+r.post('/sites/:slug/bookings/:token/cancel', ah(async (req, res) => {
+  const b = await bookingByToken(req);
+  const view = await guestView(req, b);
+  if (!view.canCancel) throw bad(`ยกเลิกออนไลน์ได้ก่อนวันเข้าพัก ${req.siteSettings.cancelDays} วันเท่านั้น กรุณาติดต่อที่พัก`);
+  const upd = await prisma.booking.update({
+    where: { id: b.id }, include: { items: true },
+    data: { status: 'cancelled', cancelReason: 'ลูกค้ายกเลิกเอง', holdUntil: null, hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'ลูกค้ายกเลิกการจอง' }, ...(b.hist || [])] },
+  });
+  const ctx = await loadCtx(prisma, req.site.id);
+  const sent = await notifyGuest(prisma, req.site, ctx, upd, 'cancelled');
+  res.json({ ok: true, sent: channelsText(sent) });
+}));
+
+r.post('/sites/:slug/bookings/:token/tax-request', ah(async (req, res) => {
+  const b = await bookingByToken(req), d = req.body || {};
+  if (!/^\d{13}$/.test(d.taxId || '')) throw bad('เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก');
+  if (!str(d.name) || !str(d.address)) throw bad('กรอกชื่อและที่อยู่ผู้ซื้อ');
+  await prisma.booking.update({ where: { id: b.id }, data: { taxReq: { name: str(d.name), taxId: d.taxId, phone: str(d.phone, 30), branch: str(d.branch || 'สำนักงานใหญ่'), address: str(d.address, 500) } } });
+  res.json({ ok: true });
+}));
+
+export { searchErr };
+export default r;

@@ -1,0 +1,33 @@
+// รูปแบบวันที่/เงิน และป้ายสถานะ (ใช้แสดงผลอย่างเดียว — การคำนวณจริงอยู่ที่ backend)
+const z = (n) => String(n).padStart(2, '0');
+export const TM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+export const WD = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+
+export function iso(d) { return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate()); }
+export function parse(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+export function todayIso() { return iso(new Date()); }
+export function addDays(s, n) { const d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+export function diffDays(a, b) { return Math.round((parse(b) - parse(a)) / 86400000); }
+export function monthShift(m, n) { const [y, mm] = m.split('-').map(Number); return iso(new Date(y, mm - 1 + n, 1)).slice(0, 7); }
+export function th(s) { if (!s) return '-'; const d = parse(s); return d.getDate() + ' ' + TM[d.getMonth()] + ' ' + (d.getFullYear() + 543); }
+export function thShort(s) { const d = parse(s); return d.getDate() + ' ' + TM[d.getMonth()]; }
+export function thMonth(m) { const [y, mm] = m.split('-').map(Number); return TM[mm - 1] + ' ' + (y + 543); }
+export function hhmm(v) { const d = new Date(v); return z(d.getHours()) + ':' + z(d.getMinutes()); }
+export function money(n) { return '฿' + Math.round(Number(n) || 0).toLocaleString('th-TH'); }
+
+export const BK = { pending_payment: 'รอชำระเงิน', paid_review: 'รอตรวจสลิป', confirmed: 'ยืนยันแล้ว', checked_in: 'เข้าพักอยู่', checked_out: 'เช็คเอาท์แล้ว', cancelled: 'ยกเลิก' };
+export const PY = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ปฏิเสธ' };
+export const PM = { cash: 'เงินสด', transfer: 'โอนเงิน', card: 'บัตรเครดิต/เดบิต', promptpay: 'พร้อมเพย์' };
+export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเงินประกันไว้', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
+export const PROPERTY_TYPES = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];
+export const planName = (id, plans = []) => (id === 'trial' ? 'ทดลองใช้ฟรี' : (plans.find((p) => p.id === id) || {}).name || id);
+export const floorTxt = (f) => (/^\d+$/.test(f) ? 'ชั้น ' + f : f);
+export const kdBreak = (items, n) => (items || []).map((i) => `${i.label} ${money(i.unit)}${i.per === 'booking' ? '/การจอง' : n > 1 ? ` × ${n} ห้อง` : '/ห้อง'}`).join(' + ');
+export const maskEmail = (e) => { if (!e) return ''; const [u, d] = e.split('@'); return u.slice(0, 2) + '***@' + (d || ''); };
+
+// ตรวจเลขบัตรประชาชนไทย (ใช้เตือนก่อนส่ง — backend ตรวจซ้ำอีกครั้ง)
+export function thaiIdOk(v) {
+  const d = String(v).replace(/\D/g, ''); if (d.length !== 13) return false;
+  let s = 0; for (let i = 0; i < 12; i++) s += (+d[i]) * (13 - i);
+  return (11 - (s % 11)) % 10 === +d[12];
+}

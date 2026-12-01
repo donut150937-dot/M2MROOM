@@ -1,0 +1,238 @@
+// HotelHub database schema
+// provider ถูกสลับอัตโนมัติโดย scripts/set-db-provider.js (sqlite ตอนพัฒนา / postgresql ตอนขึ้นจริง)
+// วันที่แบบ "YYYY-MM-DD" เก็บเป็น String เพื่อให้คำนวณคืนพัก/ราคารายวันตรงกับต้นแบบ
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ---------- แพลตฟอร์ม ----------
+model PlatformConfig {
+  id          Int  @id @default(1)
+  trialDays   Int  @default(30)
+  platformPay Json // บัญชีรับเงินค่าแพ็กเกจ {bank, accNo, accName, promptpay, note}
+}
+
+model Plan {
+  id    String @id // m1, m6, y1
+  name  String
+  days  Int
+  price Int
+  sort  Int    @default(0)
+}
+
+// ---------- ผู้ใช้ ----------
+// role: super (ผู้ดูแลแพลตฟอร์ม) | owner (Admin เจ้าของที่พัก) | operator (พนักงาน)
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  role         String
+  name         String   @default("")
+  tenantId     String?
+  tenant       Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  perms        Json? // สิทธิ์ของ operator {dashboard:true, ...}
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+// ---------- ที่พัก (tenant) ----------
+model Tenant {
+  id        String   @id @default(cuid())
+  slug      String   @unique
+  name      String
+  type      String   @default("โรงแรม")
+  contact   String   @default("")
+  phone     String   @default("")
+  email     String   @default("")
+  plan      String   @default("trial") // trial | m1 | m6 | y1
+  enabled   Boolean  @default(true)
+  notes     String   @default("")
+  createdAt String // YYYY-MM-DD
+  expiresAt String // YYYY-MM-DD
+  settings  Json // ตั้งค่าระบบจอง (ดู lib/defaults.js)
+  log       Json // [{at,text}] ประวัติบัญชี (ฝั่งแอดมิน)
+  inbox     Json // [{at,text,bad?}] ข้อความถึงเจ้าของที่พัก
+
+  users      User[]
+  roomTypes  RoomType[]
+  rooms      Room[]
+  prices     PriceOverride[]
+  blocks     Block[]
+  bookings   Booking[]
+  payments   SubscriptionPayment[]
+  holds      Hold[]
+  outbox     OutboxMessage[]
+}
+
+// หมวดหมู่ห้อง เช่น "ห้องดีลักซ์"
+model RoomType {
+  id           String  @id @default(cuid())
+  tenantId     String
+  tenant       Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name         String
+  price        Int
+  weekendPrice Int? // ราคาคืนวันศุกร์-เสาร์ (ไม่บังคับ)
+  capacity     Int     @default(2)
+  size         Int     @default(0)
+  desc         String  @default("")
+  active       Boolean @default(true)
+  photos       Json // [{url,w,h,kb}]
+  sort         Int     @default(0)
+
+  rooms  Room[]
+  prices PriceOverride[]
+  blocks Block[]
+  items  BookingItem[]
+
+  @@index([tenantId])
+}
+
+// ห้องจริง เช่น "ห้อง 101"
+model Room {
+  id       String   @id @default(cuid())
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  typeId   String
+  type     RoomType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  number   String
+  floor    String   @default("")
+  active   Boolean  @default(true)
+  note     String   @default("")
+
+  items BookingItem[]
+
+  @@index([tenantId, typeId])
+}
+
+// ราคาพิเศษรายวัน
+model PriceOverride {
+  id       String   @id @default(cuid())
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  typeId   String
+  type     RoomType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  date     String
+  price    Int
+
+  @@unique([typeId, date])
+}
+
+// ปิดขายหมวดห้องรายวัน
+model Block {
+  id       String   @id @default(cuid())
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  typeId   String
+  type     RoomType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  date     String
+
+  @@unique([typeId, date])
+}
+
+// ---------- การจอง: 1 รหัส = 1 การจอง (มีได้หลายห้อง) ----------
+// status: pending_payment | paid_review | confirmed | checked_in | checked_out | cancelled
+model Booking {
+  id           String   @id @default(cuid())
+  tenantId     String
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code         String // BK123456
+  token        String   @unique // ลิงก์ส่วนตัวของลูกค้า
+  checkin      String
+  checkout     String
+  guests       Int
+  name         String
+  phone        String
+  email        String   @default("")
+  note         String   @default("")
+  status       String
+  total        Int
+  deposit      Int // ยอดมัดจำค่าห้องที่ต้องโอนตอนจอง
+  slip         String? // data URL ของสลิป (ขึ้นจริงควรย้ายไป object storage)
+  source       String   @default("web") // web | staff
+  holdUntil    DateTime?
+  cancelReason String   @default("")
+  notify       Json // {email,line,lineName}
+  keyDep       Json // เงินประกัน {amount,items,label,status,mode,collect?,refund?}
+  pays         Json // [{id,kind,amount,method,at,slip?}]
+  docs         Json // ใบเสร็จ/ใบกำกับภาษี (เฟส 2)
+  hist         Json // [{at,time,by,text}]
+  taxReq       Json?
+  idType       String   @default("")
+  idcard       String   @default("")
+  idname       String   @default("")
+  nation       String   @default("")
+  reminded     Boolean  @default(false)
+  createdAt    String // YYYY-MM-DD
+  createdTs    DateTime @default(now())
+
+  items BookingItem[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([tenantId, checkin])
+}
+
+model BookingItem {
+  id        String   @id @default(cuid())
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  typeId    String
+  type      RoomType @relation(fields: [typeId], references: [id], onDelete: Cascade)
+  roomId    String?
+  room      Room?    @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  total     Int
+  sort      Int      @default(0)
+
+  @@index([roomId])
+}
+
+// ล็อกห้องชั่วคราวระหว่างลูกค้ากำลังชำระเงิน
+model Hold {
+  key      String   @id // holdKey ของผู้เข้าชม (สุ่มจากฝั่งเว็บ)
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rooms    Json // [roomId]
+  ci       String
+  co       String
+  until    DateTime
+}
+
+// ค่าแพ็กเกจที่ที่พักจ่ายให้แพลตฟอร์ม
+// status: pending | approved | rejected
+model SubscriptionPayment {
+  id        String  @id @default(cuid())
+  tenantId  String
+  tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  planId    String
+  amount    Int
+  slip      String?
+  status    String  @default("pending")
+  reason    String  @default("")
+  createdAt String
+  decidedAt String?
+}
+
+// ข้อความแจ้งลูกค้า (จำลองอีเมล/LINE) — ต่อระบบส่งจริงได้ภายหลังที่ lib/notify.js
+model OutboxMessage {
+  id       String   @id @default(cuid())
+  tenantId String
+  tenant   Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  code     String
+  ev       String
+  channel  String // email | line
+  to       String
+  from     String
+  subject  String
+  lines    Json
+  link     String
+  at       String
+  ts       DateTime @default(now())
+
+  @@index([tenantId, code])
+}

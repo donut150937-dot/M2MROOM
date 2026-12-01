@@ -1,0 +1,190 @@
+// รายละเอียดการจอง (หลังบ้าน): ยืนยันสลิป จัดห้อง เช็คอิน/เช็คเอาท์ รับชำระ เงินประกัน
+import { useState } from 'react';
+import { ownerApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useAuth, can } from '../../context/AuthContext.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
+import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown } from '../../components/ui.jsx';
+import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk } from '../../utils/format.js';
+
+const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
+
+function CheckinForm({ b, onDone, busy }) {
+  const { user } = useAuth();
+  const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash' });
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
+  const idWarn = f.idType === 'thai' && f.idcard.replace(/\D/g, '').length === 13 && !thaiIdOk(f.idcard);
+  return (
+    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(f); }}>
+      <b>เช็คอิน · กรอกบัตรผู้เข้าพัก</b>
+      <Radios name="idType" value={f.idType} onChange={set('idType')} options={[['thai', 'บัตรประชาชน'], ['passport', 'พาสปอร์ต']]} />
+      <div className="grid">
+        <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={f.idcard} onChange={set('idcard')} required autoComplete="off" maxLength={17} placeholder="เช่น 1-1007-00123-45-6" />
+        <Field label="ชื่อ-นามสกุลตามบัตร" value={f.idname} onChange={set('idname')} />
+        <Field label="สัญชาติ" value={f.nation} onChange={set('nation')} />
+      </div>
+      {idWarn && <span className="sm" style={{ color: 'var(--danger)' }}>เลขบัตรประชาชนไม่ผ่านการตรวจหลักสุดท้าย</span>}
+      {b.due > 0 && can(user, 'payments') && <>
+        <Check label={`รับชำระยอดคงเหลือ ${money(b.due)} ตอนนี้`} checked={f.payNow} onChange={set('payNow')} />
+        {f.payNow && <Radios name="pm" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}
+      </>}
+      {b.keyDep?.amount > 0 && b.keyDep.status === 'none' && <>
+        <span className="lbl">รับ{b.keyDep.label} {money(b.keyDep.amount)}</span>
+        <Radios name="kdm" value={f.kdm} onChange={set('kdm')} options={[...PAY_METHODS, ['waived', 'ยกเว้น']]} />
+      </>}
+      <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ยืนยันเช็คอิน</button>
+    </form>
+  );
+}
+
+function CheckoutForm({ b, onDone, busy }) {
+  const { user } = useAuth();
+  const kd = b.keyDep || {};
+  const [f, setF] = useState({ payDue: b.due > 0, pm: 'cash', refund: kd.status === 'held', deduct: 0, reason: '', refundMethod: 'cash' });
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
+  return (
+    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(f); }}>
+      <b>เช็คเอาท์</b>
+      {b.due > 0 && can(user, 'payments') && <><Check label={`รับชำระยอดค้าง ${money(b.due)}`} checked={f.payDue} onChange={set('payDue')} />{f.payDue && <Radios name="pm2" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}</>}
+      {kd.status === 'held' && can(user, 'deposit') && <>
+        <Check label={`คืน${kd.label} ตอนนี้`} checked={f.refund} onChange={set('refund')} />
+        {f.refund && <div className="grid">
+          <Field label="หักเงินประกัน (บาท)" type="number" min={0} max={kd.amount} value={f.deduct} onChange={set('deduct')} />
+          <Field label="เหตุผลที่หัก (ถ้ามี)" value={f.reason} onChange={set('reason')} />
+        </div>}
+        {f.refund && <Radios name="rm" value={f.refundMethod} onChange={set('refundMethod')} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
+      </>}
+      <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ยืนยันเช็คเอาท์</button>
+    </form>
+  );
+}
+
+export default function BookingModal({ id, onClose, onChanged }) {
+  const { user } = useAuth();
+  const toast = useToast();
+  const { data: b, error, setData } = useLoad(() => ownerApi.booking(id), [id]);
+  const [tab, setTab] = useState('info');
+  const [busy, setBusy] = useState(false);
+  const [rooms, setRooms] = useState(null);
+  const [pay, setPay] = useState({ amount: '', method: 'cash' });
+  const [refund, setRefund] = useState({ forfeit: false, deduct: 0, reason: '', note: '', method: 'cash' });
+
+  const run = async (fn, nextTab) => {
+    setBusy(true);
+    try { const r = await fn(); toast(r.message); setData(r.booking); setRooms(null); if (nextTab) setTab(nextTab); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  if (error) return <Modal title="การจอง" onClose={onClose}><ErrorBox error={error} /></Modal>;
+  if (!b) return <Modal title="การจอง" onClose={onClose}><Loading /></Modal>;
+  const kd = b.keyDep || { amount: 0, status: 'none' };
+  const canAssign = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage');
+  const op = (o, confirmMsg) => () => { if (confirmMsg && !window.confirm(confirmMsg)) return; run(() => ownerApi.bookingOp(b.id, o)); };
+  const picks = rooms || b.items.map((i) => i.roomId || '');
+  const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['msg', 'แจ้งเตือน']];
+  const manage = can(user, 'bookings_manage');
+
+  return (
+    <Modal title={'การจอง ' + b.code} onClose={onClose} wide>
+      <div className="row between">
+        <div className="row" style={{ gap: 8 }}><BkPill status={b.status} /><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></div>
+        <div className="row" style={{ gap: 6 }}>
+          {b.due > 0 && b.status !== 'cancelled' && <span className="pill st-ending">ค้างชำระ {money(b.due)}</span>}
+          {kd.amount > 0 && <span className={'pill ' + (kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {KD[kd.status]}</span>}
+        </div>
+      </div>
+      <div className="mtabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+
+      {tab === 'info' && <>
+        {b.status === 'pending_payment' && b.holdUntil && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0 }}><span>ล็อกห้องรอลูกค้าชำระ ถ้าไม่แนบสลิปภายใน {hhmm(b.holdUntil)} น. ระบบยกเลิกอัตโนมัติ</span><b style={{ fontSize: 20 }}><Countdown until={b.holdUntil} /></b></div>}
+        {b.status === 'cancelled' && b.cancelReason && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>ยกเลิก: {b.cancelReason}</div>}
+        <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
+          <div style={{ flex: '2 1 260px' }}>
+            <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
+            <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
+            <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
+            <KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}</KV>
+            <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
+            {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
+            {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
+          </div>
+          <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิปจากแขก</span>{b.slip ? <img className="slipimg" src={b.slip} alt={'สลิปของ ' + b.name} style={{ maxHeight: 260 }} /> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}</div>
+        </div>
+        <form className="stack-sm" style={{ background: 'var(--tint)', padding: 12, borderRadius: 10 }} onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.assignRooms(b.id, picks.map((x) => x || null))); }}>
+          <b>ห้องในการจองนี้ ({b.items.length} ห้อง)</b>
+          <div className="tblw"><table className="tbl" style={{ background: 'transparent' }}><tbody>{b.items.map((it, k) => (
+            <tr key={it.id}><td><b>{it.typeName}</b></td>
+              <td>{canAssign ? (
+                <select aria-label={'เลขห้อง ' + it.typeName} style={{ minHeight: 36, width: 'auto' }} value={picks[k]} onChange={(e) => { const p = [...picks]; p[k] = e.target.value; setRooms(p); }}>
+                  {!it.roomId && <option value="">— ยังไม่จัดห้อง —</option>}
+                  {it.roomId && <option value={it.roomId}>ห้อง {it.roomNo} (ปัจจุบัน)</option>}
+                  {it.options.filter((n) => n.id !== it.roomId).map((n) => <option key={n.id} value={n.id}>ห้อง {n.number}{n.floor && ' · ' + floorTxt(n.floor)}</option>)}
+                </select>
+              ) : <span className="rno">{it.roomNo}</span>}</td>
+              <td style={{ textAlign: 'right' }}>{money(it.total)}</td></tr>
+          ))}</tbody></table></div>
+          {canAssign && rooms && <button className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกการเปลี่ยนห้อง</button>}
+        </form>
+        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkin(b.id, f))} />}
+        {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
+        <div className="row">
+          {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm')}>ยืนยันได้รับเงินแล้ว</button>}
+          {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm')}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip')}>สลิปไม่ถูกต้อง</button></>}
+          {can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && <button className="btn danger" disabled={busy} onClick={op('cancel', `ยืนยันยกเลิกการจอง ${b.code} (${b.items.length} ห้อง) ?`)}>ยกเลิกการจอง</button>}
+        </div>
+        <details className="box"><summary style={{ cursor: 'pointer', fontWeight: 600 }}>ประวัติการทำรายการ ({(b.hist || []).length})</summary>
+          {(b.hist || []).length ? b.hist.map((x, i) => <div key={i} className="kv"><span>{x.text}</span><span className="muted sm">{th(x.at)} {x.time} · {x.by}</span></div>) : <p className="muted sm">ยังไม่มีประวัติ</p>}
+        </details>
+      </>}
+
+      {tab === 'pay' && <>
+        <div className="box">
+          <KV k="ค่าห้องรวม"><b>{money(b.total)}</b></KV>
+          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={`${th(p.at)} · ${p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · ${PM[p.method] || p.method}`}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
+          <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.due ? '#A35A00' : 'var(--brand)' }}><span>{b.due ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}</span><span>{b.due ? money(b.due) : '✓'}</span></div>
+        </div>
+        {b.due > 0 && b.status !== 'cancelled' && can(user, 'payments') && (
+          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method })); }}>
+            <b>บันทึกรับชำระ</b>
+            <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={b.due} placeholder={String(b.due)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
+            <Radios name="paym" value={pay.method} onChange={(v) => setPay({ ...pay, method: v })} options={PAY_METHODS} />
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกรับชำระ</button>
+          </form>
+        )}
+        {['paid_review', 'pending_payment'].includes(b.status) && <p className="muted sm">ยอดชำระออนไลน์จะถูกบันทึกเมื่อกด “ยืนยัน” การชำระเงินของการจองนี้</p>}
+      </>}
+
+      {tab === 'dep' && (kd.amount ? <>
+        <div className="box">
+          <KV k={kd.label}><b>{money(kd.amount)}</b> <span className="muted sm">({kdBreak(kd.items, b.items.length)})</span></KV>
+          <KV k="สถานะ"><b>{KD[kd.status]}</b></KV>
+          {kd.collect && <KV k="รับเงินประกัน">{th(kd.collect.at)} · {PM[kd.collect.method]}</KV>}
+          {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}{kd.refund.deduct ? ` (หัก ${money(kd.refund.deduct)}: ${kd.refund.reason})` : ''}</KV>}
+          {kd.refund?.forfeit && <KV k="ไม่คืนเงินประกัน">{kd.refund.reason} {kd.refund.note && '· ' + kd.refund.note}</KV>}
+        </div>
+        {b.needRefund && can(user, 'deposit') && (
+          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.refundDeposit(b.id, refund)); }}>
+            <b>คืน / ไม่คืนเงินประกัน</b>
+            <Radios name="fo" value={refund.forfeit ? 'no' : 'yes'} onChange={(v) => setRefund({ ...refund, forfeit: v === 'no' })} options={[['yes', 'คืนเงินประกัน'], ['no', 'ไม่คืน (ยึดเงินประกัน)']]} />
+            <div className="grid">
+              {!refund.forfeit && <Field label="หัก (บาท)" type="number" min={0} max={kd.amount} value={refund.deduct} onChange={(e) => setRefund({ ...refund, deduct: e.target.value })} />}
+              <Field label={refund.forfeit ? 'เหตุผลที่ไม่คืน' : 'เหตุผลที่หัก (ถ้ามี)'} value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} required={refund.forfeit} />
+              {refund.forfeit && <Field label="หมายเหตุถึงลูกค้า" value={refund.note} onChange={(e) => setRefund({ ...refund, note: e.target.value })} />}
+            </div>
+            {!refund.forfeit && <Radios name="rfm" value={refund.method} onChange={(v) => setRefund({ ...refund, method: v })} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกผลเงินประกัน</button>
+          </form>
+        )}
+        {kd.status === 'held' && b.status !== 'checked_out' && b.status !== 'cancelled' && <p className="muted sm">คืนเงินประกันได้หลังเช็คเอาท์</p>}
+      </> : <div className="box"><span className="muted">การจองนี้ไม่มีเงินประกัน</span></div>)}
+
+      {tab === 'msg' && <div className="stack-sm">
+        <p className="muted sm">ข้อความที่ระบบส่งถึงลูกค้า (ตอนนี้เป็นการจำลอง — ต่อระบบอีเมล/LINE จริงได้ที่ backend/src/services/notify.js)</p>
+        {b.messages.length ? b.messages.map((m) => (
+          <div key={m.id} className={'msg' + (m.channel === 'line' ? ' line' : '')}>
+            <div className="mh"><span><b>{m.channel === 'email' ? 'อีเมล' : 'LINE'}</b> · ถึง {m.to}</span><span>{th(m.at)}</span></div>
+            {m.channel === 'line' ? <div className="bubble">{m.lines.join('\n')}</div> : <div className="mb"><b>{m.subject}</b>{'\n\n' + m.lines.join('\n')}</div>}
+          </div>
+        )) : <div className="empty">ยังไม่มีข้อความ</div>}
+      </div>}
+    </Modal>
+  );
+}

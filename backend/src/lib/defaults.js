@@ -1,0 +1,28 @@
+// ค่าเริ่มต้นของการตั้งค่าที่พัก (โครงสร้างเดียวกับต้นแบบ index.11)
+export const COLORS = [
+  ['#0F6B63', 'เขียวน้ำทะเล'], ['#1D4E89', 'น้ำเงิน'], ['#7A4B2A', 'น้ำตาล'],
+  ['#9B2C1F', 'แดงอิฐ'], ['#5B3A8C', 'ม่วง'], ['#2F3A3C', 'เทาเข้ม'],
+];
+
+export function defaultSettings() {
+  return {
+    color: '#0F6B63', welcome: 'จองตรงกับเรา ได้ราคาดีที่สุด', address: '', phone: '',
+    checkin: '14:00', checkout: '12:00',
+    promptpay: '', bank: '', bankAcc: '', accName: '',
+    depositPct: 100, cancelDays: 3, minNights: 1, maxAdvance: 365, terms: '', holdMinutes: 30,
+    keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
+    invoice: { vat: false, legalName: '', taxId: '', branch: 'สำนักงานใหญ่', address: '', prefixRc: 'RC', prefixInv: 'INV', seq: {} },
+    notify: { email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1, events: { created: true, slip: true, confirmed: true, cancelled: true, reminder: true } },
+  };
+}
+
+// รวมค่า (deep merge แบบง่าย) — ใช้ตอนอ่าน settings เพื่อให้ฟิลด์ใหม่มีค่าเริ่มต้นเสมอ
+export function mergeDeep(base, over) {
+  if (Array.isArray(base) || Array.isArray(over)) return over === undefined ? base : over;
+  if (typeof base !== 'object' || base === null) return over === undefined ? base : over;
+  const out = { ...base };
+  for (const k of Object.keys(over || {})) out[k] = mergeDeep(base[k], over[k]);
+  return out;
+}
+
+export function settingsOf(tenant) { return mergeDeep(defaultSettings(), tenant.settings || {}); }

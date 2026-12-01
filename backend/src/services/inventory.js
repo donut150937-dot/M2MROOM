@@ -1,0 +1,95 @@
+// ห้องว่าง ราคา และการล็อกห้อง — ย้ายตรรกะมาจากต้นแบบ index.11
+// โหลดข้อมูลของที่พักครั้งเดียวเป็น ctx แล้วคำนวณด้วยฟังก์ชันล้วน (ไม่ยิงฐานข้อมูลซ้ำ)
+import { addDays, nightsList, parse } from '../lib/dates.js';
+
+const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'checked_in', 'checked_out'];
+
+/**
+ * โหลดข้อมูลห้องและการจองของที่พัก
+ * @param {object} opts.from,to  ช่วงวันที่สนใจ (กรองการจอง/ราคา/ปิดขาย) — ไม่ใส่ = ทั้งหมด
+ */
+export async function loadCtx(prisma, tenantId, opts = {}) {
+  const { from, to } = opts;
+  const dateFilter = from && to ? { date: { gte: from, lt: to } } : {};
+  const [roomTypes, rooms, bookings, blocks, prices, holds] = await Promise.all([
+    prisma.roomType.findMany({ where: { tenantId }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }),
+    prisma.room.findMany({ where: { tenantId } }),
+    prisma.booking.findMany({
+      where: { tenantId, status: { in: LIVE_STATUSES }, ...(from && to ? { checkin: { lt: to }, checkout: { gt: from } } : {}) },
+      include: { items: { orderBy: { sort: 'asc' } } },
+    }),
+    prisma.block.findMany({ where: { tenantId, ...dateFilter } }),
+    prisma.priceOverride.findMany({ where: { tenantId, ...dateFilter } }),
+    prisma.hold.findMany({ where: { tenantId, until: { gt: new Date() } } }),
+  ]);
+  const priceMap = {};
+  for (const p of prices) (priceMap[p.typeId] ||= {})[p.date] = p.price;
+  return {
+    tenantId, roomTypes, rooms, bookings, holds,
+    blocks: new Set(blocks.map((b) => b.typeId + '|' + b.date)),
+    prices: priceMap,
+    typeById: new Map(roomTypes.map((x) => [x.id, x])),
+    roomById: new Map(rooms.map((x) => [x.id, x])),
+  };
+}
+
+const live = (b) => b.status !== 'cancelled';
+export const overlaps = (b, ci, co) => live(b) && b.checkin < co && ci < b.checkout;
+
+export function roomsOf(ctx, typeId, activeOnly) {
+  return ctx.rooms.filter((r) => r.typeId === typeId && (!activeOnly || r.active))
+    .sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+}
+export const rc = (ctx, x) => roomsOf(ctx, x.id, true).length;
+export const isWeekend = (date) => { const w = parse(date).getDay(); return w === 5 || w === 6; }; // คืนวันศุกร์-เสาร์
+export const basePriceOn = (x, date) => (x.weekendPrice && isWeekend(date) ? x.weekendPrice : x.price);
+export function priceOn(ctx, x, date) { const o = (ctx.prices[x.id] || {})[date]; return o != null ? o : basePriceOn(x, date); }
+export function priceRange(ctx, x, ci, co) { return nightsList(ci, co).reduce((a, d) => a + priceOn(ctx, x, d), 0); }
+export const isBlocked = (ctx, typeId, date) => ctx.blocks.has(typeId + '|' + date);
+
+// ห้องที่ลูกค้าคนอื่นกำลังล็อกอยู่ (ไม่นับ holdKey ของตัวเอง)
+export function heldRoomIds(ctx, ci, co, holdKey) {
+  const now = Date.now();
+  return ctx.holds.filter((h) => h.key !== holdKey && h.until.getTime() > now && h.ci < co && ci < h.co).flatMap((h) => h.rooms);
+}
+
+// ห้องที่ว่างตลอดช่วง (ไม่ถูกจอง และไม่ถูกล็อกโดยคนอื่น)
+export function freeRooms(ctx, typeId, ci, co, exceptBookingId, holdKey) {
+  const held = new Set(heldRoomIds(ctx, ci, co, holdKey));
+  return roomsOf(ctx, typeId, true).filter((r) => !held.has(r.id)
+    && !ctx.bookings.some((b) => b.id !== exceptBookingId && overlaps(b, ci, co) && b.items.some((i) => i.roomId === r.id)));
+}
+
+// สำหรับหน้าเว็บลูกค้า: ถ้ามีวันใดปิดขาย = ไม่ว่างทั้งหมวด
+export function guestFree(ctx, x, ci, co, holdKey) {
+  if (nightsList(ci, co).some((d) => isBlocked(ctx, x.id, d))) return [];
+  return freeRooms(ctx, x.id, ci, co, null, holdKey);
+}
+
+export function bookedOn(ctx, typeId, date, except) {
+  return ctx.bookings.filter((b) => b.id !== except && live(b) && b.checkin <= date && date < b.checkout)
+    .reduce((a, b) => a + b.items.filter((i) => i.typeId === typeId).length, 0);
+}
+export function heldOn(ctx, typeId, date) {
+  const ids = new Set(heldRoomIds(ctx, date, addDays(date, 1)));
+  return roomsOf(ctx, typeId, true).filter((r) => ids.has(r.id)).length;
+}
+export function availOn(ctx, x, date, except) {
+  return isBlocked(ctx, x.id, date) ? 0 : Math.max(0, rc(ctx, x) - bookedOn(ctx, x.id, date, except) - heldOn(ctx, x.id, date));
+}
+
+export const roomNo = (ctx, id) => (ctx.roomById.get(id) || {}).number || '-';
+export const typeName = (ctx, id) => (ctx.typeById.get(id) || {}).name || '(ลบแล้ว)';
+
+// ล็อกห้องให้ผู้เข้าชม (holdKey) เป็นเวลา N นาที — คืนค่า hold ล่าสุด
+export async function holdRooms(prisma, tenantId, key, roomIds, ci, co, minutes) {
+  const existing = await prisma.hold.findUnique({ where: { key } });
+  if (existing && existing.tenantId === tenantId && existing.until > new Date()
+    && existing.rooms.join() === roomIds.join() && existing.ci === ci && existing.co === co) return existing;
+  const until = new Date(Date.now() + (minutes || 30) * 60000);
+  return prisma.hold.upsert({
+    where: { key },
+    create: { key, tenantId, rooms: roomIds, ci, co, until },
+    update: { tenantId, rooms: roomIds, ci, co, until },
+  });
+}

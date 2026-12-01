@@ -1,0 +1,39 @@
+// ตรวจสลิปค่าแพ็กเกจ → อนุมัติ (ต่ออายุอัตโนมัติ) / ปฏิเสธ
+import { useState } from 'react';
+import { Link, useOutletContext } from 'react-router-dom';
+import { adminApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useToast } from '../../context/ToastContext.jsx';
+import { KV, Loading, ErrorBox } from '../../components/ui.jsx';
+import { th, money, PY } from '../../utils/format.js';
+
+export default function Slips() {
+  const { reloadBadge } = useOutletContext();
+  const toast = useToast();
+  const [status, setStatus] = useState('pending');
+  const { data, error, reload } = useLoad(() => adminApi.payments(status), [status]);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  const act = async (fn) => { try { const r = await fn(); toast(r.message); reload({ silent: true }); reloadBadge(); } catch (x) { toast(x.message, true); } };
+  return (
+    <>
+      <h1 className="ph1" style={{ marginBottom: 14 }}>ตรวจสอบสลิป</h1>
+      <div className="chips" style={{ marginBottom: 14 }}>{Object.entries(PY).map(([k, l]) => <button key={k} className={'chip' + (status === k ? ' on' : '')} onClick={() => setStatus(k)}>{l}</button>)}</div>
+      {!data ? <Loading /> : !data.length ? <div className="card empty">ไม่มีสลิป{PY[status]}</div> : (
+        <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(300px,1fr))' }}>
+          {data.map((p) => (
+            <div key={p.id} className="card stack-sm">
+              <div className="row between"><Link to={'/admin/tenants/' + p.tenantId}><b>{p.tenant.name}</b></Link><span className={'pill py-' + p.status}>{PY[p.status]}</span></div>
+              <KV k="แพ็กเกจ">{p.planId}</KV><KV k="ยอด"><b>{money(p.amount)}</b></KV><KV k="ส่งเมื่อ">{th(p.createdAt)}</KV><KV k="หมดอายุปัจจุบัน">{th(p.tenant.expiresAt)}</KV>
+              {p.reason && <KV k="เหตุผล">{p.reason}</KV>}
+              {p.slip && <img className="slipimg" src={p.slip} alt={'สลิปของ ' + p.tenant.name} style={{ maxHeight: 320, justifySelf: 'center' }} />}
+              {p.status === 'pending' && <div className="row">
+                <button className="btn" onClick={() => act(() => adminApi.approve(p.id))}>อนุมัติ · ต่ออายุ</button>
+                <button className="btn danger" onClick={() => { const r = window.prompt('เหตุผลที่ปฏิเสธ', 'ยอดเงินไม่ตรง'); if (r !== null) act(() => adminApi.reject(p.id, r)); }}>ปฏิเสธ</button>
+              </div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

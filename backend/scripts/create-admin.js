@@ -1,0 +1,25 @@
+// สร้าง/รีเซ็ตรหัสผ่าน Super Admin (ใช้บน production แทนการรัน seed)
+// ใช้: node scripts/create-admin.js <email> <password>
+import '../src/config.js';
+import bcrypt from 'bcryptjs';
+import { PrismaClient } from '@prisma/client';
+
+const [email, password] = process.argv.slice(2);
+if (!email || !password || password.length < 8) {
+  console.error('ใช้: node scripts/create-admin.js <email> <password อย่างน้อย 8 ตัว>');
+  process.exit(1);
+}
+const prisma = new PrismaClient();
+const passwordHash = await bcrypt.hash(password, 10);
+const u = await prisma.user.upsert({
+  where: { email: email.toLowerCase() },
+  create: { email: email.toLowerCase(), passwordHash, role: 'super', name: 'ผู้ดูแลแพลตฟอร์ม' },
+  update: { passwordHash, role: 'super', active: true },
+});
+// แพ็กเกจเริ่มต้น (ถ้ายังไม่มี)
+if (!(await prisma.plan.count())) {
+  await prisma.plan.createMany({ data: [{ id: 'm1', name: 'รายเดือน', days: 30, price: 590, sort: 0 }, { id: 'm6', name: 'ราย 6 เดือน', days: 180, price: 2990, sort: 1 }, { id: 'y1', name: 'รายปี', days: 365, price: 4990, sort: 2 }] });
+}
+await prisma.platformConfig.upsert({ where: { id: 1 }, create: { id: 1, trialDays: 30, platformPay: {} }, update: {} });
+console.log('Super Admin พร้อมใช้งาน:', u.email);
+await prisma.$disconnect();

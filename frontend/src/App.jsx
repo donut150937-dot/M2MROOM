@@ -1,0 +1,74 @@
+// เส้นทางของทั้งเว็บ
+//   /               หน้าแพลตฟอร์ม + สมัคร        /login  เข้าสู่ระบบ
+//   /h/:slug/...    เว็บจองของแต่ละที่พัก (ลูกค้า)
+//   /app/...        หลังบ้านที่พัก (Admin/Operator)
+//   /admin/...      Super Admin
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { useAuth } from './context/AuthContext.jsx';
+import { Loading } from './components/ui.jsx';
+import Landing from './pages/platform/Landing.jsx';
+import Login from './pages/platform/Login.jsx';
+import SiteLayout from './pages/site/SiteLayout.jsx';
+import SiteHome from './pages/site/SiteHome.jsx';
+import SiteBook from './pages/site/SiteBook.jsx';
+import SiteBookingView from './pages/site/SiteBookingView.jsx';
+import SiteCheck from './pages/site/SiteCheck.jsx';
+import OwnerLayout from './pages/owner/OwnerLayout.jsx';
+import Dashboard from './pages/owner/Dashboard.jsx';
+import Calendar from './pages/owner/Calendar.jsx';
+import Bookings from './pages/owner/Bookings.jsx';
+import Rooms from './pages/owner/Rooms.jsx';
+import Settings from './pages/owner/Settings.jsx';
+import Users from './pages/owner/Users.jsx';
+import Billing from './pages/owner/Billing.jsx';
+import AdminLayout from './pages/admin/AdminLayout.jsx';
+import AdminDashboard from './pages/admin/AdminDashboard.jsx';
+import Tenants from './pages/admin/Tenants.jsx';
+import TenantDetail from './pages/admin/TenantDetail.jsx';
+import Slips from './pages/admin/Slips.jsx';
+import Plans from './pages/admin/Plans.jsx';
+
+function RequireRole({ roles, children }) {
+  const { user, ready } = useAuth();
+  if (!ready) return <Loading />;
+  if (!user || !roles.includes(user.role)) return <Navigate to="/login" replace />;
+  return children;
+}
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<Landing />} />
+      <Route path="/login" element={<Login />} />
+
+      <Route path="/h/:slug" element={<SiteLayout />}>
+        <Route index element={<SiteHome />} />
+        <Route path="book" element={<SiteBook />} />
+        <Route path="done/:token" element={<SiteBookingView done />} />
+        <Route path="my/:token" element={<SiteBookingView />} />
+        <Route path="check" element={<SiteCheck />} />
+      </Route>
+
+      <Route path="/app" element={<RequireRole roles={['owner', 'operator']}><OwnerLayout /></RequireRole>}>
+        <Route index element={<Dashboard />} />
+        <Route path="dashboard" element={<Dashboard />} />
+        <Route path="calendar" element={<Calendar />} />
+        <Route path="bookings" element={<Bookings />} />
+        <Route path="rooms" element={<Rooms />} />
+        <Route path="settings" element={<Settings />} />
+        <Route path="users" element={<Users />} />
+        <Route path="billing" element={<Billing />} />
+      </Route>
+
+      <Route path="/admin" element={<RequireRole roles={['super']}><AdminLayout /></RequireRole>}>
+        <Route index element={<AdminDashboard />} />
+        <Route path="tenants" element={<Tenants />} />
+        <Route path="tenants/:id" element={<TenantDetail />} />
+        <Route path="slips" element={<Slips />} />
+        <Route path="plans" element={<Plans />} />
+      </Route>
+
+      <Route path="*" element={<div className="wrap empty" style={{ padding: '80px 16px' }}><h1>ไม่พบหน้านี้</h1><p><a href="/">กลับหน้าแรก</a></p></div>} />
+    </Routes>
+  );
+}

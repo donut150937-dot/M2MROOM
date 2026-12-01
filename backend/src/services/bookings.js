@@ -1,0 +1,77 @@
+// ตรรกะของการจอง: เงินประกัน การชำระเงิน ประวัติ และรูปแบบข้อมูลที่ส่งให้หน้าเว็บ
+import { today, hhmm, diffDays } from '../lib/dates.js';
+import { uid } from '../lib/ids.js';
+import { roomNo, typeName } from './inventory.js';
+
+// ---------- เงินประกัน (มีได้หลายรายการ คิดต่อห้อง หรือต่อการจอง) ----------
+export function kdItems(s) { const k = s.keyDeposit; return k.enabled ? (k.items || []).filter((i) => i.enabled !== false && +i.amount > 0) : []; }
+export function kdCalc(s, n) {
+  const items = kdItems(s).map((i) => ({ label: i.label, per: i.per, unit: +i.amount, amount: i.per === 'booking' ? +i.amount : +i.amount * n }));
+  return { items, amount: items.reduce((a, i) => a + i.amount, 0) };
+}
+export function kdLabel(s) { const its = kdItems(s); return its.length === 1 ? its[0].label : 'เงินประกัน'; }
+export function newKeyDep(s, n, mode) {
+  const c = kdCalc(s, n);
+  return { amount: c.amount, items: c.items, label: kdLabel(s), status: 'none', mode: mode || s.keyDeposit.mode || 'checkin' };
+}
+export const onlineKd = (b) => (b.keyDep && b.keyDep.mode === 'online' && b.keyDep.amount ? b.keyDep.amount : 0);
+// ยอดที่ลูกค้าต้องโอนตอนจอง = มัดจำค่าห้อง + เงินประกัน (ถ้าตั้งให้เก็บพร้อมค่าห้อง)
+export const payNow = (b) => b.deposit + onlineKd(b);
+export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && (b.status === 'checked_out' || b.status === 'cancelled');
+
+// ---------- การชำระเงิน ----------
+export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
+export const balanceDue = (b) => Math.max(0, b.total - paidSum(b));
+export function payRec(amount, method, kind = 'counter', slip = null) {
+  return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}) };
+}
+
+// ---------- ประวัติการทำรายการ (ใครทำอะไร) ----------
+export function histAdd(b, user, text) {
+  return [{ at: today(), time: hhmm(new Date()), by: (user && user.name) || 'ระบบ', text }, ...(b.hist || [])];
+}
+
+// ---------- ตรวจเลขบัตร ----------
+export function thaiIdOk(v) {
+  const d = String(v).replace(/\D/g, ''); if (d.length !== 13) return false;
+  let s = 0; for (let i = 0; i < 12; i++) s += (+d[i]) * (13 - i);
+  return (11 - (s % 11)) % 10 === +d[12];
+}
+export function makeThaiId(n) {
+  const x = String(1100000000000 + ((n * 104729) % 899999999999)).slice(0, 12);
+  let s = 0; for (let i = 0; i < 12; i++) s += (+x[i]) * (13 - i);
+  return x + ((11 - (s % 11)) % 10);
+}
+export function idCheck(type, no) {
+  no = String(no || '').trim();
+  if (!no) return 'กรอกเลขบัตรประชาชน/พาสปอร์ตของผู้เข้าพัก';
+  if (type === 'thai' && !thaiIdOk(no)) return 'เลขบัตรประชาชนไม่ถูกต้อง (ต้องเป็นตัวเลข 13 หลัก และผ่านการตรวจเลขหลักสุดท้าย)';
+  if (type === 'passport' && !/^[A-Za-z0-9]{6,12}$/.test(no)) return 'เลขพาสปอร์ตต้องเป็นตัวอักษร/ตัวเลข 6–12 ตัว';
+  return null;
+}
+
+// ---------- รูปแบบข้อมูลที่ส่งออก ----------
+// full=false ใช้กับรายการ (ไม่ส่งรูปสลิปเพื่อให้เบา) · guest=true ตัดข้อมูลภายในออก
+export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
+  const items = b.items.map((i) => ({ id: i.id, typeId: i.typeId, typeName: typeName(ctx, i.typeId), roomId: i.roomId, roomNo: roomNo(ctx, i.roomId), total: i.total }));
+  const out = {
+    id: b.id, code: b.code, status: b.status, checkin: b.checkin, checkout: b.checkout,
+    nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
+    total: b.total, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
+    holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
+    keyDep: b.keyDep, needRefund: needRefund(b), items, hasSlip: !!b.slip,
+  };
+  if (guest) {
+    out.token = b.token;
+    delete out.source;
+    if (full) out.taxReq = !!b.taxReq;
+    return out;
+  }
+  if (full) {
+    Object.assign(out, {
+      note: b.note, slip: b.slip, pays: b.pays, hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
+      idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation,
+    });
+  }
+  return out;
+}

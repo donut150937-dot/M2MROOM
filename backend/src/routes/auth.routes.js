@@ -1,0 +1,76 @@
+// /api/auth — สมัคร เข้าสู่ระบบ และข้อมูลผู้ใช้ปัจจุบัน
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { prisma } from '../db.js';
+import { config } from '../config.js';
+import { ah, bad, str, HttpError } from '../lib/http.js';
+import { today, addDays, th } from '../lib/dates.js';
+import { defaultSettings } from '../lib/defaults.js';
+import { ROOM_TYPES_OF_PROPERTY } from '../lib/constants.js';
+import { authenticate, signToken, publicUser } from '../middleware/auth.js';
+import { tenantStatus } from '../services/subscription.js';
+
+const r = Router();
+
+r.post('/signup', ah(async (req, res) => {
+  const d = req.body || {};
+  const slug = str(d.slug, 30).toLowerCase();
+  const email = str(d.email, 120).toLowerCase();
+  const name = str(d.name, 120), contact = str(d.contact, 120), phone = str(d.phone, 30);
+  if (!name || !contact || !phone || !email) throw bad('กรอกข้อมูลให้ครบ');
+  if (!/^[a-z0-9-]{3,30}$/.test(slug)) throw bad('ลิงก์เว็บจองใช้ได้เฉพาะ a-z, 0-9 และ - (3–30 ตัว)');
+  if (!/^\S+@\S+\.\S+$/.test(email)) throw bad('รูปแบบอีเมลไม่ถูกต้อง');
+  if (String(d.password || '').length < 8) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
+  if (!d.accept) throw bad('กรุณายอมรับเงื่อนไขการใช้งาน');
+  if (await prisma.tenant.findUnique({ where: { slug } })) throw bad('ลิงก์นี้ถูกใช้แล้ว');
+  if (await prisma.user.findUnique({ where: { email } })) throw bad('อีเมลนี้สมัครแล้ว กรุณาเข้าสู่ระบบ');
+
+  const cfg = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  const trialDays = cfg?.trialDays || 30;
+  const expiresAt = addDays(today(), trialDays);
+  const tenant = await prisma.tenant.create({
+    data: {
+      slug, name, contact, phone, email,
+      type: ROOM_TYPES_OF_PROPERTY.includes(d.type) ? d.type : 'โรงแรม',
+      createdAt: today(), expiresAt,
+      settings: { ...defaultSettings(), phone },
+      log: [{ at: today(), text: `สมัครใช้งาน · เริ่มทดลองฟรี ${trialDays} วัน` }],
+      inbox: [{ at: today(), text: `ยินดีต้อนรับสู่ ${config.platform}! ทดลองใช้ฟรีถึง ${th(expiresAt)}` }],
+    },
+  });
+  const user = await prisma.user.create({
+    data: { email, passwordHash: await bcrypt.hash(String(d.password), 10), role: 'owner', tenantId: tenant.id, name: contact },
+  });
+  res.status(201).json({ token: signToken(user), user: publicUser(user), trialDays });
+}));
+
+r.post('/login', ah(async (req, res) => {
+  const email = str(req.body?.email, 120).toLowerCase();
+  const user = await prisma.user.findUnique({ where: { email } });
+  const ok = user && (await bcrypt.compare(String(req.body?.password || ''), user.passwordHash));
+  if (!ok) throw new HttpError(401, 'อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+  if (user.active === false) throw new HttpError(403, 'บัญชีนี้ถูกปิดใช้งาน กรุณาติดต่อ Admin ของที่พัก');
+  res.json({ token: signToken(user), user: publicUser(user) });
+}));
+
+r.get('/me', authenticate, ah(async (req, res) => {
+  const out = { user: publicUser(req.user) };
+  if (req.user.tenantId) {
+    const t = await prisma.tenant.findUnique({ where: { id: req.user.tenantId } });
+    out.tenant = { id: t.id, slug: t.slug, name: t.name, plan: t.plan, expiresAt: t.expiresAt, ...(await tenantStatus(prisma, t)) };
+  }
+  res.json(out);
+}));
+
+// บัญชีทดลองสำหรับหน้าเข้าสู่ระบบ (เปิดเฉพาะเมื่อ SHOW_DEMO_ACCOUNTS=true)
+r.get('/demo-accounts', ah(async (_req, res) => {
+  if (!config.showDemoAccounts) return res.json([]);
+  const users = await prisma.user.findMany({ include: { tenant: true }, orderBy: { createdAt: 'asc' }, take: 20 });
+  res.json(users.map((u) => ({
+    email: u.email,
+    password: u.role === 'super' ? 'admin1234' : 'demo1234',
+    label: u.role === 'super' ? 'Super Admin (ผู้ดูแลแพลตฟอร์ม)' : `${u.tenant?.name} · ${u.role === 'owner' ? 'Admin' : 'Operator: ' + u.name}`,
+  })));
+}));
+
+export default r;

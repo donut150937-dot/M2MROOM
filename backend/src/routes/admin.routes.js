@@ -1,0 +1,141 @@
+// /api/admin — Super Admin (ผู้ดูแลแพลตฟอร์ม)
+import { Router } from 'express';
+import { prisma } from '../db.js';
+import { ah, bad, notFound, str, int } from '../lib/http.js';
+import { today, addDays, diffDays, th } from '../lib/dates.js';
+import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
+import { subStatus, stLabel, daysLeft, approvePayment, rejectPayment, pushLog, pushInbox } from '../services/subscription.js';
+
+const r = Router();
+r.use(authenticate, requireRole('super'));
+
+async function tenantRows() {
+  const [tenants, pending, counts] = await Promise.all([
+    prisma.tenant.findMany({ orderBy: { createdAt: 'desc' }, include: { users: { where: { role: 'owner' }, select: { email: true } } } }),
+    prisma.subscriptionPayment.findMany({ where: { status: 'pending' }, select: { tenantId: true } }),
+    prisma.booking.groupBy({ by: ['tenantId'], _count: { _all: true } }),
+  ]);
+  const pend = new Set(pending.map((p) => p.tenantId));
+  const cnt = Object.fromEntries(counts.map((c) => [c.tenantId, c._count._all]));
+  return tenants.map((t) => {
+    const st = subStatus(t, pend.has(t.id));
+    return {
+      id: t.id, slug: t.slug, name: t.name, type: t.type, contact: t.contact, phone: t.phone, email: t.users[0]?.email || t.email,
+      plan: t.plan, enabled: t.enabled, createdAt: t.createdAt, expiresAt: t.expiresAt, daysLeft: daysLeft(t),
+      status: st, statusLabel: stLabel(t, st), bookings: cnt[t.id] || 0,
+    };
+  });
+}
+
+r.get('/dashboard', ah(async (_req, res) => {
+  const rows = await tenantRows(), m = today().slice(0, 7);
+  const approved = await prisma.subscriptionPayment.findMany({ where: { status: 'approved' } });
+  const by = (k) => rows.filter((t) => t.status === k).length;
+  res.json({
+    total: rows.length, byStatus: { trial: by('trial'), ending: by('ending'), pending: by('pending'), active: by('active'), expired: by('expired'), off: by('off') },
+    revenueMonth: approved.filter((p) => (p.decidedAt || p.createdAt).slice(0, 7) === m).reduce((a, p) => a + p.amount, 0),
+    revenueAll: approved.reduce((a, p) => a + p.amount, 0),
+    newThisWeek: rows.filter((t) => diffDays(t.createdAt, today()) <= 7).length,
+    expiringSoon: rows.filter((t) => t.enabled && t.daysLeft >= 0 && t.daysLeft <= 7 && t.status !== 'pending').sort((a, b) => a.daysLeft - b.daysLeft),
+    pendingSlips: await prisma.subscriptionPayment.count({ where: { status: 'pending' } }),
+  });
+}));
+
+r.get('/tenants', ah(async (req, res) => {
+  const q = str(req.query.q, 80).toLowerCase(), f = str(req.query.status, 20);
+  let rows = await tenantRows();
+  if (q) rows = rows.filter((t) => (t.name + t.slug + t.email + t.contact + t.phone).toLowerCase().includes(q));
+  if (f && f !== 'all') rows = rows.filter((t) => t.status === f);
+  res.json(rows);
+}));
+
+r.get('/tenants/:id', ah(async (req, res) => {
+  const t = await prisma.tenant.findUnique({ where: { id: req.params.id }, include: { users: true, payments: { orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, status: true, reason: true, createdAt: true, decidedAt: true } } } });
+  if (!t) throw notFound();
+  const [rooms, bookings] = await Promise.all([prisma.room.count({ where: { tenantId: t.id } }), prisma.booking.count({ where: { tenantId: t.id } })]);
+  const st = subStatus(t, t.payments.some((p) => p.status === 'pending'));
+  res.json({
+    id: t.id, slug: t.slug, name: t.name, type: t.type, contact: t.contact, phone: t.phone, email: t.email, notes: t.notes,
+    plan: t.plan, enabled: t.enabled, createdAt: t.createdAt, expiresAt: t.expiresAt, daysLeft: daysLeft(t), status: st, statusLabel: stLabel(t, st),
+    log: t.log, payments: t.payments, users: t.users.map(publicUser), rooms, bookings,
+  });
+}));
+
+r.patch('/tenants/:id', ah(async (req, res) => {
+  const t = await prisma.tenant.findUnique({ where: { id: req.params.id } });
+  if (!t) throw notFound();
+  const data = {};
+  if (typeof req.body?.enabled === 'boolean' && req.body.enabled !== t.enabled) {
+    data.enabled = req.body.enabled;
+    data.log = pushLog(t, req.body.enabled ? 'แอดมินเปิดใช้งานบัญชี' : 'แอดมินระงับบัญชี');
+  }
+  if (req.body?.notes !== undefined) data.notes = str(req.body.notes, 2000);
+  await prisma.tenant.update({ where: { id: t.id }, data });
+  res.json({ message: data.enabled === undefined ? 'บันทึกแล้ว' : data.enabled ? 'เปิดใช้งานบัญชีแล้ว' : 'ระงับบัญชีแล้ว' });
+}));
+
+// เพิ่ม/ลดวันใช้งาน
+r.post('/tenants/:id/days', ah(async (req, res) => {
+  const t = await prisma.tenant.findUnique({ where: { id: req.params.id } });
+  if (!t) throw notFound();
+  const n = int(req.body?.days);
+  if (!n || Math.abs(n) > 3650) throw bad('จำนวนวันไม่ถูกต้อง');
+  const base = n > 0 && daysLeft(t) < 0 ? today() : t.expiresAt;
+  const expiresAt = addDays(base, n), reason = str(req.body?.reason, 200) || 'ปรับโดยแอดมิน';
+  await prisma.tenant.update({
+    where: { id: t.id },
+    data: {
+      expiresAt,
+      log: pushLog(t, `${n > 0 ? 'เพิ่ม' : 'ลด'} ${Math.abs(n)} วัน (${reason}) · หมดอายุ ${th(expiresAt)}`),
+      inbox: n > 0 ? pushInbox(t, `ทีมงานเพิ่มวันใช้งาน ${n} วัน ใช้งานได้ถึง ${th(expiresAt)}`) : t.inbox,
+    },
+  });
+  res.json({ message: `ปรับวันใช้งานแล้ว · หมดอายุ ${th(expiresAt)}` });
+}));
+
+// เข้าใช้งานในนามเจ้าของที่พัก (ช่วยตั้งค่า/แก้ปัญหา)
+r.post('/tenants/:id/impersonate', ah(async (req, res) => {
+  const owner = await prisma.user.findFirst({ where: { tenantId: req.params.id, role: 'owner' } });
+  if (!owner) throw notFound('ไม่พบเจ้าของที่พัก');
+  res.json({ token: signToken(owner), user: publicUser(owner) });
+}));
+
+// ---------- ตรวจสลิปค่าแพ็กเกจ ----------
+r.get('/payments', ah(async (req, res) => {
+  const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+  const list = await prisma.subscriptionPayment.findMany({ where: { status }, orderBy: { createdAt: 'desc' }, take: 200, include: { tenant: { select: { name: true, slug: true, plan: true, expiresAt: true } } } });
+  res.json(list);
+}));
+
+async function getPayment(id) {
+  const p = await prisma.subscriptionPayment.findUnique({ where: { id } });
+  if (!p) throw notFound();
+  if (p.status !== 'pending') throw bad('สลิปนี้ถูกตรวจไปแล้ว');
+  return p;
+}
+r.post('/payments/:id/approve', ah(async (req, res) => { await approvePayment(prisma, await getPayment(req.params.id)); res.json({ message: 'อนุมัติแล้ว · ต่ออายุให้ที่พักแล้ว' }); }));
+r.post('/payments/:id/reject', ah(async (req, res) => { await rejectPayment(prisma, await getPayment(req.params.id), str(req.body?.reason, 200)); res.json({ message: 'ปฏิเสธสลิปแล้ว · แจ้งที่พักแล้ว' }); }));
+
+// ---------- แพ็กเกจ / ตั้งค่าแพลตฟอร์ม ----------
+r.get('/plans', ah(async (_req, res) => {
+  const [plans, cfg] = await Promise.all([prisma.plan.findMany({ orderBy: { sort: 'asc' } }), prisma.platformConfig.findUnique({ where: { id: 1 } })]);
+  res.json({ plans, trialDays: cfg?.trialDays || 30, platformPay: cfg?.platformPay || {} });
+}));
+
+r.put('/plans', ah(async (req, res) => {
+  const plans = (req.body?.plans || []).map((p, i) => ({ id: str(p.id, 20), name: str(p.name, 60), days: int(p.days), price: int(p.price), sort: i }));
+  if (plans.some((p) => !p.id || !p.name || p.days <= 0 || p.price < 0)) throw bad('ข้อมูลแพ็กเกจไม่ครบ');
+  const trialDays = Math.min(365, Math.max(1, int(req.body?.trialDays, 30)));
+  const pay = req.body?.platformPay || {};
+  await prisma.$transaction([
+    ...plans.map((p) => prisma.plan.upsert({ where: { id: p.id }, create: p, update: p })),
+    prisma.platformConfig.upsert({
+      where: { id: 1 },
+      create: { id: 1, trialDays, platformPay: pay },
+      update: { trialDays, platformPay: { bank: str(pay.bank, 60), accNo: str(pay.accNo, 40), accName: str(pay.accName, 120), promptpay: str(pay.promptpay, 20), note: str(pay.note, 300) } },
+    }),
+  ]);
+  res.json({ message: 'บันทึกแพ็กเกจและบัญชีรับเงินแล้ว' });
+}));
+
+export default r;

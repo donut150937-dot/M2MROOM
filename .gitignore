@@ -1,0 +1,26 @@
+# dependencies
+node_modules/
+
+# build output
+frontend/dist/
+
+# environment / secrets (ห้าม commit)
+.env
+.env.*
+!.env.example
+
+# local database (SQLite ตอนพัฒนา)
+backend/prisma/*.db
+backend/prisma/*.db-journal
+
+# logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.claude/

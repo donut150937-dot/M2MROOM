@@ -1,0 +1,51 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { adminApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
+import { KV, Field, Loading, ErrorBox } from '../../components/ui.jsx';
+import { th, money, PY } from '../../utils/format.js';
+
+export default function TenantDetail() {
+  const { id } = useParams();
+  const nav = useNavigate();
+  const toast = useToast();
+  const { impersonate } = useAuth();
+  const { data: t, error, reload } = useLoad(() => adminApi.tenant(id), [id]);
+  const [days, setDays] = useState({ n: 30, reason: '' });
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!t) return <Loading />;
+  const act = async (fn) => { try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const asOwner = async () => { try { impersonate(await adminApi.impersonate(t.id)); nav('/app'); } catch (x) { toast(x.message, true); } };
+
+  return (
+    <>
+      <Link to="/admin/tenants">← ลูกค้าทั้งหมด</Link>
+      <div className="row between" style={{ margin: '10px 0 16px' }}>
+        <div><h1 className="ph1">{t.name}</h1><span className="muted">{t.slug} · {t.type} · สมัคร {th(t.createdAt)}</span></div>
+        <div className="row"><span className={'pill st-' + t.status}>{t.statusLabel}</span><a className="btn sec sm" href={'/h/' + t.slug} target="_blank" rel="noreferrer">เปิดเว็บจอง</a><button className="btn sm" onClick={asOwner}>เข้าใช้งานในนามที่พัก</button></div>
+      </div>
+      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
+        <div className="card stack-sm"><h3>ข้อมูลบัญชี</h3>
+          <KV k="ผู้ติดต่อ">{t.contact}</KV><KV k="เบอร์โทร">{t.phone || '-'}</KV><KV k="อีเมล">{t.email}</KV>
+          <KV k="แพ็กเกจ">{t.plan}</KV><KV k="หมดอายุ">{th(t.expiresAt)} ({t.daysLeft < 0 ? `เกิน ${-t.daysLeft} วัน` : `เหลือ ${t.daysLeft} วัน`})</KV>
+          <KV k="ห้อง / การจอง">{t.rooms} ห้อง · {t.bookings} การจอง</KV>
+          <KV k="ผู้ใช้">{t.users.map((u) => u.email).join(', ')}</KV>
+          <button className={'btn sm ' + (t.enabled ? 'danger' : '')} style={{ justifySelf: 'start' }} onClick={() => window.confirm(t.enabled ? 'ระงับบัญชีนี้? เว็บจองจะปิดรับจองทันที' : 'เปิดใช้งานบัญชีนี้?') && act(() => adminApi.updateTenant(t.id, { enabled: !t.enabled }))}>{t.enabled ? 'ระงับบัญชี' : 'เปิดใช้งานบัญชี'}</button>
+        </div>
+        <form className="card stack-sm" onSubmit={(e) => { e.preventDefault(); act(() => adminApi.addDays(t.id, +days.n, days.reason)); }}><h3>เพิ่ม / ลดวันใช้งาน</h3>
+          <div className="chips">{[7, 15, 30, -7].map((n) => <button type="button" key={n} className={'chip' + (+days.n === n ? ' on' : '')} onClick={() => setDays({ ...days, n })}>{n > 0 ? '+' : ''}{n} วัน</button>)}</div>
+          <div className="grid"><Field label="จำนวนวัน (ติดลบ = ลด)" type="number" value={days.n} onChange={(e) => setDays({ ...days, n: e.target.value })} /><Field label="เหตุผล" value={days.reason} onChange={(e) => setDays({ ...days, reason: e.target.value })} placeholder="เช่น ชดเชยระบบขัดข้อง" /></div>
+          <button className="btn sec" style={{ justifySelf: 'start' }}>บันทึก</button>
+        </form>
+      </div>
+      <div className="grid" style={{ marginTop: 16, gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
+        <div className="card flat"><div style={{ padding: '12px 16px' }}><b>การชำระค่าแพ็กเกจ</b></div>
+          {t.payments.length ? <table className="tbl"><tbody>{t.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{p.planId}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td></tr>)}</tbody></table> : <div className="empty">ยังไม่มี</div>}
+        </div>
+        <div className="card stack-sm"><b>ประวัติบัญชี</b>{(t.log || []).map((l, i) => <div key={i} className="kv"><span>{l.text}</span><span className="muted sm" style={{ whiteSpace: 'nowrap' }}>{th(l.at)}</span></div>)}</div>
+      </div>
+    </>
+  );
+}

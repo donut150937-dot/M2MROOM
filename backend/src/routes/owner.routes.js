@@ -1,0 +1,544 @@
+// /api/owner — หลังบ้านของที่พัก (Admin เจ้าของ + Operator ตามสิทธิ์)
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import { prisma } from '../db.js';
+import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
+import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money } from '../lib/dates.js';
+import { settingsOf, mergeDeep, COLORS } from '../lib/defaults.js';
+import { bookingCode, bookingToken } from '../lib/ids.js';
+import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
+import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
+import { tenantStatus } from '../services/subscription.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo } from '../services/inventory.js';
+import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
+import { notifyGuest, channelsText } from '../services/notify.js';
+import { isImageDataUrl } from './public.routes.js';
+
+const r = Router();
+r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
+
+// ระบบถูกล็อกเมื่อหมดอายุ/ถูกระงับ (ยกเว้นหน้าแพ็กเกจ)
+const requireActive = ah(async (req, _res, next) => {
+  req.status = await tenantStatus(prisma, req.tenant);
+  if (!req.status.canUse) throw new HttpError(402, req.status.status === 'off' ? 'บัญชีถูกระงับโดยผู้ดูแลแพลตฟอร์ม' : 'ระบบถูกล็อกชั่วคราว กรุณาชำระค่าบริการ', { locked: true });
+  next();
+});
+const admin = requirePerm('admin');
+
+// ---------- ภาพรวมบัญชี (ใช้สร้างเมนู) ----------
+r.get('/overview', ah(async (req, res) => {
+  const t = req.tenant;
+  const [st, review] = await Promise.all([
+    tenantStatus(prisma, t),
+    prisma.booking.count({ where: { tenantId: t.id, status: 'paid_review' } }),
+  ]);
+  res.json({
+    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color },
+    status: st, user: publicUser(req.user), reviewCount: review, perms: PERMS, today: today(),
+  });
+}));
+
+// ---------- แดชบอร์ด ----------
+r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res) => {
+  const t = req.tenant, s = settingsOf(t), d = today();
+  const m = isMonth(req.query.month) ? req.query.month : d.slice(0, 7);
+  const ctx = await loadCtx(prisma, t.id);
+  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  const ser = (b) => serializeBooking(ctx, b);
+  const arrivals = all.filter((b) => b.checkin === d && ['confirmed', 'paid_review', 'pending_payment'].includes(b.status));
+  const departures = all.filter((b) => b.checkout === d && b.status === 'checked_in');
+  const act = ctx.roomTypes.filter((x) => x.active);
+  const roomsTotal = act.reduce((a, x) => a + rc(ctx, x), 0), occupied = act.reduce((a, x) => a + bookedOn(ctx, x.id, d), 0);
+  const refund = all.filter(needRefund);
+  const out = {
+    today: d,
+    arrivals: arrivals.map(ser), departures: departures.map(ser),
+    inHouse: all.filter((b) => b.status === 'checked_in').length,
+    occupied, roomsTotal,
+    review: all.filter((b) => b.status === 'paid_review').length,
+    unpaid: all.filter((b) => b.status === 'pending_payment').length,
+    refundCount: refund.length, refundAmount: refund.reduce((a, b) => a + b.keyDep.amount, 0),
+    todo: [
+      { done: ctx.roomTypes.length > 0 && ctx.rooms.length > 0, text: 'สร้างหมวดหมู่ห้อง เพิ่มเลขห้อง และตั้งราคา', to: '/app/rooms' },
+      { done: !!(s.promptpay || s.bankAcc), text: 'ตั้งค่าบัญชีรับเงินจากแขก', to: '/app/settings?tab=payment' },
+      { done: !!(s.phone && s.address), text: 'กรอกที่อยู่และเบอร์ติดต่อ', to: '/app/settings' },
+      { done: all.length > 0, text: 'แชร์ลิงก์เว็บจองและรับการจองแรก', to: '/h/' + t.slug },
+    ],
+    inbox: (t.inbox || []).slice(0, 4),
+  };
+  if (can(req.user, 'revenue')) {
+    const paidSt = ['confirmed', 'checked_in', 'checked_out'];
+    const inM = all.filter((b) => paidSt.includes(b.status) && b.checkin.slice(0, 7) === m);
+    const months = [...Array(6)].map((_, k) => monthShift(m, k - 5));
+    out.revenue = {
+      month: m,
+      total: inM.reduce((a, b) => a + b.total, 0),
+      bookings: inM.length,
+      roomNights: inM.reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
+      pending: all.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
+      series: months.map((x) => ({ month: x, total: all.filter((b) => paidSt.includes(b.status) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + b.total, 0) })),
+    };
+  }
+  res.json(out);
+}));
+
+// ---------- ปฏิทินห้อง (14 วัน) ----------
+r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, res) => {
+  const start = isDate(req.query.start) ? req.query.start : today();
+  const days = [...Array(14)].map((_, i) => addDays(start, i));
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: start, to: addDays(start, 15) });
+  res.json({
+    start, days,
+    rows: ctx.roomTypes.map((x) => ({
+      id: x.id, name: x.name, active: x.active, rooms: rc(ctx, x),
+      cells: days.map((d) => {
+        const blocked = isBlocked(ctx, x.id, d);
+        return {
+          date: d, blocked, avail: availOn(ctx, x, d), price: priceOn(ctx, x, d), special: (ctx.prices[x.id] || {})[d] != null,
+          free: blocked ? [] : freeRooms(ctx, x.id, d, addDays(d, 1)).map((n) => n.number),
+        };
+      }),
+    })),
+  });
+}));
+
+r.post('/calendar/block', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
+  const { typeId, date } = req.body || {};
+  if (!isDate(date)) throw bad('วันที่ไม่ถูกต้อง');
+  const x = await prisma.roomType.findFirst({ where: { id: String(typeId), tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  const ex = await prisma.block.findUnique({ where: { typeId_date: { typeId: x.id, date } } });
+  if (ex) await prisma.block.delete({ where: { id: ex.id } });
+  else await prisma.block.create({ data: { tenantId: req.tenant.id, typeId: x.id, date } });
+  res.json({ blocked: !ex, message: ex ? 'เปิดขายแล้ว' : `ปิดขาย ${x.name} วันที่ ${th(date)}` });
+}));
+
+r.post('/calendar/block-day', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
+  const { date } = req.body || {};
+  if (!isDate(date)) throw bad('วันที่ไม่ถูกต้อง');
+  const types = await prisma.roomType.findMany({ where: { tenantId: req.tenant.id } });
+  const blocked = await prisma.block.count({ where: { tenantId: req.tenant.id, date } });
+  const allBlocked = types.length > 0 && blocked >= types.length;
+  await prisma.block.deleteMany({ where: { tenantId: req.tenant.id, date } });
+  if (!allBlocked) await prisma.block.createMany({ data: types.map((x) => ({ tenantId: req.tenant.id, typeId: x.id, date })) });
+  res.json({ blocked: !allBlocked, message: `${allBlocked ? 'เปิด' : 'ปิด'}ขายทุกห้อง วันที่ ${th(date)}` });
+}));
+
+// ---------- รายการการจอง ----------
+const PAGE = 20;
+r.get('/bookings', requireActive, requirePerm('bookings_view'), ah(async (req, res) => {
+  const t = req.tenant, q = req.query, d = today();
+  const f = str(q.f || 'all', 20), view = ['day', 'month'].includes(q.view) ? q.view : 'all';
+  const day = isDate(q.d) ? q.d : d, mon = isMonth(q.m) ? q.m : d.slice(0, 7), search = str(q.q, 80).toLowerCase();
+  const ctx = await loadCtx(prisma, t.id);
+  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  const inPeriod = (b) => (view === 'day' ? b.checkin <= day && day <= b.checkout
+    : view === 'month' ? b.checkin.slice(0, 7) <= mon && mon <= addDays(b.checkout, -1).slice(0, 7) : true);
+  const roomsTxt = (b) => b.items.map((i) => roomNo(ctx, i.roomId)).join(', ');
+  const base = all.filter(inPeriod).filter((b) => !search || (b.name + b.code + b.phone + roomsTxt(b)).toLowerCase().includes(search));
+  const counts = { all: base.length, refund: base.filter(needRefund).length };
+  for (const k of Object.keys(BK)) counts[k] = base.filter((b) => b.status === k).length;
+  // เรียง: เข้าพักอยู่ → ใกล้ถึงวันเข้าพัก → เลยกำหนด → ที่ผ่านไปแล้ว (ล่าสุดก่อน)
+  const rank = (b) => {
+    const dd = diffDays(d, b.checkin);
+    if (b.status === 'checked_in') return [0, dd];
+    if (['checked_out', 'cancelled'].includes(b.status)) return [3, -dd];
+    return dd >= 0 ? [1, dd] : [2, -dd];
+  };
+  const list = base.filter((b) => f === 'all' || (f === 'refund' ? needRefund(b) : b.status === f))
+    .sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
+  const pages = Math.max(1, Math.ceil(list.length / PAGE)), p = Math.min(Math.max(1, int(q.p, 1)), pages);
+  res.json({
+    counts, total: list.length, page: p, pages, pageSize: PAGE, view, day, month: mon, today: d,
+    items: list.slice((p - 1) * PAGE, p * PAGE).map((b) => serializeBooking(ctx, b)),
+  });
+}));
+
+async function getBooking(req) {
+  const b = await prisma.booking.findFirst({ where: { id: String(req.params.id), tenantId: req.tenant.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  if (!b) throw notFound('ไม่พบการจอง');
+  return b;
+}
+async function detail(req, b) {
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  const out = serializeBooking(ctx, b, { full: true });
+  // ห้องที่เลือกเปลี่ยนได้ของแต่ละรายการ
+  out.items = out.items.map((it) => ({
+    ...it,
+    options: freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
+  }));
+  out.messages = await prisma.outboxMessage.findMany({ where: { tenantId: req.tenant.id, code: b.code }, orderBy: { ts: 'desc' } });
+  return out;
+}
+const save = (b, data) => prisma.booking.update({ where: { id: b.id }, data, include: { items: { orderBy: { sort: 'asc' } } } });
+
+r.get('/bookings/:id', requireActive, requirePerm('bookings_view'), ah(async (req, res) => res.json(await detail(req, await getBooking(req)))));
+
+// ยืนยัน / สลิปไม่ถูกต้อง / ยกเลิก
+r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
+  const op = str(req.body?.op, 20);
+  if (!can(req.user, op === 'cancel' ? 'bookings_cancel' : 'bookings_manage')) throw forbidden();
+  const t = req.tenant, s = settingsOf(t), b = await getBooking(req);
+  const allowed = { confirm: ['pending_payment', 'paid_review'], badslip: ['paid_review'], cancel: ['pending_payment', 'paid_review', 'confirmed'] }[op];
+  if (!allowed) throw bad('คำสั่งไม่ถูกต้อง');
+  if (!allowed.includes(b.status)) throw bad(`ทำรายการนี้ไม่ได้ในสถานะ "${BK[b.status]}"`);
+  const data = {};
+  let ev = null, msg = '';
+  if (op === 'confirm') {
+    data.status = 'confirmed'; data.holdUntil = null;
+    const pays = [...(b.pays || [])];
+    if (!pays.some((p) => p.kind === 'online') && b.source === 'web') pays.push(payRec(b.deposit, 'transfer', 'online', b.slip));
+    data.pays = pays;
+    if (onlineKd(b) && b.keyDep.status === 'none') data.keyDep = { ...b.keyDep, status: 'held', collect: { method: 'transfer', at: today(), online: true } };
+    ev = 'confirmed'; msg = 'ยืนยันการจองแล้ว';
+  } else if (op === 'badslip') {
+    Object.assign(data, { status: 'pending_payment', slip: null, holdUntil: new Date(Date.now() + (s.holdMinutes || 30) * 60000) });
+    msg = 'แจ้งแขกว่าสลิปไม่ถูกต้อง';
+  } else {
+    Object.assign(data, { status: 'cancelled', cancelReason: 'ยกเลิกโดยที่พัก', holdUntil: null });
+    ev = 'cancelled'; msg = 'ยกเลิกการจองแล้ว';
+  }
+  data.hist = histAdd(b, req.user, msg);
+  const upd = await save(b, data);
+  let sent = [];
+  if (ev) sent = await notifyGuest(prisma, t, await loadCtx(prisma, t.id), upd, ev);
+  res.json({ message: msg + (sent.length ? ' · แจ้งลูกค้าทาง ' + channelsText(sent) : ''), booking: await detail(req, upd) });
+}));
+
+// จัด/เปลี่ยนห้อง: { roomIds: [roomId|null, ...] } ตามลำดับรายการ
+r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req);
+  if (!['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status)) throw bad('เปลี่ยนห้องไม่ได้ในสถานะนี้');
+  const pick = b.items.map((_, k) => (req.body?.roomIds || [])[k] || null);
+  if (pick.filter(Boolean).some((x, i, a) => a.indexOf(x) !== i)) throw bad('เลือกห้องซ้ำกัน');
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  for (const [k, it] of b.items.entries()) {
+    if (pick[k] && pick[k] !== it.roomId && !freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).some((n) => n.id === pick[k])) throw bad('ห้องที่เลือกไม่ว่าง');
+  }
+  await prisma.$transaction(b.items.map((it, k) => prisma.bookingItem.update({ where: { id: it.id }, data: { roomId: pick[k] } })));
+  const txt = pick.map((id) => roomNo(ctx, id)).join(', ');
+  const upd = await save(b, { hist: histAdd(b, req.user, 'จัดห้อง: ' + txt) });
+  res.json({ message: 'บันทึกห้อง: ' + txt, booking: await detail(req, upd) });
+}));
+
+async function autoAssign(ctx, b) {
+  const used = b.items.map((i) => i.roomId).filter(Boolean);
+  const updates = [];
+  for (const it of b.items) {
+    if (it.roomId) continue;
+    const f = freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).find((n) => !used.includes(n.id));
+    if (!f) throw bad('ไม่มีห้องว่างให้จัดใน ' + (ctx.typeById.get(it.typeId) || {}).name);
+    used.push(f.id); it.roomId = f.id;
+    updates.push(prisma.bookingItem.update({ where: { id: it.id }, data: { roomId: f.id } }));
+  }
+  if (updates.length) await prisma.$transaction(updates);
+}
+
+// เช็คอิน: กรอกบัตร + รับชำระส่วนที่เหลือ + รับเงินประกัน
+r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (b.status !== 'confirmed') throw bad('เช็คอินได้เฉพาะการจองที่ยืนยันแล้ว');
+  if (b.checkin > today()) throw bad('ยังไม่ถึงวันเช็คอิน (' + th(b.checkin) + ')');
+  const idType = d.idType === 'passport' ? 'passport' : 'thai';
+  const idErr = idCheck(idType, d.idcard);
+  if (idErr) throw bad(idErr);
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  await autoAssign(ctx, b);
+  const pays = [...(b.pays || [])];
+  const due = balanceDue(b);
+  if (due && d.payNow && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash'));
+  let keyDep = b.keyDep;
+  if (keyDep?.amount && keyDep.status === 'none') {
+    keyDep = d.kdm === 'waived' ? { ...keyDep, status: 'waived' } : { ...keyDep, status: 'held', collect: { method: PM[d.kdm] ? d.kdm : 'cash', at: today() } };
+  }
+  const upd = await save(b, {
+    status: 'checked_in', pays, keyDep, idType,
+    idcard: idType === 'thai' ? String(d.idcard).replace(/\D/g, '') : str(d.idcard, 20).toUpperCase(),
+    idname: str(d.idname || b.name, 120), nation: str(d.nation || 'ไทย', 60),
+    hist: histAdd(b, req.user, 'เช็คอิน'),
+  });
+  const rooms = upd.items.map((i) => roomNo(ctx, i.roomId)).join(', ');
+  res.json({ message: `เช็คอินแล้ว · ห้อง ${rooms}` + (keyDep?.status === 'held' ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : ''), booking: await detail(req, upd) });
+}));
+
+// เช็คเอาท์: รับยอดค้าง + คืนเงินประกัน (ไม่บังคับ)
+r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (b.status !== 'checked_in') throw bad('เช็คเอาท์ได้เฉพาะแขกที่เข้าพักอยู่');
+  const pays = [...(b.pays || [])];
+  const due = balanceDue(b);
+  if (due && d.payDue && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash'));
+  let keyDep = b.keyDep, extra = '';
+  if (keyDep?.status === 'held' && d.refund && can(req.user, 'deposit')) {
+    const deduct = Math.min(keyDep.amount, Math.max(0, int(d.deduct)));
+    if (deduct && !str(d.reason)) throw bad('ระบุเหตุผลที่หักเงินประกัน');
+    keyDep = { ...keyDep, status: 'refunded', refund: { amount: keyDep.amount - deduct, deduct, reason: str(d.reason), method: PM[d.refundMethod] ? d.refundMethod : 'cash', at: today(), by: req.user.name } };
+    extra = ` · คืน${keyDep.label} ${money(keyDep.refund.amount)}`;
+  }
+  const upd = await save(b, { status: 'checked_out', pays, keyDep, hist: histAdd(b, req.user, 'เช็คเอาท์' + extra) });
+  res.json({ message: 'เช็คเอาท์แล้ว' + extra + (needRefund(upd) ? ` · ยังถือ${keyDep.label}ไว้` : '') + (balanceDue(upd) ? ' · ยังค้างชำระ ' + money(balanceDue(upd)) : ''), booking: await detail(req, upd) });
+}));
+
+// คืนเงินประกันภายหลังเช็คเอาท์ / ยกเลิก
+r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (!needRefund(b)) throw bad('ไม่มีเงินประกันที่ต้องคืน');
+  const kd = b.keyDep;
+  let keyDep;
+  if (d.forfeit) {
+    if (!str(d.reason)) throw bad('ระบุเหตุผลที่ไม่คืนเงินประกัน');
+    keyDep = { ...kd, status: 'forfeited', refund: { forfeit: true, amount: 0, deduct: kd.amount, reason: str(d.reason), note: str(d.note), at: today(), by: req.user.name } };
+  } else {
+    const deduct = Math.min(kd.amount, Math.max(0, int(d.deduct)));
+    if (deduct && !str(d.reason)) throw bad('ระบุเหตุผลที่หักเงินประกัน');
+    keyDep = { ...kd, status: 'refunded', refund: { amount: kd.amount - deduct, deduct, reason: str(d.reason), method: PM[d.method] ? d.method : 'cash', at: today(), by: req.user.name } };
+  }
+  const upd = await save(b, { keyDep, hist: histAdd(b, req.user, keyDep.status === 'forfeited' ? `ไม่คืน${kd.label}: ${keyDep.refund.reason}` : `คืน${kd.label} ${money(keyDep.refund.amount)}`) });
+  res.json({ message: 'บันทึกผลเงินประกันแล้ว', booking: await detail(req, upd) });
+}));
+
+// บันทึกรับชำระที่เคาน์เตอร์
+r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(async (req, res) => {
+  const b = await getBooking(req), amt = int(req.body?.amount), method = PM[req.body?.method] ? req.body.method : 'cash';
+  if (b.status === 'cancelled') throw bad('การจองถูกยกเลิกแล้ว');
+  if (amt <= 0) throw bad('กรอกจำนวนเงิน');
+  if (amt > balanceDue(b)) throw bad('จำนวนเงินมากกว่ายอดคงค้าง');
+  const slip = isImageDataUrl(req.body?.slip) ? req.body.slip : null;
+  const upd = await save(b, { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip)], hist: histAdd(b, req.user, `รับชำระ ${money(amt)} (${PM[method]})`) });
+  res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})`, booking: await detail(req, upd) });
+}));
+
+// ห้องว่างสำหรับจองหน้าเคาน์เตอร์
+r.get('/availability', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const { ci, co } = req.query;
+  if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก/ออกให้ถูกต้อง');
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: ci, to: co });
+  res.json({
+    types: ctx.roomTypes.filter((x) => x.active).map((x) => ({
+      id: x.id, name: x.name, capacity: x.capacity, total: priceRange(ctx, x, ci, co),
+      free: freeRooms(ctx, x.id, ci, co).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
+    })),
+  });
+}));
+
+// จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)
+r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const t = req.tenant, s = settingsOf(t), d = req.body || {};
+  const { ci, co } = d;
+  if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก/ออกให้ถูกต้อง');
+  const name = str(d.name, 120), phone = str(d.phone, 30);
+  if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรของแขก');
+  const ids = [...new Set((d.roomIds || []).map(String))];
+  if (!ids.length) throw bad('เลือกห้องอย่างน้อย 1 ห้อง');
+  const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
+  const rooms = ids.map((id) => ctx.roomById.get(id)).filter(Boolean);
+  if (rooms.length !== ids.length) throw bad('ไม่พบห้องที่เลือก');
+  const busy = rooms.filter((z) => !freeRooms(ctx, z.typeId, ci, co).some((f) => f.id === z.id));
+  if (busy.length) throw bad(`ห้อง ${busy.map((z) => z.number).join(', ')} ไม่ว่าง`);
+  const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
+  const total = items.reduce((a, i) => a + i.total, 0);
+  const paid = Math.min(total, Math.max(0, int(d.paid)));
+  let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
+  const b = await prisma.booking.create({
+    data: {
+      tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
+      email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, deposit: paid, source: 'staff',
+      notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep: newKeyDep(s, items.length, 'checkin'),
+      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash')] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์'),
+      createdAt: today(), items: { create: items },
+    },
+    include: { items: true },
+  });
+  res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว`, id: b.id });
+}));
+
+// ---------- ห้องพักและราคา (Admin เท่านั้น) ----------
+r.get('/room-types', requireActive, admin, ah(async (req, res) => {
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false) })));
+}));
+
+function parseType(d) {
+  const v = { name: str(d.name, 120), price: int(d.price), weekendPrice: d.weekendPrice ? int(d.weekendPrice) : null, capacity: Math.max(1, int(d.capacity, 2)), size: Math.max(0, int(d.size)), desc: str(d.desc, 500) };
+  if (!v.name) throw bad('กรอกชื่อหมวดหมู่ห้อง');
+  if (v.price <= 0) throw bad('ราคาต้องมากกว่า 0');
+  return v;
+}
+// "101-105, 201" → ['101','102',...]
+function parseNumbers(str0, existing) {
+  const out = [];
+  for (const part of String(str0 || '').split(/[,\s]+/).filter(Boolean)) {
+    const m = /^([A-Za-z]*)(\d+)-([A-Za-z]*)(\d+)$/.exec(part);
+    if (m) {
+      const a = +m[2], b = +m[4];
+      if (b < a || b - a > 200) return { err: `ช่วงเลขห้อง ${part} ไม่ถูกต้อง` };
+      for (let i = a; i <= b; i++) out.push(m[1] + String(i).padStart(m[2].length, '0'));
+    } else out.push(part.slice(0, 20));
+  }
+  const dup = out.find((n, i) => out.indexOf(n) !== i || existing.includes(n));
+  if (dup) return { err: `เลขห้อง ${dup} ซ้ำ` };
+  return { list: out };
+}
+async function addRoomNumbers(tenantId, typeId, numbers) {
+  if (!numbers) return 0;
+  const existing = (await prisma.room.findMany({ where: { tenantId }, select: { number: true } })).map((x) => x.number);
+  const r0 = parseNumbers(numbers, existing);
+  if (r0.err) throw bad(r0.err);
+  await prisma.room.createMany({ data: r0.list.map((n) => ({ tenantId, typeId, number: n, floor: n.replace(/\D/g, '').slice(0, -2) || '' })) });
+  return r0.list.length;
+}
+
+r.post('/room-types', requireActive, admin, ah(async (req, res) => {
+  const v = parseType(req.body || {});
+  const count = await prisma.roomType.count({ where: { tenantId: req.tenant.id } });
+  const x = await prisma.roomType.create({ data: { ...v, tenantId: req.tenant.id, photos: [], sort: count } });
+  const added = await addRoomNumbers(req.tenant.id, x.id, req.body?.numbers);
+  res.status(201).json({ message: `บันทึกหมวดหมู่ ${x.name}` + (added ? ` · เพิ่ม ${added} ห้อง` : ''), id: x.id });
+}));
+
+r.put('/room-types/:id', requireActive, admin, ah(async (req, res) => {
+  const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  const v = parseType(req.body || {});
+  if (typeof req.body?.active === 'boolean') v.active = req.body.active;
+  await prisma.roomType.update({ where: { id: x.id }, data: v });
+  const added = await addRoomNumbers(req.tenant.id, x.id, req.body?.numbers);
+  res.json({ message: `บันทึกหมวดหมู่ ${v.name}` + (added ? ` · เพิ่ม ${added} ห้อง` : '') });
+}));
+
+r.patch('/room-types/:id/active', requireActive, admin, ah(async (req, res) => {
+  const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  await prisma.roomType.update({ where: { id: x.id }, data: { active: !x.active } });
+  res.json({ message: `${x.active ? 'ปิด' : 'เปิด'}ขายหมวด ${x.name}` });
+}));
+
+r.delete('/room-types/:id', requireActive, admin, ah(async (req, res) => {
+  const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  if (await prisma.bookingItem.count({ where: { typeId: x.id } })) throw bad('หมวดนี้มีประวัติการจอง ลบไม่ได้ — ใช้ "ปิดขาย" แทน');
+  await prisma.roomType.delete({ where: { id: x.id } });
+  res.json({ message: `ลบหมวด ${x.name} แล้ว` });
+}));
+
+r.patch('/rooms/:id', requireActive, admin, ah(async (req, res) => {
+  const z = await prisma.room.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!z) throw notFound();
+  const data = {};
+  if (typeof req.body?.active === 'boolean') data.active = req.body.active;
+  if (req.body?.note !== undefined) data.note = str(req.body.note, 200);
+  if (req.body?.floor !== undefined) data.floor = str(req.body.floor, 30);
+  await prisma.room.update({ where: { id: z.id }, data });
+  res.json({ message: `บันทึกห้อง ${z.number} แล้ว` });
+}));
+
+r.delete('/rooms/:id', requireActive, admin, ah(async (req, res) => {
+  const z = await prisma.room.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!z) throw notFound();
+  if (await prisma.bookingItem.count({ where: { roomId: z.id, booking: { status: { in: ['pending_payment', 'paid_review', 'confirmed', 'checked_in'] } } } })) throw bad('ห้องนี้มีการจองที่ยังไม่จบ ลบไม่ได้ — ใช้ "ปิดใช้งาน" แทน');
+  await prisma.room.delete({ where: { id: z.id } });
+  res.json({ message: `ลบห้อง ${z.number} แล้ว` });
+}));
+
+// ---------- ตั้งค่าระบบจอง (Admin เท่านั้น) ----------
+r.get('/settings', requireActive, admin, ah(async (req, res) => {
+  const t = req.tenant;
+  res.json({ name: t.name, type: t.type, slug: t.slug, settings: settingsOf(t), colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY });
+}));
+
+// อัปเดตเฉพาะฟิลด์ที่ส่งมา (ตามแท็บ)
+const NUM_FIELDS = { depositPct: [0, 100], cancelDays: [0, 365], minNights: [1, 60], maxAdvance: [1, 730], holdMinutes: [5, 1440] };
+const TEXT_FIELDS = ['color', 'welcome', 'address', 'phone', 'checkin', 'checkout', 'promptpay', 'bank', 'bankAcc', 'accName', 'terms'];
+r.put('/settings', requireActive, admin, ah(async (req, res) => {
+  const t = req.tenant, d = req.body || {}, cur = settingsOf(t), patch = {};
+  for (const k of TEXT_FIELDS) if (d[k] !== undefined) patch[k] = str(d[k], 1000);
+  for (const [k, [lo, hi]] of Object.entries(NUM_FIELDS)) if (d[k] !== undefined) patch[k] = Math.min(hi, Math.max(lo, int(d[k])));
+  if (patch.color && !/^#[0-9A-Fa-f]{6}$/.test(patch.color)) throw bad('รหัสสีไม่ถูกต้อง');
+  if (d.keyDeposit) {
+    const k = d.keyDeposit;
+    patch.keyDeposit = {
+      enabled: !!k.enabled, mode: k.mode === 'online' ? 'online' : 'checkin',
+      items: (k.items || []).slice(0, 10).map((i, n) => ({ id: str(i.id, 20) || 'kd' + (n + 1), label: str(i.label, 80) || 'เงินประกัน', amount: Math.max(0, int(i.amount)), per: i.per === 'booking' ? 'booking' : 'room', enabled: i.enabled !== false })),
+    };
+  }
+  if (d.notify) {
+    const n = d.notify;
+    patch.notify = {
+      email: !!n.email, line: !!n.line, lineOA: str(n.lineOA, 60), lineConnected: !!str(n.lineOA, 60) && !!n.lineConnected,
+      reminderDays: Math.min(14, Math.max(0, int(n.reminderDays, 1))),
+      events: Object.fromEntries(Object.keys(cur.notify.events).map((e) => [e, !!(n.events || {})[e]])),
+    };
+  }
+  if (d.invoice) {
+    const inv = d.invoice;
+    patch.invoice = { ...cur.invoice, vat: !!inv.vat, ...Object.fromEntries(['legalName', 'taxId', 'branch', 'address', 'prefixRc', 'prefixInv'].filter((k) => inv[k] !== undefined).map((k) => [k, str(inv[k], 300)])) };
+    if (patch.invoice.vat && !/^\d{13}$/.test(patch.invoice.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีของที่พักต้องเป็นตัวเลข 13 หลัก');
+  }
+  const data = { settings: mergeDeep(cur, patch) };
+  if (d.name !== undefined) { if (!str(d.name)) throw bad('กรอกชื่อที่พัก'); data.name = str(d.name, 120); }
+  if (d.type !== undefined && ROOM_TYPES_OF_PROPERTY.includes(d.type)) data.type = d.type;
+  await prisma.tenant.update({ where: { id: t.id }, data });
+  res.json({ message: 'บันทึกการตั้งค่าแล้ว' });
+}));
+
+// ---------- แพ็กเกจและการชำระค่าบริการ (Admin เท่านั้น · ใช้ได้แม้ถูกล็อก) ----------
+r.get('/billing', admin, ah(async (req, res) => {
+  const t = req.tenant;
+  const [plans, cfg, payments, st] = await Promise.all([
+    prisma.plan.findMany({ orderBy: { sort: 'asc' } }),
+    prisma.platformConfig.findUnique({ where: { id: 1 } }),
+    prisma.subscriptionPayment.findMany({ where: { tenantId: t.id }, orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, status: true, reason: true, createdAt: true, decidedAt: true } }),
+    tenantStatus(prisma, t),
+  ]);
+  res.json({ plan: t.plan, expiresAt: t.expiresAt, status: st, plans, payTo: cfg?.platformPay || {}, payments });
+}));
+
+r.post('/billing/payments', admin, ah(async (req, res) => {
+  const t = req.tenant, plan = await prisma.plan.findUnique({ where: { id: String(req.body?.planId) } });
+  if (!plan) throw bad('เลือกแพ็กเกจ');
+  if (!t.enabled) throw bad('บัญชีถูกระงับ กรุณาติดต่อทีมงาน');
+  if (!isImageDataUrl(req.body?.slip)) throw bad('กรุณาแนบสลิปการโอน');
+  if (await prisma.subscriptionPayment.count({ where: { tenantId: t.id, status: 'pending' } })) throw bad('มีสลิปรอตรวจอยู่แล้ว');
+  await prisma.subscriptionPayment.create({ data: { tenantId: t.id, planId: plan.id, amount: plan.price, slip: req.body.slip, createdAt: today() } });
+  res.status(201).json({ message: 'ส่งสลิปแล้ว ทีมงานจะตรวจสอบภายใน 24 ชั่วโมง' });
+}));
+
+// ---------- ผู้ใช้งาน / Operator (Admin เท่านั้น) ----------
+r.get('/users', requireActive, admin, ah(async (req, res) => {
+  const users = await prisma.user.findMany({ where: { tenantId: req.tenant.id }, orderBy: { createdAt: 'asc' } });
+  res.json({ users: users.map(publicUser), perms: PERMS, presets: ROLE_PRESETS });
+}));
+
+function permsFrom(d) {
+  const perms = Object.fromEntries(PERMS.map((p) => [p[0], !!(d.perms || {})[p[0]]]));
+  if (!Object.values(perms).some(Boolean)) throw bad('เลือกสิทธิ์อย่างน้อย 1 รายการ');
+  return perms;
+}
+r.post('/users', requireActive, admin, ah(async (req, res) => {
+  const d = req.body || {}, email = str(d.email, 120).toLowerCase(), name = str(d.name, 120);
+  if (!name || !/^\S+@\S+\.\S+$/.test(email)) throw bad('กรอกชื่อและอีเมลให้ถูกต้อง');
+  if (String(d.password || '').length < 8) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
+  if (await prisma.user.findUnique({ where: { email } })) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
+  await prisma.user.create({ data: { email, name, role: 'operator', tenantId: req.tenant.id, perms: permsFrom(d), passwordHash: await bcrypt.hash(String(d.password), 10) } });
+  res.status(201).json({ message: 'สร้าง Operator แล้ว · เข้าสู่ระบบด้วย ' + email });
+}));
+
+r.patch('/users/:id', requireActive, admin, ah(async (req, res) => {
+  const u = await prisma.user.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id, role: 'operator' } });
+  if (!u) throw notFound();
+  const d = req.body || {}, data = {};
+  if (d.name !== undefined) data.name = str(d.name, 120);
+  if (d.email !== undefined) {
+    const em = str(d.email, 120).toLowerCase();
+    const other = await prisma.user.findUnique({ where: { email: em } });
+    if (other && other.id !== u.id) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
+    data.email = em;
+  }
+  if (d.perms) data.perms = permsFrom(d);
+  if (typeof d.active === 'boolean') data.active = d.active;
+  if (d.password) { if (String(d.password).length < 8) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'); data.passwordHash = await bcrypt.hash(String(d.password), 10); }
+  await prisma.user.update({ where: { id: u.id }, data });
+  res.json({ message: 'บันทึกผู้ใช้แล้ว' });
+}));
+
+export default r;

@@ -1,0 +1,149 @@
+// ชิ้นส่วน UI ที่ใช้ซ้ำทุกหน้า (ช่องกรอก, ป้ายสถานะ, modal, แบ่งหน้า, แนบสลิป ฯลฯ)
+import { useEffect, useId, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { BK } from '../utils/format.js';
+import { resizeImage, fakeSlip, qrRects } from '../utils/images.js';
+
+export function Field({ label, type = 'text', ...props }) {
+  const id = useId();
+  return <div className="fld"><label htmlFor={id}>{label}</label><input id={id} type={type} {...props} /></div>;
+}
+export function Select({ label, options, ...props }) {
+  const id = useId();
+  return (
+    <div className="fld"><label htmlFor={id}>{label}</label>
+      <select id={id} {...props}>{options.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{t}</option>; })}</select>
+    </div>
+  );
+}
+export function Area({ label, ...props }) {
+  const id = useId();
+  return <div className="fld"><label htmlFor={id}>{label}</label><textarea id={id} {...props} /></div>;
+}
+export function Check({ label, ...props }) {
+  return <label className="check"><input type="checkbox" {...props} /> {label}</label>;
+}
+export function Radios({ name, value, onChange, options }) {
+  return (
+    <div className="radios">
+      {options.map(([v, t]) => <label key={v}><input type="radio" name={name} value={v} checked={value === v} onChange={() => onChange(v)} /> {t}</label>)}
+    </div>
+  );
+}
+export function KV({ k, children }) { return <div className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right' }}>{children}</span></div>; }
+export const BkPill = ({ status, style }) => <span className={'pill bk-' + status} style={style}>{BK[status]}</span>;
+
+export function Icon({ name, size = 18 }) {
+  const p = {
+    check: <path d="M5 12l5 5L20 7" />,
+    lock: <><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></>,
+    ext: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
+    copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>,
+    upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
+  }[name];
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{p}</svg>;
+}
+
+export function Loading() { return <div className="empty">กำลังโหลด…</div>; }
+export function ErrorBox({ error, onRetry }) {
+  if (!error) return null;
+  if (error.data?.locked) return <LockCard title="ระบบถูกล็อกชั่วคราว" text={error.message} action={<Link className="btn" to="/app/billing">ไปหน้าชำระเงิน</Link>} />;
+  return (
+    <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14' }}>
+      <span>{error.message}</span>{onRetry && <button className="btn sec sm" onClick={() => onRetry()}>ลองใหม่</button>}
+    </div>
+  );
+}
+export function LockCard({ title, text, action, danger = true }) {
+  return (
+    <div className="card lock">
+      <span style={{ color: danger ? 'var(--danger)' : 'var(--muted)' }}><Icon name="lock" size={30} /></span>
+      <h1 style={{ fontSize: 22 }}>{title}</h1>{text && <p className="muted">{text}</p>}{action}
+    </div>
+  );
+}
+
+export function Modal({ title, onClose, children, wide }) {
+  useEffect(() => {
+    const k = (e) => e.key === 'Escape' && onClose();
+    document.addEventListener('keydown', k);
+    return () => document.removeEventListener('keydown', k);
+  }, [onClose]);
+  return (
+    <div className="ov" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dlg" role="dialog" aria-modal="true" aria-label={title} style={wide ? { maxWidth: 860 } : undefined}>
+        <div className="hd"><h2 style={{ fontSize: 21 }}>{title}</h2><button className="x" onClick={onClose} aria-label="ปิด">×</button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// แบ่งหน้า: onPage(p)
+export function Pager({ page, pages, total, pageSize, onPage }) {
+  const from = total ? (page - 1) * pageSize + 1 : 0, to = Math.min(page * pageSize, total);
+  const info = <span className="muted sm">แสดง {from}–{to} จาก {total} รายการ</span>;
+  if (pages <= 1) return <div className="pager">{info}</div>;
+  const nums = [];
+  for (let i = 1; i <= pages; i++) { if (i === 1 || i === pages || Math.abs(i - page) <= 2) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…'); }
+  return (
+    <div className="pager">{info}
+      <nav className="pg" aria-label="เลือกหน้า">
+        <button className={page === 1 ? 'dis' : ''} onClick={() => onPage(page - 1)}>‹ ก่อนหน้า</button>
+        {nums.map((i, k) => (i === '…' ? <span key={'e' + k} className="muted">…</span> : i === page ? <span key={i} className="cur" aria-current="page">{i}</span> : <button key={i} onClick={() => onPage(i)} aria-label={'หน้า ' + i}>{i}</button>))}
+        <button className={page === pages ? 'dis' : ''} onClick={() => onPage(page + 1)}>ถัดไป ›</button>
+      </nav>
+    </div>
+  );
+}
+
+// แนบรูปสลิป/รูปบัตร: value = data URL, onChange(dataUrl)
+export function SlipInput({ value, onChange, label = 'แนบสลิปการโอน', demo }) {
+  const id = useId();
+  const [err, setErr] = useState('');
+  const pick = async (e) => {
+    const f = e.target.files?.[0]; e.target.value = '';
+    if (!f) return;
+    try { setErr(''); onChange(await resizeImage(f)); } catch (x) { setErr(x.message); }
+  };
+  return (
+    <div className="drop">
+      <span style={{ color: 'var(--brand)' }}><Icon name="upload" size={30} /></span>
+      <label className="btn sec sm" htmlFor={id}>{label}</label>
+      <input id={id} type="file" accept="image/*" onChange={pick} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
+      <span className="muted sm">JPG / PNG{demo && <> · หรือ <button type="button" className="btn ghost sm" style={{ minHeight: 28, padding: '0 4px', textDecoration: 'underline' }} onClick={() => onChange(fakeSlip(demo.amount, demo.from, demo.to))}>ใช้สลิปตัวอย่าง</button></>}</span>
+      {err && <span className="sm" style={{ color: 'var(--danger)' }}>{err}</span>}
+      {value && <div><img src={value} alt="ตัวอย่างรูปที่แนบ" /><div className="sm" style={{ color: 'var(--brand)', fontWeight: 600, marginTop: 6 }}>✓ แนบแล้ว <button type="button" className="btn ghost sm" style={{ minHeight: 24 }} onClick={() => onChange(null)}>ลบ</button></div></div>}
+    </div>
+  );
+}
+
+export function QR({ value, size = 168 }) {
+  const n = 25, c = size / n;
+  const f = (x, y) => <g key={x + '-' + y}><rect x={x * c} y={y * c} width={7 * c} height={7 * c} /><rect x={(x + 1) * c} y={(y + 1) * c} width={5 * c} height={5 * c} fill="#fff" /><rect x={(x + 2) * c} y={(y + 2) * c} width={3 * c} height={3 * c} /></g>;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR พร้อมเพย์ (ตัวอย่าง)" style={{ background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 8, boxSizing: 'content-box' }}>
+      <g fill="#1B2B2A">{qrRects(value, n).map(([x, y]) => <rect key={x + '_' + y} x={x * c} y={y * c} width={c} height={c} />)}{f(0, 0)}{f(18, 0)}{f(0, 18)}</g>
+    </svg>
+  );
+}
+
+// นับถอยหลังถึงเวลา until (ISO string) · onEnd เรียกครั้งเดียวเมื่อหมดเวลา
+export function Countdown({ until, onEnd }) {
+  const end = new Date(until).getTime();
+  const [left, setLeft] = useState(Math.max(0, end - Date.now()));
+  useEffect(() => {
+    const t = setInterval(() => {
+      const l = Math.max(0, end - Date.now());
+      setLeft(l);
+      if (l === 0) { clearInterval(t); onEnd && onEnd(); }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [end, onEnd]);
+  const s = Math.round(left / 1000);
+  return <span className="cd">{String(Math.floor(s / 60)).padStart(2, '0')}:{String(s % 60).padStart(2, '0')}</span>;
+}
+
+export function copyText(text, toast) {
+  navigator.clipboard?.writeText(text).then(() => toast && toast('คัดลอกแล้ว'), () => toast && toast('คัดลอกไม่สำเร็จ', true));
+}
