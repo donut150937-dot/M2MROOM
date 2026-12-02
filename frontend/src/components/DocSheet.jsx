@@ -61,7 +61,12 @@ export default function DocSheet({ view }) {
           {kd.refund?.forfeit && ` · ไม่คืน เนื่องจาก${kd.refund.reason}`}
         </div>
       )}
-      <div className="dsign"><div><span />ผู้รับเงิน</div><div><span />ผู้มีอำนาจลงนาม</div></div>
+      {/* ลงชื่อผู้ออกบิลอย่างเดียว ชิดล่างซ้ายของหน้า A4 เสมอ */}
+      <div className="dsign">
+        <div className="dsl"><span className="dslb">ลงชื่อ</span><span className="dline" /> ผู้ออกบิล</div>
+        <div className="dsl"><span className="dslb">(</span><span className="dline" />)</div>
+        <div className="dsl"><span className="dslb">วันที่</span><span className="dline short" /></div>
+      </div>
       <div className="dfoot">เอกสารนี้ออกโดยระบบ {PLATFORM} · {s.slug}.{DOMAIN}</div>
     </div>
   );

@@ -167,7 +167,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .r{text-align:right!important}.dsum{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:flex-start}.dsum table{min-width:280px}.dsum td{padding:4px 0}.dsum .r{padding-left:24px}
 .dtot td{font-weight:700;font-size:16px;border-top:2px solid #111;padding-top:6px}.dwords{background:#f1f1ee;padding:8px 12px;border-radius:6px;font-weight:600}
 .dpay{display:grid;gap:4px}.drow{display:flex;justify-content:space-between;font-size:13px}.dnote{font-size:12.5px;background:#FBF3E4;border:1px solid #EBD3A6;border-radius:6px;padding:8px 12px}
-.dsign{display:flex;justify-content:space-around;gap:20px;margin-top:30px;text-align:center;font-size:13px}.dsign span{display:block;width:180px;border-bottom:1px dotted #111;margin-bottom:6px;height:30px}
+.dsign{display:grid;gap:14px;justify-items:start;margin-top:auto;padding-top:40px;font-size:13px;break-inside:avoid}.dsl{display:flex;align-items:flex-end;gap:6px;white-space:nowrap}.dslb{width:44px;text-align:right;flex:none}.dline{display:inline-block;width:200px;border-bottom:1px dotted #111;height:18px}.dline.short{width:140px}
 .dfoot{font-size:11px;color:#888;text-align:center}
 .mtabs{display:flex;gap:2px;overflow-x:auto;border-bottom:1px solid var(--line);margin:-6px 0 0}
 .mtabs button{background:none;border:0;border-bottom:3px solid transparent;padding:8px 12px;font-weight:600;color:var(--muted);cursor:pointer;white-space:nowrap}
@@ -225,7 +225,7 @@ footer.pf{padding:28px 0;color:var(--muted);font-size:13px;text-align:center}
 
 /* ===== v2: เอกสาร A4 / ปรับหน้าจอ ===== */
 /* เอกสาร: A4 แนวตั้ง 210 × 297 mm (≈ 794 × 1123 px) */
-.docsheet{width:794px;max-width:none;min-height:1123px;box-sizing:border-box;align-content:start}
+.docsheet{width:794px;max-width:none;min-height:1123px;box-sizing:border-box;display:flex;flex-direction:column}
 .dsellerbox{display:flex;gap:14px;align-items:flex-start;min-width:0}.dsellerbox>div{min-width:0}
 .dlogo{width:64px;height:64px;object-fit:contain;flex:none}
 .docwrap{display:block;padding:20px 12px 40px}
@@ -236,7 +236,7 @@ footer.pf{padding:28px 0;color:var(--muted);font-size:13px;text-align:center}
   .docwrap{padding:0}
   .docfit{height:auto!important;max-width:none;overflow:visible}
   .docscale{transform:none!important;width:auto!important}
-  .docsheet{width:auto;min-height:0;padding:0}
+  .docsheet{width:auto;min-height:275mm;padding:0} /* A4 297mm − ขอบบนล่าง 20mm → ลายเซ็นอยู่ล่างสุดของหน้า */
 }
 
 /* ช่องวันที่บนมือถือ/iPad (iOS วาด input date กว้างเกินช่อง) */
