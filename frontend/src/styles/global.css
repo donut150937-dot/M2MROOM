@@ -93,8 +93,12 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .cal th{font-weight:600;color:var(--muted);font-size:12px;text-align:center}
 .cal th button{background:none;border:0;cursor:pointer;color:inherit;font:inherit;padding:4px;border-radius:6px;line-height:1.3}
 .cal th button:hover{background:var(--soft)}
-.cal td.nm{white-space:nowrap;font-weight:600;padding-right:8px}
-.cal td button{width:100%;min-height:40px;border-radius:6px;border:0;cursor:pointer;font-weight:600;font-size:13px}
+.cal td.nm{white-space:nowrap;font-weight:600;padding:0 10px 0 4px;position:sticky;left:0;z-index:1;background:var(--card);border-right:1px solid var(--line2)}
+.cal td{vertical-align:top;height:1px}.cal td button{width:100%;height:100%;min-height:40px;border-radius:8px;border:1px solid rgba(0,0,0,.12);cursor:pointer;font-weight:600;font-size:13px;padding:5px 4px;display:flex;flex-direction:column;align-items:stretch;gap:4px}
+.cal td button:hover:not(:disabled){box-shadow:0 0 0 2px var(--brand)}
+.cal .cnt{font-size:12px;font-weight:500}.cal .cnt b{font-size:14px}
+.cal .cpr{display:block;font-size:11px;font-weight:500;opacity:.85;border-top:1px dashed currentColor;padding-top:3px;margin-top:auto}.cal .cpr.sp{font-weight:700;opacity:1}
+.cal th.tday button{background:var(--brand);color:#fff}.cal th.tday button b{color:#fff!important}.cal td.tday button{border:2px solid var(--brand)}
 .cl-free{background:#D6EBE6;color:#0B4A44}.cl-part{background:#FBE7C2;color:#5b3a00}.cl-full{background:#F6D9D4;color:#7A1F14}.cl-off{background:#3F3F3F;color:#fff}
 .cal .wk{color:#9B2C1F}
 /* daily price calendar */
@@ -146,15 +150,17 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .mbar .bb{width:70%;max-width:56px;background:#B9D3CF;border-radius:6px 6px 0 0}
 .mbar a.on .bb{background:var(--brand)}.mbar a.on{color:var(--ink);font-weight:700}
 .mbar .bv{font-size:11px;white-space:nowrap}
-.cal .frn{display:block;font-weight:400;font-size:10.5px;line-height:1.25;margin-top:2px;white-space:normal}
-.cal td button{min-width:62px}
+.cal .frn{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
+.cal .frn i{font-style:normal;font-size:11px;font-weight:600;line-height:1;padding:3px 4px;min-width:26px;border:1px solid currentColor;border-radius:4px;background:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}.cal .frn i.more{border-style:dashed;background:none}
+.cal td button{min-width:74px}
 .cd{font-variant-numeric:tabular-nums}
 .rchip:has(input:checked){background:var(--brand);color:#fff}.rchip:has(input:checked) small{color:#e6f0ee}.rchip:has(input:focus-visible){outline:3px solid #8CC5BE}
 /* documents (receipt / tax invoice) */
 .doctool{position:sticky;top:0;z-index:30;background:#fff;border-bottom:1px solid var(--line);padding:10px 0}
 .docwrap{padding:24px 16px 48px;display:flex;justify-content:center}
 .docsheet{background:#fff;width:100%;max-width:794px;padding:40px;border:1px solid var(--line);box-shadow:0 4px 24px rgba(0,0,0,.06);font-size:14px;color:#111;display:grid;gap:18px}
-.dh{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}.dseller{font-size:20px;font-weight:700}.dsm{font-size:12.5px;color:#444}
+.dh{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:start}.dh .dsm{white-space:pre-line;overflow-wrap:anywhere}
+@media screen and (max-width:600px){.dh{grid-template-columns:1fr}.dtitle{justify-items:start;text-align:left}}.dseller{font-size:20px;font-weight:700}.dsm{font-size:12.5px;color:#444}
 .dtitle{text-align:right;display:grid;gap:4px;justify-items:end}.dtitle b{font-size:18px}.dorig{font-size:12px;border:1px solid #111;padding:1px 8px;border-radius:4px}
 .dmeta td{padding:1px 0 1px 12px;font-size:13px}.dbuyer{border:1px solid #ccc;border-radius:6px;padding:10px 14px}
 .ditems{width:100%;border-collapse:collapse}.ditems th{background:#f1f1ee;font-size:12.5px;text-align:left;padding:8px;border-bottom:1px solid #999}.ditems td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}
@@ -220,7 +226,7 @@ footer.pf{padding:28px 0;color:var(--muted);font-size:13px;text-align:center}
 /* ===== v2: เอกสาร A4 / ปรับหน้าจอ ===== */
 /* เอกสาร: A4 แนวตั้ง 210 × 297 mm (≈ 794 × 1123 px) */
 .docsheet{width:794px;max-width:none;min-height:1123px;box-sizing:border-box;align-content:start}
-.dsellerbox{display:flex;gap:14px;align-items:flex-start}
+.dsellerbox{display:flex;gap:14px;align-items:flex-start;min-width:0}.dsellerbox>div{min-width:0}
 .dlogo{width:64px;height:64px;object-fit:contain;flex:none}
 .docwrap{display:block;padding:20px 12px 40px}
 .docfit{width:100%;max-width:794px;margin:0 auto;overflow:hidden}

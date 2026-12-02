@@ -50,7 +50,8 @@ export default function Settings() {
           </div>
           <Field label="ข้อความต้อนรับบนหน้าเว็บ" value={f.welcome} onChange={set('welcome')} />
           <div className="grid"><Field label="เบอร์โทรติดต่อ" type="tel" value={f.phone} onChange={set('phone')} /><Field label="เวลาเช็คอิน" type="time" value={f.checkin} onChange={set('checkin')} /><Field label="เวลาเช็คเอาท์" type="time" value={f.checkout} onChange={set('checkout')} /></div>
-          <Area label="ที่อยู่" value={f.address} onChange={set('address')} />
+          <Area label="ที่อยู่" value={f.address} onChange={set('address')} placeholder="เลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" />
+          <p className="muted sm" style={{ marginTop: -8 }}>กรอกเฉพาะที่อยู่ · เลขประจำตัวผู้เสียภาษี / ทะเบียนการค้า และชื่อนิติบุคคล กรอกแยกที่แท็บ “ใบเสร็จ / ใบกำกับภาษี” แล้วจะแสดงบนใบเสร็จเป็นบรรทัดของตัวเอง</p>
           <p className="muted sm">ลิงก์เว็บจอง: /h/{data.slug} (เปลี่ยนลิงก์ไม่ได้)</p>
         </>}
         {tab === 'payment' && <>
@@ -94,12 +95,12 @@ export default function Settings() {
           <Check label="จดทะเบียนภาษีมูลค่าเพิ่ม (VAT 7%)" checked={f.invoice.vat} onChange={setIn('invoice', 'vat')} />
           <div className="grid">
             <Field label="ชื่อนิติบุคคล / ผู้ประกอบการ" value={f.invoice.legalName} onChange={setIn('invoice', 'legalName')} />
-            <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)" value={f.invoice.taxId} onChange={setIn('invoice', 'taxId')} maxLength={13} inputMode="numeric" />
+            <Field label="เลขประจำตัวผู้เสียภาษี / ทะเบียนการค้า (13 หลัก)" value={f.invoice.taxId} onChange={setIn('invoice', 'taxId')} maxLength={13} inputMode="numeric" />
             <Field label="สาขา" value={f.invoice.branch} onChange={setIn('invoice', 'branch')} />
             <Field label="คำนำหน้าเลขใบเสร็จ" value={f.invoice.prefixRc} onChange={setIn('invoice', 'prefixRc')} />
             <Field label="คำนำหน้าเลขใบกำกับภาษี" value={f.invoice.prefixInv} onChange={setIn('invoice', 'prefixInv')} />
           </div>
-          <Area label="ที่อยู่ตามใบกำกับภาษี" value={f.invoice.address} onChange={setIn('invoice', 'address')} />
+          <Area label="ที่อยู่บนใบเสร็จ / ใบกำกับภาษี (เว้นว่าง = ใช้ที่อยู่ที่พัก)" value={f.invoice.address} onChange={setIn('invoice', 'address')} />
           <p className="muted sm">ออกใบเสร็จ/ใบกำกับภาษีได้จากหน้ารายละเอียดการจอง → แท็บ “ใบเสร็จ / ใบกำกับภาษี” · โลโก้ตั้งได้ที่แท็บ “ข้อมูลที่พักและหน้าเว็บ”</p>
         </>}
         <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึก</button>

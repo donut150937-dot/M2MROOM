@@ -16,7 +16,7 @@ export default function DocSheet({ view }) {
           <div className="dseller">{s.name}</div>
           {s.address && <div className="dsm">{s.address}</div>}
           {s.phone && <div className="dsm">โทร {s.phone}</div>}
-          {vat && <div className="dsm">เลขประจำตัวผู้เสียภาษี {s.taxId || '-'} · {s.branch}</div>}
+          {vat ? <div className="dsm">เลขประจำตัวผู้เสียภาษี {s.taxId || '-'} · {s.branch}</div> : s.taxId && <div className="dsm">เลขประจำตัวผู้เสียภาษี {s.taxId}</div>}
           </div>
         </div>
         <div className="dtitle">
