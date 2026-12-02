@@ -11,6 +11,9 @@ export function defaultSettings() {
     promptpay: '', bank: '', bankAcc: '', accName: '',
     depositPct: 100, cancelDays: 3, minNights: 1, maxAdvance: 365, terms: '', holdMinutes: 30,
     keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
+    logo: null, // { id } รูปในตาราง Photo
+    // อีเมลผู้ส่งของที่พัก: platform = ใช้ระบบของแพลตฟอร์ม · smtp = ส่งจากอีเมลของที่พักเอง (เช่น Gmail + App Password)
+    mail: { mode: 'platform', host: 'smtp.gmail.com', port: 465, user: '', pass: '' },
     invoice: { vat: false, legalName: '', taxId: '', branch: 'สำนักงานใหญ่', address: '', prefixRc: 'RC', prefixInv: 'INV', seq: {} },
     notify: {
       email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1,

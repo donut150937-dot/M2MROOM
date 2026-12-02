@@ -6,6 +6,8 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Field, Select, Area, Check, Radios, Loading, ErrorBox } from '../../components/ui.jsx';
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
+import MailSettingsFields from '../../components/MailSettingsFields.jsx';
+import LogoUpload from '../../components/LogoUpload.jsx';
 
 const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี']];
 
@@ -30,7 +32,7 @@ export default function Settings() {
       info: ['name', 'type', 'color', 'welcome', 'address', 'phone', 'checkin', 'checkout'],
       payment: ['promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
       policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms'],
-      notify: ['notify'], docs: ['invoice'],
+      notify: ['notify', 'mail'], docs: ['invoice'],
     }[tab];
     try { const r = await ownerApi.saveSettings(Object.fromEntries(pick.map((k) => [k, f[k]]))); toast(r.message); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -42,6 +44,7 @@ export default function Settings() {
       <form className="card stack" onSubmit={save} style={{ maxWidth: 760 }}>
         {tab === 'info' && <>
           <div className="grid"><Field label="ชื่อที่พัก" value={f.name} onChange={set('name')} required /><Select label="ประเภท" value={f.type} onChange={set('type')} options={data.propertyTypes} /></div>
+          <LogoUpload logo={data.settings.logo} onChanged={() => { reload({ silent: true }); reloadOverview(); }} />
           <div className="fld"><span className="lbl">สีหลักของเว็บจอง</span>
             <div className="swatches">{data.colors.map(([c, n]) => <label key={c} title={n}><input type="radio" name="color" checked={f.color === c} onChange={() => setF({ ...f, color: c })} /><span style={{ background: c }} /></label>)}</div>
           </div>
@@ -79,7 +82,7 @@ export default function Settings() {
         </>}
         {tab === 'notify' && <>
           <Check label="ส่งอีเมลถึงลูกค้า" checked={f.notify.email} onChange={setIn('notify', 'email')} />
-          <span className="sm" style={{ color: data.emailReady ? 'var(--brand)' : '#A35A00', marginTop: -8 }}>{data.emailReady ? '✓ ระบบส่งอีเมลพร้อมใช้งาน' : 'ระบบส่งอีเมลของแพลตฟอร์มยังไม่ได้ตั้งค่า — ข้อความจะถูกบันทึกไว้แต่ยังไม่ส่งออก'}</span>
+          {f.notify.email && <MailSettingsFields value={f.mail} onChange={(p) => setF({ ...f, mail: { ...f.mail, ...p } })} onTest={(body) => ownerApi.testMail(body)} platformReady={data.emailReady} />}
           <LineSettingsFields value={f.notify} onChange={(p) => setF({ ...f, notify: { ...f.notify, ...p } })} callbackUrl={data.lineCallbackUrl} onTest={(body) => ownerApi.testLine(body)} />
           <Field label="เตือนก่อนวันเข้าพัก (วัน)" type="number" min={0} max={14} value={f.notify.reminderDays} onChange={setIn('notify', 'reminderDays')} />
           <span className="lbl">ส่งเมื่อ</span>
@@ -97,7 +100,7 @@ export default function Settings() {
             <Field label="คำนำหน้าเลขใบกำกับภาษี" value={f.invoice.prefixInv} onChange={setIn('invoice', 'prefixInv')} />
           </div>
           <Area label="ที่อยู่ตามใบกำกับภาษี" value={f.invoice.address} onChange={setIn('invoice', 'address')} />
-          <p className="muted sm">การออกใบเสร็จ/ใบกำกับภาษีจากหน้าการจอง จะเพิ่มในเฟสถัดไป</p>
+          <p className="muted sm">ออกใบเสร็จ/ใบกำกับภาษีได้จากหน้ารายละเอียดการจอง → แท็บ “ใบเสร็จ / ใบกำกับภาษี” · โลโก้ตั้งได้ที่แท็บ “ข้อมูลที่พักและหน้าเว็บ”</p>
         </>}
         <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึก</button>
       </form>

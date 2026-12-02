@@ -216,3 +216,39 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .steps{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:20px}
 .dot{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none}
 footer.pf{padding:28px 0;color:var(--muted);font-size:13px;text-align:center}
+
+/* ===== v2: เอกสาร A4 / ปรับหน้าจอ ===== */
+/* เอกสาร: A4 แนวตั้ง 210 × 297 mm (≈ 794 × 1123 px) */
+.docsheet{width:794px;max-width:none;min-height:1123px;box-sizing:border-box;align-content:start}
+.dsellerbox{display:flex;gap:14px;align-items:flex-start}
+.dlogo{width:64px;height:64px;object-fit:contain;flex:none}
+.docwrap{display:block;padding:20px 12px 40px}
+.docfit{width:100%;max-width:794px;margin:0 auto;overflow:hidden}
+.docscale{transform-origin:top left}
+@page{size:A4 portrait;margin:10mm}
+@media print{
+  .docwrap{padding:0}
+  .docfit{height:auto!important;max-width:none;overflow:visible}
+  .docscale{transform:none!important;width:auto!important}
+  .docsheet{width:auto;min-height:0;padding:0}
+}
+
+/* ช่องวันที่บนมือถือ/iPad (iOS วาด input date กว้างเกินช่อง) */
+.fld{min-width:0}
+input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;width:100%;box-sizing:border-box;text-align:left;line-height:42px;background:#fff}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+.search{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
+
+/* ภาพรวม: หัวข้อเช็คอิน/เช็คเอาท์อยู่บนสุดเสมอ */
+.dashcol{align-content:start}
+.dashcol .pager{border-top:0;padding:4px 0 0}
+
+/* รายการการจอง: คอลัมน์ตรงกันทุกแถว (วันที่ | ข้อมูล | ห้อง | ยอดเงิน | สถานะ) */
+.bkrow{display:grid;grid-template-columns:52px minmax(0,1fr) 150px 130px 120px;gap:12px 16px;align-items:center}
+.bkrow .rnos{justify-content:flex-start}
+.bkrow .bka{justify-items:end;text-align:right;min-width:0}
+.bkrow > .pill{justify-self:start;text-align:center;min-width:104px}
+@media (max-width:760px){
+  .bkrow{grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"d m a" "d r s"}
+  .bkrow .bkd{grid-area:d}.bkrow .bkm{grid-area:m}.bkrow .bka{grid-area:a}.bkrow .rnos{grid-area:r}.bkrow > .pill{grid-area:s;justify-self:end;min-width:0}
+}

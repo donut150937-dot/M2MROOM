@@ -5,13 +5,28 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { BkPill, Icon, Loading, ErrorBox, copyText } from '../../components/ui.jsx';
+import { BkPill, Icon, Loading, ErrorBox, Pager, copyText } from '../../components/ui.jsx';
 import { th, thShort, thMonth, money, monthShift, TM } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 import BookingModal from './BookingModal.jsx';
 import WalkInModal from './WalkInModal.jsx';
 
 const typesTxt = (b) => { const m = {}; b.items.forEach((i) => { m[i.typeName] = (m[i.typeName] || 0) + 1; }); return Object.entries(m).map(([k, v]) => k + (v > 1 ? ' ×' + v : '')).join(', '); };
+
+// แสดงครั้งละ 20 รายการ แล้วกดไปหน้าถัดไป
+const PER_PAGE = 20;
+function PagedList({ list, empty, render }) {
+  const [page, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(list.length / PER_PAGE));
+  const p = Math.min(page, pages);
+  if (!list.length) return <p className="muted">{empty}</p>;
+  return (
+    <>
+      <div className="stack-sm">{list.slice((p - 1) * PER_PAGE, p * PER_PAGE).map(render)}</div>
+      <Pager page={p} pages={pages} total={list.length} pageSize={PER_PAGE} onPage={(n) => setPage(Math.min(Math.max(1, n), pages))} />
+    </>
+  );
+}
 
 export default function Dashboard() {
   const { ov, reloadOverview } = useOutletContext();
@@ -26,15 +41,13 @@ export default function Dashboard() {
   if (!d) return <Loading />;
   const t = ov.tenant, link = `https://${t.slug}.${DOMAIN}`;
   const refresh = () => { reload({ silent: true }); reloadOverview(); };
-  const rows = (list, empty, kind) => (list.length ? (
-    <div className="stack-sm">{list.map((b) => (
-      <button key={b.id} className="dl" onClick={() => setOpen(b.id)}>
-        <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span>
-        <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><b>{b.name}</b><span className="muted sm" style={{ display: 'block' }}>{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? 'ออก ' + thShort(b.checkout) : 'เข้า ' + thShort(b.checkin)}</span></span>
-        <BkPill status={b.status} />
-      </button>
-    ))}</div>
-  ) : <p className="muted">{empty}</p>);
+  const rows = (list, empty, kind) => <PagedList list={list} empty={empty} render={(b) => (
+    <button key={b.id} className="dl" onClick={() => setOpen(b.id)}>
+      <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span>
+      <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><b>{b.name}</b><span className="muted sm" style={{ display: 'block' }}>{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? 'ออก ' + thShort(b.checkout) : 'เข้า ' + thShort(b.checkin)}</span></span>
+      <BkPill status={b.status} />
+    </button>
+  )} />;
   const rv = d.revenue, mx = rv ? Math.max(1, ...rv.series.map((x) => x.total)) : 1;
 
   return (
@@ -53,8 +66,8 @@ export default function Dashboard() {
         <Link className="card kpi" to="/app/bookings?f=paid_review" style={{ textDecoration: 'none', color: 'inherit' }}><span className="muted">รอตรวจสลิป / รอชำระ</span><span className="v">{d.review} / {d.unpaid}</span><span className="sm" style={{ color: 'var(--brand)' }}>ไปที่การจอง</span></Link>
       </div>
       <div className="grid" style={{ marginBottom: 18, gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
-        <div className="card stack-sm"><div className="row between"><h3>เช็คอินวันนี้</h3><Link className="sm" to={`/app/bookings?view=day&d=${d.today}`}>ดูทั้งหมด</Link></div>{rows(d.arrivals, 'ไม่มีแขกเช็คอินวันนี้', 'out')}</div>
-        <div className="card stack-sm"><div className="row between"><h3>เช็คเอาท์วันนี้</h3><span className="muted sm">เข้าพักอยู่ {d.inHouse} การจอง</span></div>{rows(d.departures, 'ไม่มีแขกเช็คเอาท์วันนี้', 'in')}</div>
+        <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คอินวันนี้ ({d.arrivals.length})</h3><Link className="sm" to={`/app/bookings?view=day&d=${d.today}`}>ดูทั้งหมด</Link></div>{rows(d.arrivals, 'ไม่มีแขกเช็คอินวันนี้', 'out')}</div>
+        <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คเอาท์วันนี้ ({d.departures.length})</h3><span className="muted sm">เข้าพักอยู่ {d.inHouse} การจอง</span></div>{rows(d.departures, 'ไม่มีแขกเช็คเอาท์วันนี้', 'in')}</div>
       </div>
       {rv && (
         <div className="card stack" style={{ marginBottom: 18 }}>

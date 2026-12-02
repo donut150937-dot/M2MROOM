@@ -47,6 +47,7 @@ function publicSettings(s) {
     color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
     keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
     invoiceVat: s.invoice.vat,
+    logo: s.logo || null,
     notify: {
       email: s.notify.email, line: lineOffered(s.notify), lineOA: s.notify.lineOA, reminderDays: s.notify.reminderDays,
       lineLogin: lineLoginReady(s.notify), // true = ใช้ LINE Login จริง (popup)

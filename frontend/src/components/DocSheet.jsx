@@ -2,6 +2,7 @@
 // ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
 import { th, fmt2, vatSplit, bahtText, PM, KD, kdBreak } from '../utils/format.js';
 import { PLATFORM, DOMAIN } from './PlatformHeader.jsx';
+import { photoUrl } from '../api/client.js';
 
 export default function DocSheet({ view }) {
   const { doc: d, seller: s, booking: b } = view;
@@ -9,11 +10,14 @@ export default function DocSheet({ view }) {
   return (
     <div className="docsheet">
       <div className="dh">
-        <div>
+        <div className="dsellerbox">
+          {s.logo?.id && <img className="dlogo" src={photoUrl(s.logo)} alt="" />}
+          <div>
           <div className="dseller">{s.name}</div>
           {s.address && <div className="dsm">{s.address}</div>}
           {s.phone && <div className="dsm">โทร {s.phone}</div>}
           {vat && <div className="dsm">เลขประจำตัวผู้เสียภาษี {s.taxId || '-'} · {s.branch}</div>}
+          </div>
         </div>
         <div className="dtitle">
           <b>{d.title}</b><span className="dorig">ต้นฉบับ</span>

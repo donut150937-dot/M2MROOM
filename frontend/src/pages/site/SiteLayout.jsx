@@ -1,6 +1,7 @@
 // โครงหน้าเว็บจองของที่พัก: โหลดข้อมูลที่พักครั้งเดียวแล้วส่งต่อให้หน้าลูก (Outlet context)
 import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
+import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { Loading, LockCard } from '../../components/ui.jsx';
 import PlatformHeader, { PLATFORM, DOMAIN } from '../../components/PlatformHeader.jsx';
@@ -26,7 +27,10 @@ export default function SiteLayout() {
   return (
     <div style={{ '--brand': s.color, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
       <header className="pub-h"><div className="wrap in">
-        <Link to={`/h/${slug}`} style={{ fontSize: 21, fontWeight: 700, textDecoration: 'none', color: 'var(--brand)' }}>{site.name}</Link>
+        <Link to={`/h/${slug}`} style={{ fontSize: 21, fontWeight: 700, textDecoration: 'none', color: 'var(--brand)', display: 'flex', alignItems: 'center', gap: 10 }}>
+          {s.logo?.id && <img src={photoUrl(s.logo)} alt="" style={{ height: 44, width: 'auto', maxWidth: 120, objectFit: 'contain' }} />}
+          <span>{site.name}</span>
+        </Link>
         <nav className="row" style={{ gap: 20 }}>
           <Link to={`/h/${slug}`}>ห้องพัก</Link><Link to={`/h/${slug}/check`}>การจองของฉัน</Link>
           {s.phone && <a href={'tel:' + s.phone}>โทร {s.phone}</a>}

@@ -12,6 +12,7 @@ import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
+import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docTitle } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
@@ -509,10 +510,34 @@ r.get('/settings', requireActive, admin, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t);
   res.json({
     name: t.name, type: t.type, slug: t.slug, colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY,
-    settings: { ...s, notify: maskLine(s.notify) }, // ไม่ส่งรหัสลับของ LINE กลับไปที่หน้าเว็บ
+    settings: { ...s, notify: maskLine(s.notify), mail: maskMail(s.mail) }, // ไม่ส่งรหัสลับ (LINE / รหัสอีเมล) กลับไปที่หน้าเว็บ
     lineCallbackUrl: lineCallbackUrl(),
     emailReady: emailReady(),
   });
+}));
+
+// ทดสอบล็อกอินอีเมลของที่พัก (ไม่ได้ส่งอีเมลจริง) — รหัสผ่านเว้นว่าง = ใช้ค่าที่บันทึกไว้
+r.post('/settings/mail/test', requireActive, admin, ah(async (req, res) => {
+  const cur = settingsOf(req.tenant).mail || {}, d = req.body || {};
+  const user = str(d.user, 120).toLowerCase() || cur.user;
+  const pass = str(d.pass, 200).replace(/\s+/g, '') || (user === cur.user ? cur.pass : '');
+  if (!user || !pass) return res.json({ ok: false, error: 'กรอกอีเมลและรหัสผ่านก่อน' });
+  res.json(await verifySmtp({ host: str(d.host, 120) || 'smtp.gmail.com', port: int(d.port, 465), user, pass }));
+}));
+
+// โลโก้ที่พัก (แสดงบนเว็บจอง อีเมล และใบเสร็จ)
+r.post('/settings/logo', requireActive, admin, ah(async (req, res) => {
+  const s = settingsOf(req.tenant);
+  const p = await savePhoto(prisma, req.tenant.id, req.body?.image);
+  if (s.logo?.id) await deletePhotos(prisma, req.tenant.id, [s.logo.id]);
+  await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: { ...s, logo: { id: p.id } } } });
+  res.status(201).json({ message: 'บันทึกโลโก้แล้ว', logo: { id: p.id } });
+}));
+r.delete('/settings/logo', requireActive, admin, ah(async (req, res) => {
+  const s = settingsOf(req.tenant);
+  if (s.logo?.id) await deletePhotos(prisma, req.tenant.id, [s.logo.id]);
+  await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: { ...s, logo: null } } });
+  res.json({ message: 'ลบโลโก้แล้ว' });
 }));
 
 // ทดสอบ Channel access token ที่บันทึกไว้ (หรือที่เพิ่งกรอก)
@@ -544,6 +569,7 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
       ...(await mergeLineSettings(cur.notify, n)),
     };
   }
+  if (d.mail) patch.mail = mergeMail(cur.mail, d.mail);
   if (d.invoice) {
     const inv = d.invoice;
     patch.invoice = { ...cur.invoice, vat: !!inv.vat, ...Object.fromEntries(['legalName', 'taxId', 'branch', 'address', 'prefixRc', 'prefixInv'].filter((k) => inv[k] !== undefined).map((k) => [k, str(inv[k], 300)])) };
