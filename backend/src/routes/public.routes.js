@@ -72,7 +72,7 @@ r.get('/line/callback', ah(async (req, res) => {
     const t = await prisma.tenant.findUnique({ where: { slug: st.slug } });
     const n = settingsOf(t).notify;
     const u = await exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret);
-    payload = { token: signLineToken(st.slug, u.uid, u.name), name: u.name };
+    payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic };
   } catch (e) {
     console.error('[line login]', e.message);
     payload = { error: true };
@@ -172,12 +172,12 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   const cap = rooms.reduce((a, z) => a + ctx.typeById.get(z.typeId).capacity, 0);
   if (cap < g) throw bad(`ห้องที่เลือกรองรับ ${cap} ท่าน ไม่พอสำหรับ ${g} ท่าน`);
   const viaEmail = !!d.viaEmail && nt.email;
-  let viaLine = !!d.viaLine && lineOffered(nt), lineUserId = '', lineName = str(d.lineName, 80);
+  let viaLine = !!d.viaLine && lineOffered(nt), lineUserId = '', linePic = '', lineName = str(d.lineName, 80);
   if (viaLine && lineLoginReady(nt)) {
     // LINE จริง: ต้องมี token จากการเข้าสู่ระบบ LINE (ได้ userId สำหรับส่งข้อความ)
     const lt = verifyLineToken(d.lineToken, t.slug);
     if (!lt) throw bad('กด “เข้าสู่ระบบด้วย LINE” ก่อน เพื่อรับแจ้งเตือนทาง LINE');
-    lineUserId = lt.uid; lineName = lt.name;
+    lineUserId = lt.uid; lineName = lt.name; linePic = lt.pic || '';
   }
   if (viaEmail && !/^\S+@\S+\.\S+$/.test(email)) throw bad('กรอกอีเมลเพื่อรับข้อมูลการจอง');
   if ((nt.email || lineOffered(nt)) && !viaEmail && !viaLine) throw bad('เลือกช่องทางรับข้อมูลการจองอย่างน้อย 1 ช่องทาง เพื่อไม่ให้ลืมรหัสการจอง');
@@ -198,7 +198,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
       data: {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
-        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}) },
+        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
         keyDep: newKeyDep(s, items.length), pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
         items: { create: items },
       },

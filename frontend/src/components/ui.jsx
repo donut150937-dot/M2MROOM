@@ -161,3 +161,15 @@ export function Countdown({ until, onEnd }) {
 export function copyText(text, toast) {
   navigator.clipboard?.writeText(text).then(() => toast && toast('คัดลอกแล้ว'), () => toast && toast('คัดลอกไม่สำเร็จ', true));
 }
+
+// โปรไฟล์ LINE ของลูกค้า (รูป + ชื่อ) · ไม่มีรูป = วงกลมสีเขียวพร้อมตัวอักษรแรก
+export function LineProfile({ name, pic, size = 28 }) {
+  return (
+    <span className="lineprof" title={'LINE: ' + name}>
+      {pic
+        ? <img src={pic} alt="" width={size} height={size} referrerPolicy="no-referrer" loading="lazy" style={{ width: size, height: size }} />
+        : <span className="lpi" style={{ width: size, height: size }}>{(name || '?').slice(0, 1)}</span>}
+      <span className="lpn">{name}</span>
+    </span>
+  );
+}

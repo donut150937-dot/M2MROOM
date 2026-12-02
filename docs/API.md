@@ -55,7 +55,13 @@
 | GET/POST | `/room-types` | admin | รายการ / เพิ่มหมวดห้อง (+ `numbers: "101-105"`) |
 | PUT/DELETE | `/room-types/:id` | admin | แก้ไข / ลบ |
 | PATCH | `/room-types/:id/active` | admin | เปิด/ปิดขายหมวด |
-| PATCH/DELETE | `/rooms/:id` | admin | แก้ไข / ลบเลขห้อง |
+| POST | `/room-types/:id/rooms` | admin | เพิ่มเลขห้อง `{numbers:"101-105"}` |
+| PATCH/DELETE | `/rooms/:id` | admin | แก้ไข (`number,floor,note,active,typeId`) / ลบเลขห้อง |
+| GET | `/prices?typeId&month` | admin | ราคารายวันของเดือน |
+| PUT | `/prices` | admin | ตั้งราคาพิเศษ `{typeId,dates:[],price}` · `price:null` = กลับเป็นราคาปกติ |
+| GET | `/guests?tab=stays&view&d&m&q` | guests | รายการเข้าพัก รายวัน/รายเดือน/ทั้งหมด + สรุป (รวมชื่อ/รูป LINE) |
+| GET | `/guests?tab=dir&q` | guests | รายชื่อลูกค้า รวมตามเบอร์โทร |
+| GET | `/revenue?view=day&m=` · `?view=month&y=` | revenue | รายได้รายวันในเดือน / รายเดือนในปี + รายการจอง |
 | GET/PUT | `/settings` | admin | ตั้งค่าระบบจอง (ส่งเฉพาะฟิลด์ที่แก้) |
 | GET | `/billing` | admin | แพ็กเกจ + ประวัติชำระ |
 | POST | `/billing/payments` | admin | แนบสลิปค่าแพ็กเกจ `{planId,slip}` |
@@ -75,3 +81,8 @@
 | POST | `/payments/:id/approve` | อนุมัติ → ต่ออายุอัตโนมัติ |
 | POST | `/payments/:id/reject` | ปฏิเสธ `{reason}` |
 | GET/PUT | `/plans` | แพ็กเกจ, วันทดลองใช้, บัญชีรับเงิน |
+| GET | `/users?role&q` | ผู้ใช้ทั้งหมด (Admin + Operator ทุกที่พัก) |
+| POST | `/users/:id/impersonate` | เข้าใช้งานในนามผู้ใช้ |
+| PATCH | `/users/:id` | เปิด/ปิดใช้งาน Operator `{active}` |
+| POST | `/users/:id/reset-password` | สร้างรหัสผ่านใหม่แบบสุ่ม (แสดงครั้งเดียว) |
+| GET | `/revenue?view=day&m` · `month&y` · `all` | รายได้ค่าแพ็กเกจ รายวัน / รายเดือน / รายปี |

@@ -1,15 +1,16 @@
-// ภาพรวมวันนี้: เช็คอิน/เช็คเอาท์ ห้องที่มีแขก รายได้รายเดือน
+// ภาพรวมวันนี้: เช็คอิน/เช็คเอาท์ ห้องที่มีแขก รายได้รายวัน/รายเดือน
 import { useState } from 'react';
-import { Link, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { BkPill, Icon, Loading, ErrorBox, Pager, copyText } from '../../components/ui.jsx';
-import { th, thShort, thMonth, money, monthShift, TM } from '../../utils/format.js';
+import { th, thShort, money } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 import BookingModal from './BookingModal.jsx';
 import WalkInModal from './WalkInModal.jsx';
+import RevenueCard from './RevenueCard.jsx';
 
 const typesTxt = (b) => { const m = {}; b.items.forEach((i) => { m[i.typeName] = (m[i.typeName] || 0) + 1; }); return Object.entries(m).map(([k, v]) => k + (v > 1 ? ' ×' + v : '')).join(', '); };
 
@@ -32,6 +33,7 @@ export default function Dashboard() {
   const { ov, reloadOverview } = useOutletContext();
   const { user } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
   const month = sp.get('rm') || '';
   const { data: d, error, reload } = useLoad(() => ownerApi.dashboard(month), [month]);
@@ -48,7 +50,6 @@ export default function Dashboard() {
       <BkPill status={b.status} />
     </button>
   )} />;
-  const rv = d.revenue, mx = rv ? Math.max(1, ...rv.series.map((x) => x.total)) : 1;
 
   return (
     <>
@@ -69,29 +70,7 @@ export default function Dashboard() {
         <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คอินวันนี้ ({d.arrivals.length})</h3><Link className="sm" to={`/app/bookings?view=day&d=${d.today}`}>ดูทั้งหมด</Link></div>{rows(d.arrivals, 'ไม่มีแขกเช็คอินวันนี้', 'out')}</div>
         <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คเอาท์วันนี้ ({d.departures.length})</h3><span className="muted sm">เข้าพักอยู่ {d.inHouse} การจอง</span></div>{rows(d.departures, 'ไม่มีแขกเช็คเอาท์วันนี้', 'in')}</div>
       </div>
-      {rv && (
-        <div className="card stack" style={{ marginBottom: 18 }}>
-          <div className="row between"><h3>รายได้รายเดือน</h3>
-            <div className="row" style={{ gap: 6 }}>
-              <button className="btn sec sm" onClick={() => setSp({ rm: monthShift(rv.month, -1) })} aria-label="เดือนก่อน">←</button>
-              <b style={{ minWidth: 110, textAlign: 'center' }}>{thMonth(rv.month)}</b>
-              <button className="btn sec sm" onClick={() => setSp({ rm: monthShift(rv.month, 1) })} aria-label="เดือนถัดไป">→</button>
-              {month && month !== d.today.slice(0, 7) && <button className="btn ghost sm" onClick={() => setSp({})}>เดือนนี้</button>}
-            </div>
-          </div>
-          <div className="grid-s">
-            <div className="kpi"><span className="muted">รายได้ (ยืนยันแล้ว)</span><span className="v" style={{ color: 'var(--brand)' }}>{money(rv.total)}</span></div>
-            <div className="kpi"><span className="muted">จำนวนการจอง</span><span className="v">{rv.bookings}</span></div>
-            <div className="kpi"><span className="muted">ห้อง-คืนที่ขายได้</span><span className="v">{rv.roomNights}</span></div>
-            <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(rv.pending)}</span></div>
-          </div>
-          <div className="mbar">{rv.series.map((x) => (
-            <a key={x.month} href={'?rm=' + x.month} onClick={(e) => { e.preventDefault(); setSp({ rm: x.month }); }} className={x.month === rv.month ? 'on' : ''} title={money(x.total)}>
-              <span className="bv">{x.total ? money(x.total) : '–'}</span><span className="bb" style={{ height: Math.max(3, (x.total / mx) * 90) }} /><span className="bl">{TM[+x.month.slice(5) - 1]}</span>
-            </a>
-          ))}</div>
-        </div>
-      )}
+      {d.revenue && <RevenueCard rv={d.revenue} month={month} today={d.today} view={sp.get('rv') === 'day' ? 'day' : 'month'} setView={(v) => setSp({ ...Object.fromEntries(sp), rv: v })} setMonth={(m) => { const n = { ...Object.fromEntries(sp), rm: m }; if (!m) delete n.rm; setSp(n); }} onOpenDay={(day) => navigate(`/app/bookings?view=day&d=${day}`)} />}
       <div className="grid">
         <div className="card stack-sm"><h3>ลิงก์เว็บจองของคุณ</h3>
           <div className="row"><input readOnly value={link} aria-label="ลิงก์เว็บจอง" style={{ flex: '1 1 200px' }} /><button className="btn sec" onClick={() => copyText(link, toast)}><Icon name="copy" /> คัดลอก</button><a className="btn sec" href={'/h/' + t.slug} target="_blank" rel="noreferrer">เปิดดู</a></div>

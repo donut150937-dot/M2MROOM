@@ -4,7 +4,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown } from '../../components/ui.jsx';
+import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk } from '../../utils/format.js';
 
 const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
@@ -150,6 +150,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
         <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
           <div style={{ flex: '2 1 260px' }}>
             <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
+            {b.notify?.line && b.notify.lineName && <KV k="LINE"><LineProfile name={b.notify.lineName} pic={b.notify.linePic} /></KV>}
             <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
             <KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}</KV>

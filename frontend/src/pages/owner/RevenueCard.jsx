@@ -1,0 +1,116 @@
+// รายได้บนหน้าภาพรวม: รายวัน (แยกทุกวันในเดือน) / รายเดือน (6 เดือนล่าสุด) + ดาวน์โหลด CSV
+// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = ยอดชำระที่บันทึกในวันนั้น
+import { useState } from 'react';
+import { ownerApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useToast } from '../../context/ToastContext.jsx';
+import { Loading } from '../../components/ui.jsx';
+import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK } from '../../utils/format.js';
+import { downloadCsv } from '../../utils/csv.js';
+
+const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'รอชำระ/รอตรวจ'];
+const rowCsv = (x) => [x.bookings, x.roomNights, x.revenue, x.received, x.pending];
+function detailCsv(list) {
+  return [['วันที่เข้าพัก', 'วันที่ออก', 'จำนวนคืน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'ยอดค่าห้อง', 'ชำระแล้ว', 'คงค้าง', 'สถานะ', 'ช่องทาง'],
+    ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.rooms, b.total, b.paid, b.due, BK[b.status], b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ'])];
+}
+
+function DayView({ month, today, onOpenDay }) {
+  const toast = useToast();
+  const { data, error } = useLoad(() => ownerApi.revenue({ view: 'day', m: month }), [month]);
+  if (error) return <p className="muted">{error.message}</p>;
+  if (!data) return <Loading />;
+  const t = data.totals, mx = Math.max(1, ...data.rows.map((x) => x.revenue));
+  const td = data.rows.find((x) => x.key === today);
+  const csvDays = () => downloadCsv('revenue_daily_' + month, [['วันที่', ...HEAD], ...data.rows.map((x) => [x.key, ...rowCsv(x)]), ['รวม', ...rowCsv(t)]]);
+  const csvList = () => (data.details.length ? downloadCsv('revenue_bookings_' + month, detailCsv(data.details)) : toast('ไม่มีรายการในเดือนนี้', true));
+  return (
+    <>
+      <div className="grid-s">
+        {td && <div className="kpi"><span className="muted">วันนี้ · ยอดจอง</span><span className="v" style={{ color: 'var(--brand)' }}>{money(td.revenue)}</span><span className="muted sm">รับเงินจริง {money(td.received)}</span></div>}
+        <div className="kpi"><span className="muted">ยอดจองทั้งเดือน</span><span className="v">{money(t.revenue)}</span><span className="muted sm">{t.bookings} การจอง · {t.roomNights} ห้อง-คืน</span></div>
+        <div className="kpi"><span className="muted">รับเงินจริงทั้งเดือน</span><span className="v">{money(t.received)}</span></div>
+        <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(t.pending)}</span></div>
+      </div>
+      <div className="dbar" role="img" aria-label={'ยอดจองรายวัน ' + thMonth(month)}>
+        {data.rows.map((x) => (
+          <button key={x.key} type="button" className={x.key === today ? 'on' : ''} title={`${th(x.key)} · ${money(x.revenue)}`} onClick={() => onOpenDay(x.key)}>
+            <span className="bb" style={{ height: x.revenue ? Math.max(3, (x.revenue / mx) * 80) : 2 }} /><span className="bl">{+x.key.slice(8)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="row between">
+        <span className="muted sm">คลิกแท่งเพื่อดูการจองของวันนั้น · ยอดจองนับตามวันเข้าพัก · รับเงินจริงนับตามวันที่บันทึกรับชำระ</span>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn sec sm" onClick={csvDays}>CSV รายวัน</button>
+          <button className="btn sec sm" onClick={csvList}>CSV รายการจอง</button>
+        </div>
+      </div>
+      <div className="tblw"><table className="tbl revtbl" style={{ minWidth: 640 }}>
+        <thead><tr><th>วันที่</th><th>การจอง</th><th>ห้อง-คืน</th><th>ยอดจอง</th><th>รับเงินจริง</th><th>รอชำระ</th></tr></thead>
+        <tbody>
+          {data.rows.map((x) => (
+            <tr key={x.key} className={(x.revenue || x.received || x.pending ? 'click' : 'zero') + (x.key === today ? ' today' : '')} onClick={() => onOpenDay(x.key)}>
+              <td>{WD[parse(x.key).getDay()]} {thShort(x.key)}{x.key === today && <span className="pill st-ending" style={{ marginLeft: 6 }}>วันนี้</span>}</td>
+              <td>{x.bookings || '–'}</td><td>{x.roomNights || '–'}</td><td>{x.revenue ? money(x.revenue) : '–'}</td><td>{x.received ? money(x.received) : '–'}</td><td>{x.pending ? money(x.pending) : '–'}</td>
+            </tr>
+          ))}
+          <tr className="tot"><td>รวม {thMonth(month)}</td><td>{t.bookings}</td><td>{t.roomNights}</td><td>{money(t.revenue)}</td><td>{money(t.received)}</td><td>{money(t.pending)}</td></tr>
+        </tbody>
+      </table></div>
+    </>
+  );
+}
+
+export default function RevenueCard({ rv, month, setMonth, today, view, setView, onOpenDay }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const m = rv.month, mx = Math.max(1, ...rv.series.map((x) => x.total));
+  const year = m.slice(0, 4);
+  const csvYear = async () => {
+    setBusy(true);
+    try {
+      const d = await ownerApi.revenue({ view: 'month', y: year });
+      downloadCsv('revenue_monthly_' + year, [['เดือน', ...HEAD], ...d.rows.map((x) => [TM[+x.key.slice(5) - 1] + ' ' + (+year + 543), ...rowCsv(x)]), ['รวมปี ' + (+year + 543), ...rowCsv(d.totals)]]);
+    } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  const csvList = async () => {
+    setBusy(true);
+    try { const d = await ownerApi.revenue({ view: 'day', m }); if (!d.details.length) toast('ไม่มีรายการในเดือนนี้', true); else downloadCsv('revenue_bookings_' + m, detailCsv(d.details)); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="card stack" style={{ marginBottom: 18 }}>
+      <div className="row between">
+        <div className="row" style={{ gap: 12 }}>
+          <h3>รายได้</h3>
+          <div className="seg" role="group" aria-label="มุมมองรายได้">
+            {[['day', 'รายวัน'], ['month', 'รายเดือน']].map(([k, l]) => <a key={k} href="#" className={view === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); setView(k); }}>{l}</a>)}
+          </div>
+        </div>
+        <div className="row" style={{ gap: 6 }}>
+          <button className="btn sec sm" onClick={() => setMonth(monthShift(m, -1))} aria-label="เดือนก่อน">←</button>
+          <b style={{ minWidth: 110, textAlign: 'center' }}>{thMonth(m)}</b>
+          <button className="btn sec sm" onClick={() => setMonth(monthShift(m, 1))} aria-label="เดือนถัดไป">→</button>
+          {m !== today.slice(0, 7) && <button className="btn ghost sm" onClick={() => setMonth('')}>เดือนนี้</button>}
+        </div>
+      </div>
+      {view === 'day' ? <DayView month={m} today={today} onOpenDay={onOpenDay} /> : <>
+        <div className="grid-s">
+          <div className="kpi"><span className="muted">รายได้ (ยืนยันแล้ว)</span><span className="v" style={{ color: 'var(--brand)' }}>{money(rv.total)}</span></div>
+          <div className="kpi"><span className="muted">จำนวนการจอง</span><span className="v">{rv.bookings}</span></div>
+          <div className="kpi"><span className="muted">ห้อง-คืนที่ขายได้</span><span className="v">{rv.roomNights}</span></div>
+          <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(rv.pending)}</span></div>
+        </div>
+        <div className="mbar">{rv.series.map((x) => (
+          <a key={x.month} href="#" onClick={(e) => { e.preventDefault(); setMonth(x.month); }} className={x.month === m ? 'on' : ''} title={money(x.total)}>
+            <span className="bv">{x.total ? money(x.total) : '–'}</span><span className="bb" style={{ height: Math.max(3, (x.total / mx) * 90) }} /><span className="bl">{TM[+x.month.slice(5) - 1]}</span>
+          </a>
+        ))}</div>
+        <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
+          <button className="btn sec sm" disabled={busy} onClick={csvYear}>CSV รายเดือน · ปี {+year + 543}</button>
+          <button className="btn sec sm" disabled={busy} onClick={csvList}>CSV รายการจอง · {thMonth(m)}</button>
+        </div>
+      </>}
+    </div>
+  );
+}

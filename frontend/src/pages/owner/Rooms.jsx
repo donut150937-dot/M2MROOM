@@ -1,14 +1,13 @@
-// ห้องพักและราคา: หมวดหมู่ห้อง + เลขห้อง + รูปห้อง
+// ห้องพักและราคา: 3 แท็บ หมวดหมู่ห้อง · ห้อง (เลขห้อง) · ราคารายวัน + รูปห้อง
 import { useId, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Area, Loading, ErrorBox } from '../../components/ui.jsx';
-import { money, floorTxt } from '../../utils/format.js';
 import { resizeImage } from '../../utils/images.js';
-
-const PHOTO_MAX = 5;
+import { RoomForm, CatTab, RoomsTab, PriceTab, PHOTO_MAX } from './RoomTabs.jsx';
 
 // จัดการรูปห้อง: อัปโหลด (ย่อเป็น 1600px ก่อนส่ง) · ตั้งรูปปก · เลื่อนลำดับ · ลบ
 function PhotoManager({ type, onClose, onChanged }) {
@@ -98,56 +97,46 @@ function TypeForm({ type, onClose, onSaved }) {
   );
 }
 
+
+const TABS = [['cat', 'หมวดหมู่ห้อง'], ['rooms', 'ห้อง (เลขห้อง)'], ['price', 'ราคารายวัน']];
+
 export default function Rooms() {
   const toast = useToast();
+  const [sp, setSp] = useSearchParams();
+  const tab = TABS.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : 'cat';
   const { data, error, reload } = useLoad(() => ownerApi.roomTypes(), []);
   const [edit, setEdit] = useState(null); // null | 'new' | type
   const [photosFor, setPhotosFor] = useState(null);
+  const [roomForm, setRoomForm] = useState(null); // null | {typeId} | {room}
+  const [priceKey, setPriceKey] = useState(0);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const act = async (fn, confirmMsg) => { if (confirmMsg && !window.confirm(confirmMsg)) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const nav = (patch) => setSp({ ...Object.fromEntries(sp), ...patch });
+
+  let body;
+  if (!data.length) body = (
+    <div className="card empty stack" style={{ justifyItems: 'center' }}>
+      <b style={{ color: 'var(--ink)', fontSize: 17 }}>ยังไม่มีหมวดหมู่ห้อง</b>
+      <span>เริ่มจากสร้างหมวดหมู่ เช่น “ห้องเตียงเดี่ยว” แล้วเพิ่มห้อง 101, 102 … เข้าไป</span>
+      <button className="btn" onClick={() => setEdit('new')}>+ สร้างหมวดหมู่แรก</button>
+    </div>
+  );
+  else if (tab === 'rooms') body = <RoomsTab data={data} act={act} setRoomForm={setRoomForm} />;
+  else if (tab === 'price') body = <PriceTab key={priceKey} types={data} typeId={sp.get('cat') || ''} month={sp.get('m') || ''} onNav={nav} setEdit={setEdit} />;
+  else body = <CatTab data={data} act={act} setEdit={setEdit} setPhotosFor={setPhotosFor} setRoomForm={setRoomForm} goPrice={(id) => setSp({ tab: 'price', cat: id })} />;
 
   return (
     <>
-      <div className="row between" style={{ marginBottom: 16 }}><h1 className="ph1">ห้องพักและราคา</h1><button className="btn" onClick={() => setEdit('new')}>+ เพิ่มหมวดหมู่ห้อง</button></div>
-      <div className="stack">
-        {!data.length && <div className="card empty">ยังไม่มีห้องพัก เริ่มจากเพิ่มหมวดหมู่ห้องและเลขห้อง</div>}
-        {data.map((x) => (
-          <div key={x.id} className="card stack-sm" style={x.active ? undefined : { opacity: 0.7 }}>
-            <div className="row between">
-              <div className="row" style={{ gap: 14 }}>
-                <button className="pthumb" style={{ width: 96, height: 64 }} onClick={() => setPhotosFor(x)} aria-label={`จัดการรูป ${x.name}`}>
-                  {x.photos?.[0] ? <img src={photoUrl(x.photos[0])} alt="" /> : 'เพิ่มรูป'}
-                  <small>{x.photos?.length || 0}/{PHOTO_MAX}</small>
-                </button>
-                <div><h3 style={{ fontSize: 19 }}>{x.name} {!x.active && <span className="pill st-off">ปิดขาย</span>}</h3>
-                  <span className="muted sm">{money(x.price)} / คืน{x.weekendPrice && ` · ศ.–ส. ${money(x.weekendPrice)}`} · {x.capacity} ท่าน · {x.size} ตร.ม. · {x.rooms.filter((z) => z.active).length} ห้อง</span></div>
-              </div>
-              <div className="row" style={{ gap: 6 }}>
-                <button className="btn sec sm" onClick={() => setPhotosFor(x)}>รูปห้อง ({x.photos?.length || 0}/{PHOTO_MAX})</button>
-                <button className="btn sec sm" onClick={() => setEdit(x)}>แก้ไข / เพิ่มห้อง</button>
-                <button className="btn ghost sm" onClick={() => act(() => ownerApi.toggleRoomType(x.id))}>{x.active ? 'ปิดขาย' : 'เปิดขาย'}</button>
-                <button className="btn ghost sm" style={{ color: 'var(--danger)' }} onClick={() => act(() => ownerApi.deleteRoomType(x.id), `ลบหมวด ${x.name} และเลขห้องทั้งหมด?`)}>ลบ</button>
-              </div>
-            </div>
-            {x.desc && <p className="muted sm">{x.desc}</p>}
-            <div className="rchips">
-              {x.rooms.map((z) => (
-                <span key={z.id} className={'rchip' + (z.active ? '' : ' off')} style={{ cursor: 'default' }} title={z.active ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}>
-                  <b>{z.number}</b>{z.floor && <small>{floorTxt(z.floor)}</small>}
-                  <span className="row" style={{ gap: 2 }}>
-                    <button className="btn ghost sm" style={{ minHeight: 22, padding: '0 4px', fontSize: 11 }} onClick={() => act(() => ownerApi.updateRoom(z.id, { active: !z.active }))}>{z.active ? 'ปิด' : 'เปิด'}</button>
-                    <button className="btn ghost sm" style={{ minHeight: 22, padding: '0 4px', fontSize: 11, color: 'var(--danger)' }} onClick={() => act(() => ownerApi.deleteRoom(z.id), `ลบห้อง ${z.number}?`)}>ลบ</button>
-                  </span>
-                </span>
-              ))}
-            </div>
-          </div>
-        ))}
+      <div className="row between" style={{ marginBottom: 12 }}>
+        <div><h1 className="ph1">ห้องพักและราคา</h1><p className="muted">สร้างหมวดหมู่ → เพิ่มห้องในหมวดหมู่ → กำหนดราคาแต่ละวัน</p></div>
+        <div className="row"><button className="btn sec" onClick={() => setEdit('new')}>+ หมวดหมู่</button><button className="btn" disabled={!data.length} onClick={() => setRoomForm({})}>+ เพิ่มห้อง</button></div>
       </div>
-      <p className="muted sm" style={{ marginTop: 16 }}>ราคาพิเศษรายวัน จะเพิ่มในเฟสถัดไป</p>
+      <nav className="tabs">{TABS.map(([k, l]) => <a key={k} href="#" className={tab === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); setSp({ tab: k }); }}>{l}</a>)}</nav>
+      {body}
       {photosFor && <PhotoManager type={photosFor} onClose={() => setPhotosFor(null)} onChanged={() => reload({ silent: true })} />}
-      {edit && <TypeForm type={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload({ silent: true }); }} />}
+      {edit && <TypeForm type={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload({ silent: true }); setPriceKey((k) => k + 1); }} />}
+      {roomForm && <RoomForm types={data} room={roomForm.room} typeId={roomForm.typeId} onClose={() => setRoomForm(null)} onSaved={() => { setRoomForm(null); reload({ silent: true }); }} />}
     </>
   );
 }

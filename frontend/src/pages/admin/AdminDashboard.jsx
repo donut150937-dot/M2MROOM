@@ -15,7 +15,7 @@ export default function AdminDashboard() {
       <h1 className="ph1" style={{ marginBottom: 16 }}>ภาพรวมแพลตฟอร์ม</h1>
       <div className="grid-s" style={{ marginBottom: 18 }}>
         <div className="card kpi"><span className="muted">ที่พักทั้งหมด</span><span className="v">{d.total}</span><span className="muted sm">ใหม่ 7 วัน: {d.newThisWeek}</span></div>
-        <div className="card kpi"><span className="muted">รายได้เดือนนี้</span><span className="v" style={{ color: 'var(--brand)' }}>{money(d.revenueMonth)}</span><span className="muted sm">รวมทั้งหมด {money(d.revenueAll)}</span></div>
+        <Link className="card kpi" to="/admin/revenue" style={{ textDecoration: 'none', color: 'inherit' }}><span className="muted">รายได้เดือนนี้</span><span className="v" style={{ color: 'var(--brand)' }}>{money(d.revenueMonth)}</span><span className="muted sm">รวมทั้งหมด {money(d.revenueAll)}</span></Link>
         <Link className="card kpi" to="/admin/slips" style={{ textDecoration: 'none', color: 'inherit' }}><span className="muted">สลิปรอตรวจ</span><span className="v">{d.pendingSlips}</span><span className="sm" style={{ color: 'var(--brand)' }}>ไปตรวจสลิป</span></Link>
       </div>
       <div className="card stack-sm" style={{ marginBottom: 18 }}><h3>สถานะที่พัก</h3>

@@ -7,7 +7,7 @@ import { Icon, Loading, LockCard, ErrorBox } from '../../components/ui.jsx';
 import { th } from '../../utils/format.js';
 import { DOMAIN, PLATFORM } from '../../components/PlatformHeader.jsx';
 
-const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', rooms: 'admin', settings: 'admin', users: 'admin', billing: 'admin' };
+const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', rooms: 'admin', guests: 'guests', settings: 'admin', users: 'admin', billing: 'admin' };
 const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : 'Operator');
 
 function SubBanner({ t, st, page }) {
@@ -36,7 +36,7 @@ export default function OwnerLayout() {
   if (error && !ov) return <div className="wrap"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!ov) return <Loading />;
   const t = ov.tenant, st = ov.status;
-  const menu = [['dashboard', 'ภาพรวม'], ['calendar', can(user, 'calendar_block') ? 'ปฏิทินห้อง (เปิด/ปิด)' : 'ปฏิทินห้องว่าง'], ['bookings', 'การจอง', ov.reviewCount], ['rooms', 'ห้องพักและราคา'], ['settings', 'ตั้งค่าระบบจอง'], ['users', 'ผู้ใช้งาน / Operator'], ['billing', 'แพ็กเกจและการชำระเงิน']]
+  const menu = [['dashboard', 'ภาพรวม'], ['calendar', can(user, 'calendar_block') ? 'ปฏิทินห้อง (เปิด/ปิด)' : 'ปฏิทินห้องว่าง'], ['bookings', 'การจอง', ov.reviewCount], ['rooms', 'ห้องพักและราคา'], ['guests', 'ข้อมูลแขก'], ['settings', 'ตั้งค่าระบบจอง'], ['users', 'ผู้ใช้งาน / Operator'], ['billing', 'แพ็กเกจและการชำระเงิน']]
     .filter((n) => can(user, PAGE_PERM[n[0]]));
   let page = loc.pathname.split('/')[2] || 'dashboard';
   if (!loc.pathname.split('/')[2] && !can(user, 'dashboard') && menu[0]) page = menu[0][0];

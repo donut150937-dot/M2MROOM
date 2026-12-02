@@ -252,3 +252,21 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
   .bkrow{grid-template-columns:52px minmax(0,1fr) auto;grid-template-areas:"d m a" "d r s"}
   .bkrow .bkd{grid-area:d}.bkrow .bkm{grid-area:m}.bkrow .bka{grid-area:a}.bkrow .rnos{grid-area:r}.bkrow > .pill{grid-area:s;justify-self:end;min-width:0}
 }
+
+/* ---------- v3: LINE profile · ราคารายวัน · ห้อง · รายได้ ---------- */
+.lineprof{display:inline-flex;align-items:center;gap:8px;min-width:0;max-width:220px}
+.lineprof img,.lineprof .lpi{border-radius:50%;flex:none;object-fit:cover;border:2px solid #06C755}
+.lineprof .lpi{display:inline-flex;align-items:center;justify-content:center;background:#06C755;color:#fff;font-weight:700;font-size:13px}
+.lineprof .lpn{font-weight:600;color:#06893B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roomcard{border:1px solid var(--line);border-radius:10px;padding:12px;display:grid;gap:6px;background:#fff}
+.roomcard.off{background:var(--soft)}
+.revtbl td,.revtbl th{text-align:right}.revtbl td:first-child,.revtbl th:first-child{text-align:left}
+.revtbl tr.tot td{font-weight:700;background:var(--soft)}
+.revtbl tr.zero td{color:var(--muted)}
+.dbar{display:flex;gap:2px;align-items:flex-end;height:110px;border-top:1px solid var(--line2);padding-top:8px}
+.dbar button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:3px;height:100%;background:none;border:0;padding:0;cursor:pointer;color:var(--muted);font-size:10px}
+.dbar .bb{width:80%;max-width:22px;background:#B9D3CF;border-radius:4px 4px 0 0}
+.dbar button.on .bb{background:var(--brand)}.dbar button.on{color:var(--ink);font-weight:700}
+.dbar button:hover .bb{background:var(--brand)}
+@media (max-width:520px){.dbar .bl{font-size:8px}}
+.revtbl tr.today td{background:#FDF1DA}

@@ -1,6 +1,9 @@
 // /api/admin — Super Admin (ผู้ดูแลแพลตฟอร์ม)
 import { Router } from 'express';
+import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
+import { PERMS } from '../lib/constants.js';
 import { ah, bad, notFound, str, int } from '../lib/http.js';
 import { today, addDays, diffDays, th } from '../lib/dates.js';
 import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
@@ -129,6 +132,78 @@ r.post('/tenants/:id/impersonate', ah(async (req, res) => {
   const owner = await prisma.user.findFirst({ where: { tenantId: req.params.id, role: 'owner' } });
   if (!owner) throw notFound('ไม่พบเจ้าของที่พัก');
   res.json({ token: signToken(owner), user: publicUser(owner) });
+}));
+
+// ---------- ผู้ใช้ทั้งหมด (Admin + Operator ของทุกที่พัก) ----------
+r.get('/users', ah(async (req, res) => {
+  const q = str(req.query.q, 80).toLowerCase(), role = ['owner', 'operator'].includes(req.query.role) ? req.query.role : 'all';
+  const [users, rows] = await Promise.all([
+    prisma.user.findMany({ where: { role: role === 'all' ? { in: ['owner', 'operator'] } : role }, orderBy: { createdAt: 'asc' } }),
+    tenantRows(),
+  ]);
+  const tById = Object.fromEntries(rows.map((t) => [t.id, t]));
+  const list = users.map((u) => {
+    const t = tById[u.tenantId];
+    return { ...publicUser(u), active: u.active, createdAt: u.createdAt, permCount: Object.values(u.perms || {}).filter(Boolean).length, tenant: t ? { id: t.id, name: t.name, slug: t.slug, status: t.status, statusLabel: t.statusLabel } : null };
+  }).filter((u) => !q || (u.name + u.email + (u.tenant?.name || '')).toLowerCase().includes(q))
+    .sort((a, b) => (a.tenant?.name || '').localeCompare(b.tenant?.name || '') || (a.role === 'owner' ? -1 : 1));
+  const counts = await prisma.user.groupBy({ by: ['role'], _count: { _all: true }, where: { role: { in: ['owner', 'operator'] } } });
+  res.json({ items: list, counts: Object.fromEntries(counts.map((c) => [c.role, c._count._all])), perms: PERMS.length });
+}));
+
+async function getUser(id) {
+  const u = await prisma.user.findUnique({ where: { id } });
+  if (!u || u.role === 'super') throw notFound('ไม่พบผู้ใช้');
+  return u;
+}
+r.post('/users/:id/impersonate', ah(async (req, res) => {
+  const u = await getUser(req.params.id);
+  if (u.active === false) throw bad('ผู้ใช้นี้ถูกปิดใช้งาน');
+  res.json({ token: signToken(u), user: publicUser(u) });
+}));
+r.patch('/users/:id', ah(async (req, res) => {
+  const u = await getUser(req.params.id);
+  if (typeof req.body?.active !== 'boolean') throw bad('ข้อมูลไม่ถูกต้อง');
+  if (u.role === 'owner' && !req.body.active) throw bad('ปิดใช้งาน Admin ของที่พักไม่ได้ — ใช้ "ระงับบัญชี" ที่หน้าที่พักแทน');
+  await prisma.user.update({ where: { id: u.id }, data: { active: req.body.active } });
+  res.json({ message: `${req.body.active ? 'เปิด' : 'ปิด'}ใช้งาน ${u.name || u.email} แล้ว` });
+}));
+// รีเซ็ตรหัสผ่าน: สร้างรหัสใหม่แบบสุ่ม แสดงให้ Super Admin ครั้งเดียว เพื่อแจ้งผู้ใช้
+r.post('/users/:id/reset-password', ah(async (req, res) => {
+  const u = await getUser(req.params.id);
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const pw = Array.from(crypto.randomBytes(10), (x) => abc[x % abc.length]).join('');
+  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(pw, 10) } });
+  res.json({ message: 'รีเซ็ตรหัสผ่านแล้ว', password: pw, email: u.email });
+}));
+
+// ---------- รายได้ของแพลตฟอร์ม (ค่าแพ็กเกจที่อนุมัติแล้ว) ----------
+r.get('/revenue', ah(async (req, res) => {
+  const d = today(), view = ['day', 'month', 'all'].includes(req.query.view) ? req.query.view : 'month';
+  const m = /^\d{4}-\d{2}$/.test(req.query.m || '') ? req.query.m : d.slice(0, 7);
+  const y = /^\d{4}$/.test(req.query.y || '') ? req.query.y : d.slice(0, 4);
+  const [pays, plans] = await Promise.all([
+    prisma.subscriptionPayment.findMany({ where: { status: 'approved' }, include: { tenant: { select: { id: true, name: true, slug: true } } } }),
+    prisma.plan.findMany({ orderBy: { sort: 'asc' } }),
+  ]);
+  const at = (p) => p.decidedAt || p.createdAt;
+  const inView = (p) => (view === 'day' ? at(p).slice(0, 7) === m : view === 'month' ? at(p).slice(0, 4) === y : true);
+  const list = pays.filter(inView).sort((a, b) => at(b).localeCompare(at(a)))
+    .map((p) => ({ id: p.id, at: at(p), createdAt: p.createdAt, planId: p.planId, amount: p.amount, tenant: p.tenant }));
+  // ตารางสรุป: รายวันในเดือน / รายเดือนในปี / รายปี (ทั้งหมด)
+  const keys = [];
+  if (view === 'day') { for (let k = m + '-01'; k.slice(0, 7) === m; k = addDays(k, 1)) keys.push(k); }
+  else if (view === 'month') { for (let i = 1; i <= 12; i++) keys.push(y + '-' + String(i).padStart(2, '0')); }
+  else { const ys = [...new Set(pays.map((p) => at(p).slice(0, 4)))].sort(); keys.push(...(ys.length ? ys : [y])); }
+  const len = view === 'day' ? 10 : view === 'month' ? 7 : 4;
+  const rows = keys.map((k) => { const ps = list.filter((p) => p.at.slice(0, len) === k); return { key: k, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; });
+  res.json({
+    view, month: m, year: y, today: d, rows, items: list,
+    total: list.reduce((a, p) => a + p.amount, 0), totalAll: pays.reduce((a, p) => a + p.amount, 0),
+    thisMonth: pays.filter((p) => at(p).slice(0, 7) === d.slice(0, 7)).reduce((a, p) => a + p.amount, 0),
+    byPlan: plans.map((pl) => { const ps = list.filter((p) => p.planId === pl.id); return { id: pl.id, name: pl.name, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; }),
+    plans: plans.map((p) => ({ id: p.id, name: p.name })),
+  });
 }));
 
 // ---------- ตรวจสลิปค่าแพ็กเกจ ----------

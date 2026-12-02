@@ -22,7 +22,7 @@ export function readState(state) {
   try { return jwt.verify(String(state || ''), config.jwtSecret); } catch { return null; }
 }
 
-// แลก code เป็นข้อมูลผู้ใช้ LINE → { uid, name }
+// แลก code เป็นข้อมูลผู้ใช้ LINE → { uid, name, pic }
 export async function exchangeCode(code, channelId, channelSecret) {
   const tr = await fetch('https://api.line.me/oauth2/v2.1/token', {
     method: 'POST',
@@ -34,11 +34,11 @@ export async function exchangeCode(code, channelId, channelSecret) {
   const pr = await fetch('https://api.line.me/v2/profile', { headers: { Authorization: 'Bearer ' + access_token } });
   if (!pr.ok) throw new Error('LINE profile ' + pr.status);
   const p = await pr.json();
-  return { uid: p.userId, name: p.displayName };
+  return { uid: p.userId, name: p.displayName, pic: String(p.pictureUrl || '').startsWith('https://') ? p.pictureUrl : '' };
 }
 
-export function signLineToken(slug, uid, name) {
-  return jwt.sign({ slug, uid, name, k: 'line' }, config.jwtSecret, { expiresIn: '1h' });
+export function signLineToken(slug, uid, name, pic = '') {
+  return jwt.sign({ slug, uid, name, pic, k: 'line' }, config.jwtSecret, { expiresIn: '1h' });
 }
 export function verifyLineToken(token, slug) {
   try {

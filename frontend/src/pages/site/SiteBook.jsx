@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { apiUrl } from '../../api/client.js';
-import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading } from '../../components/ui.jsx';
+import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LineProfile } from '../../components/ui.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey } from './SiteLayout.jsx';
 import { th, thShort, money, WD, parse, kdBreak } from '../../utils/format.js';
@@ -56,7 +56,7 @@ export default function SiteBook() {
       if (e.origin !== apiOrigin || e.data?.type !== 'hotelhub-line') return;
       window.removeEventListener('message', onMsg);
       if (e.data.error) toast('เชื่อมต่อ LINE ไม่สำเร็จ', true);
-      else setF((x) => ({ ...x, viaLine: true, lineName: e.data.name, lineToken: e.data.token }));
+      else setF((x) => ({ ...x, viaLine: true, lineName: e.data.name, linePic: e.data.pic || '', lineToken: e.data.token }));
     };
     window.addEventListener('message', onMsg);
   }
@@ -100,7 +100,7 @@ export default function SiteBook() {
               <Check label={<>LINE <span className="muted sm">ผ่าน LINE OA {nt.lineOA}</span></>} checked={f.viaLine} onChange={set('viaLine')} />
               <div className="row" style={{ paddingLeft: 30 }}>
                 <button type="button" className="btn sm" style={{ background: '#06C755', borderColor: '#06C755' }} onClick={lineLogin}>เข้าสู่ระบบด้วย LINE และเพิ่มเพื่อน</button>
-                <span className="sm" style={f.lineName ? { color: '#06893B', fontWeight: 600 } : { color: 'var(--muted)' }}>{f.lineName ? `✓ เชื่อมต่อแล้ว: ${f.lineName}${nt.lineLogin ? '' : ' (จำลอง LINE Login)'}` : 'ยังไม่เชื่อมต่อ'}</span>
+                <span className="sm" style={f.lineName ? { color: '#06893B', fontWeight: 600 } : { color: 'var(--muted)' }}>{f.lineName ? <>✓ เชื่อมต่อแล้ว: {f.linePic ? <LineProfile name={f.lineName} pic={f.linePic} size={24} /> : f.lineName}{nt.lineLogin ? '' : ' (จำลอง LINE Login)'}</> : 'ยังไม่เชื่อมต่อ'}</span>
               </div>
             </>}
             {!nt.email && !nt.line && <p className="muted">ที่พักนี้ยังไม่เปิดการแจ้งเตือนออนไลน์ กรุณาบันทึกรหัสการจองไว้ในหน้าถัดไป</p>}

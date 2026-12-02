@@ -19,6 +19,7 @@ import Dashboard from './pages/owner/Dashboard.jsx';
 import Calendar from './pages/owner/Calendar.jsx';
 import Bookings from './pages/owner/Bookings.jsx';
 import Rooms from './pages/owner/Rooms.jsx';
+import Guests from './pages/owner/Guests.jsx';
 import Settings from './pages/owner/Settings.jsx';
 import Users from './pages/owner/Users.jsx';
 import Billing from './pages/owner/Billing.jsx';
@@ -28,6 +29,8 @@ import Tenants from './pages/admin/Tenants.jsx';
 import TenantDetail from './pages/admin/TenantDetail.jsx';
 import Slips from './pages/admin/Slips.jsx';
 import Plans from './pages/admin/Plans.jsx';
+import AdminUsers from './pages/admin/Users.jsx';
+import AdminRevenue from './pages/admin/Revenue.jsx';
 
 function RequireRole({ roles, children }) {
   const { user, ready } = useAuth();
@@ -59,6 +62,7 @@ export default function App() {
         <Route path="calendar" element={<Calendar />} />
         <Route path="bookings" element={<Bookings />} />
         <Route path="rooms" element={<Rooms />} />
+        <Route path="guests" element={<Guests />} />
         <Route path="settings" element={<Settings />} />
         <Route path="users" element={<Users />} />
         <Route path="billing" element={<Billing />} />
@@ -70,6 +74,8 @@ export default function App() {
         <Route path="tenants/:id" element={<TenantDetail />} />
         <Route path="slips" element={<Slips />} />
         <Route path="plans" element={<Plans />} />
+        <Route path="users" element={<AdminUsers />} />
+        <Route path="revenue" element={<AdminRevenue />} />
       </Route>
 
       <Route path="*" element={<div className="wrap empty" style={{ padding: '80px 16px' }}><h1>ไม่พบหน้านี้</h1><p><a href="/">กลับหน้าแรก</a></p></div>} />

@@ -9,7 +9,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
@@ -155,6 +155,83 @@ r.get('/bookings', requireActive, requirePerm('bookings_view'), ah(async (req, r
   res.json({
     counts, total: list.length, page: p, pages, pageSize: PAGE, view, day, month: mon, today: d,
     items: list.slice((p - 1) * PAGE, p * PAGE).map((b) => serializeBooking(ctx, b)),
+  });
+}));
+
+// ---------- ข้อมูลแขก (รายการเข้าพักรายวัน/รายเดือน/ทั้งหมด + รายชื่อลูกค้า) ----------
+// ส่งรายการทั้งหมดของช่วงที่เลือก (หน้าเว็บแบ่งหน้า และใช้ส่งออก CSV ได้ครบ)
+const lineOf = (b) => ({ lineName: b.notify?.line ? (b.notify.lineName || '') : '', linePic: b.notify?.linePic || '' });
+r.get('/guests', requireActive, requirePerm('guests'), ah(async (req, res) => {
+  const t = req.tenant, q = req.query, d = today();
+  const tab = q.tab === 'dir' ? 'dir' : 'stays', view = ['day', 'month', 'all'].includes(q.view) ? q.view : 'day';
+  const day = isDate(q.d) ? q.d : d, mon = isMonth(q.m) ? q.m : d.slice(0, 7), search = str(q.q, 80).toLowerCase();
+  const ctx = await loadCtx(prisma, t.id);
+  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  const roomsTxt = (b) => b.items.map((i) => roomNo(ctx, i.roomId)).join(', ');
+  const canExport = can(req.user, 'guests_export');
+  if (tab === 'stays') {
+    const inPeriod = (b) => (view === 'day' ? b.checkin <= day && day <= b.checkout
+      : view === 'month' ? b.checkin.slice(0, 7) <= mon && mon <= addDays(b.checkout, -1).slice(0, 7) : true);
+    const list = all.filter((b) => b.status !== 'cancelled').filter(inPeriod)
+      .filter((b) => !search || (b.name + b.phone + b.code + roomsTxt(b) + b.idcard + (b.notify?.lineName || '')).toLowerCase().includes(search))
+      .sort((a, b) => a.checkin.localeCompare(b.checkin) || a.name.localeCompare(b.name));
+    const items = list.map((b) => ({ ...serializeBooking(ctx, b), idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation, ...lineOf(b) }));
+    return res.json({
+      tab, view, day, month: mon, today: d, canExport, items,
+      summary: {
+        stays: list.length, guests: list.reduce((a, b) => a + (+b.guests || 0), 0),
+        roomNights: list.reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
+        total: list.reduce((a, b) => a + b.total, 0),
+      },
+    });
+  }
+  // รายชื่อลูกค้า: รวมตามเบอร์โทร
+  const m = {};
+  for (const b of [...all].sort((a, c) => a.checkin.localeCompare(c.checkin))) {
+    const k = b.phone.replace(/\D/g, '') || b.name;
+    const g = m[k] ||= { key: k, name: b.name, phone: b.phone, email: '', idcard: '', lineName: '', linePic: '', stays: 0, nights: 0, spent: 0, first: b.checkin, last: '', lastBookingId: '' };
+    if (b.status !== 'cancelled') { g.stays++; g.spent += b.total; g.nights += diffDays(b.checkin, b.checkout); }
+    if (b.checkin >= g.last) { g.last = b.checkin; g.name = b.name; g.lastBookingId = b.id; }
+    if (b.email) g.email = b.email;
+    if (b.idcard) g.idcard = b.idcard;
+    const l = lineOf(b);
+    if (l.lineName) g.lineName = l.lineName;
+    if (l.linePic) g.linePic = l.linePic;
+  }
+  const items = Object.values(m).filter((g) => !search || (g.name + g.phone + g.email + g.lineName).toLowerCase().includes(search)).sort((a, b) => b.last.localeCompare(a.last));
+  res.json({ tab, today: d, canExport, items });
+}));
+
+// ---------- รายได้ รายวัน (ในเดือน) / รายเดือน (ในปี) ----------
+// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = ยอดชำระที่บันทึกในวันนั้น
+r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => {
+  const t = req.tenant, q = req.query, d = today();
+  const view = q.view === 'month' ? 'month' : 'day';
+  const m = isMonth(q.m) ? q.m : d.slice(0, 7), y = /^\d{4}$/.test(q.y || '') ? q.y : d.slice(0, 4);
+  const keys = [];
+  if (view === 'day') for (let k = m + '-01'; k < monthShift(m, 1) + '-01'; k = addDays(k, 1)) keys.push(k);
+  else for (let i = 1; i <= 12; i++) keys.push(y + '-' + String(i).padStart(2, '0'));
+  const keyOf = (s) => (view === 'day' ? String(s).slice(0, 10) : String(s).slice(0, 7));
+  const rows = Object.fromEntries(keys.map((k) => [k, { key: k, bookings: 0, roomNights: 0, revenue: 0, pending: 0, received: 0 }]));
+  const ctx = await loadCtx(prisma, t.id);
+  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  const paidSt = ['confirmed', 'checked_in', 'checked_out'], pendSt = ['pending_payment', 'paid_review'];
+  const details = [];
+  for (const b of all) {
+    const row = rows[keyOf(b.checkin)];
+    if (row && paidSt.includes(b.status)) {
+      row.bookings++; row.roomNights += b.items.length * diffDays(b.checkin, b.checkout); row.revenue += b.total;
+      details.push({ ...serializeBooking(ctx, b), rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', ') });
+    }
+    if (row && pendSt.includes(b.status)) row.pending += b.total;
+    for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; if (pr) pr.received += +p.amount || 0; }
+  }
+  const list = keys.map((k) => rows[k]);
+  const sum = (f) => list.reduce((a, x) => a + x[f], 0);
+  res.json({
+    view, month: m, year: y, today: d, rows: list,
+    totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received') },
+    details: details.sort((a, b) => a.checkin.localeCompare(b.checkin)),
   });
 }));
 
@@ -394,8 +471,48 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
 
 // ---------- ห้องพักและราคา (Admin เท่านั้น) ----------
 r.get('/room-types', requireActive, admin, ah(async (req, res) => {
-  const ctx = await loadCtx(prisma, req.tenant.id);
-  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false) })));
+  const ctx = await loadCtx(prisma, req.tenant.id), d = today();
+  // แขกในห้องวันนี้ (เข้าพักอยู่ หรือมีการจองคืนนี้)
+  const guestIn = (roomId) => {
+    const b = ctx.bookings.find((x) => x.status !== 'checked_out' && x.items.some((i) => i.roomId === roomId)
+      && (x.status === 'checked_in' || (x.checkin <= d && d < x.checkout)));
+    return b ? { id: b.id, name: b.name, status: b.status } : null;
+  };
+  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false).map((z) => ({ ...z, guest: guestIn(z.id) })) })));
+}));
+
+// ---------- ราคารายวัน ----------
+r.get('/prices', requireActive, admin, ah(async (req, res) => {
+  const d = today(), m = isMonth(req.query.month) ? req.query.month : d.slice(0, 7);
+  const from = m + '-01', to = monthShift(m, 1) + '-01';
+  const ctx = await loadCtx(prisma, req.tenant.id, { from, to });
+  if (!ctx.roomTypes.length) return res.json({ month: m, today: d, types: [], type: null, days: [] });
+  const x = ctx.roomTypes.find((y) => y.id === req.query.typeId) || ctx.roomTypes[0];
+  const days = [];
+  for (let k = from; k < to; k = addDays(k, 1)) days.push({ date: k, price: priceOn(ctx, x, k), special: (ctx.prices[x.id] || {})[k] != null, weekend: isWeekend(k) });
+  res.json({
+    month: m, today: d, days,
+    types: ctx.roomTypes.map((y) => ({ id: y.id, name: y.name })),
+    type: { id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice },
+  });
+}));
+
+// { typeId, dates: [...], price } · price ว่าง/null = กลับเป็นราคาปกติ
+r.put('/prices', requireActive, admin, ah(async (req, res) => {
+  const d = req.body || {};
+  const x = await prisma.roomType.findFirst({ where: { id: String(d.typeId || ''), tenantId: req.tenant.id } });
+  if (!x) throw notFound('ไม่พบหมวดหมู่ห้อง');
+  const dates = [...new Set((Array.isArray(d.dates) ? d.dates : []).filter(isDate))];
+  if (!dates.length) throw bad('เลือกวันที่อย่างน้อย 1 วัน');
+  if (dates.length > 400) throw bad('เลือกได้ไม่เกิน 400 วันต่อครั้ง');
+  const reset = d.price === null || d.price === '' || d.price === undefined;
+  const price = reset ? 0 : int(d.price);
+  if (!reset && (price <= 0 || price > 10000000)) throw bad('ราคาต้องมากกว่า 0');
+  await prisma.$transaction([
+    prisma.priceOverride.deleteMany({ where: { typeId: x.id, date: { in: dates } } }),
+    ...(reset ? [] : [prisma.priceOverride.createMany({ data: dates.map((date) => ({ tenantId: req.tenant.id, typeId: x.id, date, price })) })]),
+  ]);
+  res.json({ message: reset ? `กลับเป็นราคาปกติ ${dates.length} วัน` : `ตั้งราคา ${money(price)} ให้ ${x.name} ${dates.length} วันแล้ว` });
 }));
 
 function parseType(d) {
@@ -486,10 +603,31 @@ r.put('/room-types/:id/photos', requireActive, admin, ah(async (req, res) => {
   res.json({ message: removed.length ? `ลบ ${removed.length} รูปแล้ว` : 'บันทึกลำดับรูปแล้ว' });
 }));
 
+// เพิ่มเลขห้องเข้าหมวดหมู่ { numbers: "101-105, 201" }
+r.post('/room-types/:id/rooms', requireActive, admin, ah(async (req, res) => {
+  const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
+  if (!x) throw notFound();
+  const added = await addRoomNumbers(req.tenant.id, x.id, str(req.body?.numbers, 500));
+  if (!added) throw bad('กรอกเลขห้อง');
+  res.status(201).json({ message: `เพิ่ม ${added} ห้องใน ${x.name} แล้ว` });
+}));
+
 r.patch('/rooms/:id', requireActive, admin, ah(async (req, res) => {
   const z = await prisma.room.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
   if (!z) throw notFound();
   const data = {};
+  if (req.body?.number !== undefined) {
+    const n = str(req.body.number, 20);
+    if (!n) throw bad('กรอกเลขห้อง');
+    if (n !== z.number && await prisma.room.count({ where: { tenantId: req.tenant.id, number: n } })) throw bad(`เลขห้อง ${n} ซ้ำ`);
+    data.number = n;
+  }
+  if (req.body?.typeId !== undefined && req.body.typeId !== z.typeId) {
+    const x = await prisma.roomType.findFirst({ where: { id: String(req.body.typeId), tenantId: req.tenant.id } });
+    if (!x) throw notFound('ไม่พบหมวดหมู่ห้อง');
+    if (await prisma.bookingItem.count({ where: { roomId: z.id, booking: { status: { in: ['pending_payment', 'paid_review', 'confirmed', 'checked_in'] } } } })) throw bad('ห้องนี้มีการจองที่ยังไม่จบ ย้ายหมวดไม่ได้');
+    data.typeId = x.id;
+  }
   if (typeof req.body?.active === 'boolean') data.active = req.body.active;
   if (req.body?.note !== undefined) data.note = str(req.body.note, 200);
   if (req.body?.floor !== undefined) data.floor = str(req.body.floor, 30);

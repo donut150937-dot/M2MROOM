@@ -11,7 +11,7 @@ export default function AdminLayout() {
   const loc = useLocation();
   const { data, reload } = useLoad(() => adminApi.payments('pending'), [loc.pathname]);
   const cur = loc.pathname.split('/')[2] || 'dashboard';
-  const menu = [['dashboard', 'ภาพรวม', '/admin'], ['tenants', 'ลูกค้า (ที่พัก)', '/admin/tenants'], ['slips', 'ตรวจสอบสลิป', '/admin/slips', data?.length], ['plans', 'แพ็กเกจและบัญชีรับเงิน', '/admin/plans']];
+  const menu = [['dashboard', 'ภาพรวม', '/admin'], ['tenants', 'ลูกค้า (ที่พัก)', '/admin/tenants'], ['slips', 'ตรวจสอบสลิป', '/admin/slips', data?.length], ['plans', 'แพ็กเกจและบัญชีรับเงิน', '/admin/plans'], ['users', 'ผู้ใช้ทั้งหมด', '/admin/users'], ['revenue', 'รายได้', '/admin/revenue']];
   return (
     <div className="shell" style={{ minHeight: '100vh' }}>
       <aside className="side sa"><span className="brand">{PLATFORM}</span><span className="sub">Super Admin</span>
