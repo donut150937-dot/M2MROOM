@@ -1,10 +1,10 @@
 // หน้าแรกเว็บจอง: ค้นหาวันที่ → เห็นเลขห้องที่ว่างจริง → เลือกได้หลายห้อง
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { Field, Select, Modal } from '../../components/ui.jsx';
-import { getHoldKey } from './SiteLayout.jsx';
+import { getHoldKey, releaseHold } from './SiteLayout.jsx';
 import { addDays, money, thShort, floorTxt, todayIso } from '../../utils/format.js';
 
 function Gallery({ type, onClose }) {
@@ -34,13 +34,30 @@ export default function SiteHome() {
   const [gallery, setGallery] = useState(null);
   const searched = !!(ci && co && avail && !err);
 
-  useEffect(() => {
-    setCart([]);
+  const preset = sp.get('rooms') || '';
+  // โหลดห้องว่าง · silent = รีเฟรชเบื้องหลัง (เก็บห้องที่เลือกไว้ ตัดเฉพาะห้องที่มีคนอื่นจองไปแล้ว)
+  const load = useCallback((silent) => {
     if (!ci || !co) { setAvail(null); setErr(''); return; }
     publicApi.availability(slug, { ci, co, holdKey: getHoldKey() })
-      .then((r) => { setAvail(r); setErr(''); })
-      .catch((x) => { setAvail(null); setErr(x.message); });
-  }, [slug, ci, co]);
+      .then((r) => {
+        const free = new Set(r.types.flatMap((t) => t.rooms.filter((z) => z.state === 'free').map((z) => z.id)));
+        setAvail(r); setErr('');
+        setCart((c) => (silent ? c : preset.split(',')).filter((id) => free.has(id)));
+      })
+      .catch((x) => { if (!silent) { setAvail(null); setErr(x.message); } });
+  }, [slug, ci, co]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // กลับมาหน้าเลือกห้อง = ปล่อยห้องที่ตัวเองล็อกไว้ (กันพลาดกรณีออกจากหน้าจองแล้วส่งคำขอไม่ทัน)
+  useEffect(() => { releaseHold(slug); }, [slug]);
+  useEffect(() => { setCart([]); load(false); }, [load]);
+  // ห้องที่คนอื่นเพิ่งปล่อย/เพิ่งจอง อัปเดตเองทุก 20 วินาที และทันทีที่กลับมาที่แท็บนี้
+  useEffect(() => {
+    if (!ci || !co) return undefined;
+    const tick = () => { if (document.visibilityState === 'visible') load(true); };
+    const iv = setInterval(tick, 20000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', tick); };
+  }, [load, ci, co]);
 
   const byType = useMemo(() => Object.fromEntries((avail?.types || []).map((t) => [t.id, t])), [avail]);
   const search = (e) => { e.preventDefault(); nav(`/h/${slug}?ci=${form.ci}&co=${form.co}&g=${form.g}`); };

@@ -1,7 +1,7 @@
 // โครงหน้าเว็บจองของที่พัก: โหลดข้อมูลที่พักครั้งเดียวแล้วส่งต่อให้หน้าลูก (Outlet context)
 import { Link, Outlet, useLocation, useParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
-import { photoUrl } from '../../api/client.js';
+import { photoUrl, apiUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { Loading, LockCard } from '../../components/ui.jsx';
 import PlatformHeader, { PLATFORM, DOMAIN } from '../../components/PlatformHeader.jsx';
@@ -13,6 +13,13 @@ export function getHoldKey() {
     if (!k) { k = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); sessionStorage.setItem('hotelhub_hold', k); }
     return k;
   } catch { return 'anon-' + Date.now(); }
+}
+
+// ปล่อยห้องที่ผู้เข้าชมคนนี้ล็อกไว้ทันที (ใช้ sendBeacon จึงยังส่งได้แม้กำลังปิดแท็บ)
+export function releaseHold(slug) {
+  const url = apiUrl(`/public/sites/${encodeURIComponent(slug)}/holds/${encodeURIComponent(getHoldKey())}/release`);
+  try { if (navigator.sendBeacon && navigator.sendBeacon(url)) return; } catch { /* ใช้ fetch แทน */ }
+  fetch(url, { method: 'POST', keepalive: true, mode: 'no-cors' }).catch(() => {});
 }
 
 export default function SiteLayout() {

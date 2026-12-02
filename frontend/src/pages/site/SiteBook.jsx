@@ -5,7 +5,9 @@ import { publicApi } from '../../api/endpoints.js';
 import { apiUrl } from '../../api/client.js';
 import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LineProfile } from '../../components/ui.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { getHoldKey } from './SiteLayout.jsx';
+import { getHoldKey, releaseHold } from './SiteLayout.jsx';
+
+let releaseTimer = null;
 import { th, thShort, money, WD, parse, kdBreak } from '../../utils/format.js';
 
 export default function SiteBook() {
@@ -16,7 +18,7 @@ export default function SiteBook() {
   const toast = useToast();
   const ci = sp.get('ci'), co = sp.get('co'), g = +(sp.get('g') || 2);
   const ids = (sp.get('rooms') || '').split(',').filter(Boolean);
-  const back = `/h/${slug}?ci=${ci}&co=${co}&g=${g}`;
+  const back = `/h/${slug}?ci=${ci}&co=${co}&g=${g}&rooms=${ids.join(',')}`; // กลับไปเลือกห้องใหม่ โดยติ๊กห้องเดิมไว้ให้
   const [quote, setQuote] = useState(null);
   const [err, setErr] = useState('');
   const [expired, setExpired] = useState(false);
@@ -31,7 +33,23 @@ export default function SiteBook() {
     publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co }).then(setQuote).catch((x) => setErr(x.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ci, co, sp.get('rooms')]);
-  useEffect(() => { if (ids.length) hold(); }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ล็อกห้องเมื่อเข้าหน้านี้ · ออกจากหน้า/ย้อนกลับไปเลือกห้องใหม่ = ปล่อยห้องทันที
+  // (หน่วง 0ms เพื่อไม่ปล่อยห้องตอน React mount ซ้ำ หรือตอนลบห้องบางห้องแล้วล็อกชุดใหม่)
+  useEffect(() => {
+    if (!ids.length) { releaseHold(slug); return undefined; }
+    clearTimeout(releaseTimer); hold();
+    return () => { releaseTimer = setTimeout(() => releaseHold(slug), 0); };
+  }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ปิดแท็บ/ออกไปเว็บอื่น = ปล่อยห้อง · กดย้อนกลับมาหน้านี้จากแคชเบราว์เซอร์ = ล็อกใหม่
+  // (สลับไปแอปธนาคารเพื่อโอนเงินไม่นับว่าออก ห้องยังล็อกอยู่)
+  useEffect(() => {
+    if (!ids.length) return undefined;
+    const onHide = () => releaseHold(slug);
+    const onShow = (e) => { if (e.persisted) hold(); };
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
+  }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ci || !co || !ids.length) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>ยังไม่ได้เลือกห้อง</h1><Link className="btn" to={`/h/${slug}`}>เลือกห้อง</Link></div>;
   if (err) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{err}</h1><Link className="btn" to={back}>เลือกห้องใหม่</Link></div>;

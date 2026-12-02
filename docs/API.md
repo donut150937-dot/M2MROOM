@@ -23,6 +23,7 @@
 | GET | `/sites/:slug` | ข้อมูลที่พัก, การตั้งค่าสาธารณะ, หมวดห้อง |
 | GET | `/sites/:slug/availability?ci&co&holdKey` | ห้องว่างรายเลขห้อง (`free`/`held`/`booked`) + ราคา |
 | POST | `/sites/:slug/holds` | ล็อกห้อง `{holdKey,roomIds,ci,co}` → ใบเสนอราคา + เวลาหมดล็อก |
+| POST | `/sites/:slug/holds/:holdKey/release` | ปล่อยห้องที่ล็อกไว้ทันที (ไม่มี body · เรียกด้วย sendBeacon ตอนปิดหน้า/ย้อนกลับได้) |
 | POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` |
 | GET | `/sites/:slug/bookings/:token` | ดูการจองด้วยลิงก์ส่วนตัว |
 | POST | `/sites/:slug/lookup` | `{code,phone}` → `{token}` |

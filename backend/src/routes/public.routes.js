@@ -153,6 +153,14 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
   });
 }));
 
+// ปล่อยห้องที่ล็อกไว้ทันที — เมื่อลูกค้าออกจากหน้าจอง ปิดแท็บ หรือย้อนกลับไปเลือกห้องใหม่
+// ไม่มี body เพื่อให้เรียกด้วย navigator.sendBeacon ได้ตอนปิดหน้า (holdKey เป็นค่าสุ่มของผู้เข้าชมคนนั้น)
+r.post('/sites/:slug/holds/:key/release', ah(async (req, res) => {
+  const key = str(req.params.key, 64);
+  const { count } = key ? await prisma.hold.deleteMany({ where: { key, tenantId: req.site.id } }) : { count: 0 };
+  res.json({ released: count > 0 });
+}));
+
 // สร้างการจอง
 r.post('/sites/:slug/bookings', ah(async (req, res) => {
   requireOpen(req);
