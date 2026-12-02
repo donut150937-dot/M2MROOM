@@ -8,7 +8,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking } from '../services/bookings.js';
-import { notifyGuest, channelsText, lineReady, lineOffered } from '../services/notify.js';
+import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
 
@@ -49,7 +49,7 @@ function publicSettings(s) {
     invoiceVat: s.invoice.vat,
     notify: {
       email: s.notify.email, line: lineOffered(s.notify), lineOA: s.notify.lineOA, reminderDays: s.notify.reminderDays,
-      lineLogin: lineReady(s.notify) && !!s.notify.lineLoginChannelId, // true = ใช้ LINE Login จริง (popup)
+      lineLogin: lineLoginReady(s.notify), // true = ใช้ LINE Login จริง (popup)
     },
   };
 }
@@ -96,7 +96,7 @@ r.get('/sites/:slug', ah(async (req, res) => {
 // เริ่ม LINE Login (หน้าจองเปิดเป็น popup)
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
-  if (!lineReady(n) || !n.lineLoginChannelId) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
+  if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
   res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId));
 }));
 
@@ -172,7 +172,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   if (cap < g) throw bad(`ห้องที่เลือกรองรับ ${cap} ท่าน ไม่พอสำหรับ ${g} ท่าน`);
   const viaEmail = !!d.viaEmail && nt.email;
   let viaLine = !!d.viaLine && lineOffered(nt), lineUserId = '', lineName = str(d.lineName, 80);
-  if (viaLine && lineReady(nt)) {
+  if (viaLine && lineLoginReady(nt)) {
     // LINE จริง: ต้องมี token จากการเข้าสู่ระบบ LINE (ได้ userId สำหรับส่งข้อความ)
     const lt = verifyLineToken(d.lineToken, t.slug);
     if (!lt) throw bad('กด “เข้าสู่ระบบด้วย LINE” ก่อน เพื่อรับแจ้งเตือนทาง LINE');

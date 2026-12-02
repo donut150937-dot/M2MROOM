@@ -6,7 +6,7 @@ import { today, addDays, diffDays, th } from '../lib/dates.js';
 import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
 import { subStatus, stLabel, daysLeft, approvePayment, rejectPayment, pushLog, pushInbox } from '../services/subscription.js';
 import { settingsOf } from '../lib/defaults.js';
-import { mergeLineSettings, maskLine, testLineToken, lineCallbackUrl } from '../services/lineSettings.js';
+import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
 
 const r = Router();
 r.use(authenticate, requireRole('super'));
@@ -108,7 +108,7 @@ r.get('/tenants/:id/line', ah(async (req, res) => {
 
 r.put('/tenants/:id/line', ah(async (req, res) => {
   const t = await getTenant(req.params.id), s = settingsOf(t);
-  const line = mergeLineSettings(s.notify, req.body || {});
+  const line = await mergeLineSettings(s.notify, req.body || {});
   await prisma.tenant.update({
     where: { id: t.id },
     data: {
@@ -121,7 +121,7 @@ r.put('/tenants/:id/line', ah(async (req, res) => {
 
 r.post('/tenants/:id/line/test', ah(async (req, res) => {
   const t = await getTenant(req.params.id);
-  res.json(await testLineToken(str(req.body?.token, 300) || settingsOf(t).notify.lineChannelToken));
+  res.json(await testWith(settingsOf(t).notify, req.body));
 }));
 
 // เข้าใช้งานในนามเจ้าของที่พัก (ช่วยตั้งค่า/แก้ปัญหา)

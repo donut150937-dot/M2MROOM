@@ -11,6 +11,7 @@ import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
 import { payNow, onlineKd } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
+import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 
 export const EV = {
   created: 'ยืนยันการรับจอง', slip: 'ได้รับสลิปแล้ว', confirmed: 'ยืนยันการจองแล้ว', cancelled: 'ยกเลิกการจอง',
@@ -18,10 +19,9 @@ export const EV = {
   doc: 'ใบเสร็จ / ใบกำกับภาษี',
 };
 
-// LINE ของที่พักพร้อมส่งจริงหรือไม่ (มี Channel access token)
-export const lineReady = (n) => !!(n.line && n.lineChannelToken);
-// เปิดให้ลูกค้าเลือก LINE ได้ไหม (ส่งจริง หรือโหมดจำลองเดิม)
-export const lineOffered = (n) => !!(n.line && (n.lineChannelToken ? n.lineLoginChannelId : n.lineConnected));
+// เปิดให้ลูกค้าเลือก LINE ได้ไหม: ตั้งค่า LINE จริงครบ หรือโหมดจำลองของข้อมูลตัวอย่าง (lineConnected โดยไม่มีรหัส)
+export const lineOffered = (n) => lineLoginReady(n) || !!(n.line && n.lineConnected && !lineReady(n));
+export { lineReady, lineLoginReady };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -131,7 +131,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     };
     let result;
     try {
-      result = chn === 'email' ? await sendEmail(msg, linkUrl) : await sendLine(lineReady(n) ? n.lineChannelToken : '', pref.lineUserId, msg, linkUrl);
+      result = chn === 'email' ? await sendEmail(msg, linkUrl) : await sendLine(lineReady(n) ? await lineAccessToken(n) : '', pref.lineUserId, msg, linkUrl);
     } catch (e) { result = { status: 'failed', error: e.message }; }
     if (result.status === 'failed') console.error('[notify]', chn, result.error);
     const row = await prisma.outboxMessage.create({

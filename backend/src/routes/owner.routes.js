@@ -15,7 +15,7 @@ import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docTitle } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
-import { mergeLineSettings, maskLine, testLineToken, lineCallbackUrl } from '../services/lineSettings.js';
+import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -517,7 +517,7 @@ r.get('/settings', requireActive, admin, ah(async (req, res) => {
 
 // ทดสอบ Channel access token ที่บันทึกไว้ (หรือที่เพิ่งกรอก)
 r.post('/settings/line/test', requireActive, admin, ah(async (req, res) => {
-  res.json(await testLineToken(str(req.body?.token, 300) || settingsOf(req.tenant).notify.lineChannelToken));
+  res.json(await testWith(settingsOf(req.tenant).notify, req.body));
 }));
 
 // อัปเดตเฉพาะฟิลด์ที่ส่งมา (ตามแท็บ)
@@ -541,7 +541,7 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
       email: !!n.email,
       reminderDays: Math.min(14, Math.max(0, int(n.reminderDays, 1))),
       events: Object.fromEntries(Object.keys(cur.notify.events).map((e) => [e, !!(n.events || {})[e]])),
-      ...mergeLineSettings(cur.notify, n),
+      ...(await mergeLineSettings(cur.notify, n)),
     };
   }
   if (d.invoice) {

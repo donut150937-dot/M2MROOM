@@ -80,7 +80,7 @@ export default function Settings() {
         {tab === 'notify' && <>
           <Check label="ส่งอีเมลถึงลูกค้า" checked={f.notify.email} onChange={setIn('notify', 'email')} />
           <span className="sm" style={{ color: data.emailReady ? 'var(--brand)' : '#A35A00', marginTop: -8 }}>{data.emailReady ? '✓ ระบบส่งอีเมลพร้อมใช้งาน' : 'ระบบส่งอีเมลของแพลตฟอร์มยังไม่ได้ตั้งค่า — ข้อความจะถูกบันทึกไว้แต่ยังไม่ส่งออก'}</span>
-          <LineSettingsFields value={f.notify} onChange={(p) => setF({ ...f, notify: { ...f.notify, ...p } })} callbackUrl={data.lineCallbackUrl} onTest={(token) => ownerApi.testLine(token)} />
+          <LineSettingsFields value={f.notify} onChange={(p) => setF({ ...f, notify: { ...f.notify, ...p } })} callbackUrl={data.lineCallbackUrl} onTest={(body) => ownerApi.testLine(body)} />
           <Field label="เตือนก่อนวันเข้าพัก (วัน)" type="number" min={0} max={14} value={f.notify.reminderDays} onChange={setIn('notify', 'reminderDays')} />
           <span className="lbl">ส่งเมื่อ</span>
           {[['created', 'รับการจอง'], ['slip', 'ได้รับสลิป'], ['confirmed', 'ยืนยันการจอง'], ['cancelled', 'ยกเลิก / หมดเวลา'], ['reminder', 'เตือนก่อนเข้าพัก']].map(([k, l]) => (

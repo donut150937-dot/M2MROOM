@@ -25,7 +25,7 @@ function LineCard({ tenantId }) {
     <form className="card stack-sm" onSubmit={save} style={{ marginTop: 16 }}>
       <h3>ตั้งค่า LINE ของที่พัก (แทนเจ้าของ)</h3>
       <p className="muted sm">Messaging API ใช้ส่งข้อความถึงลูกค้า · LINE Login ใช้ให้ลูกค้าเชื่อมบัญชี LINE ตอนจอง · เจ้าของที่พักแก้ไขเองได้ที่ ตั้งค่าระบบจอง → การแจ้งเตือน</p>
-      <LineSettingsFields value={n} onChange={(p) => setN({ ...n, ...p })} callbackUrl={data.callbackUrl} onTest={(token) => adminApi.testTenantLine(tenantId, token)} />
+      <LineSettingsFields value={n} onChange={(p) => setN({ ...n, ...p })} callbackUrl={data.callbackUrl} onTest={(body) => adminApi.testTenantLine(tenantId, body)} />
       <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกการตั้งค่า LINE</button>
     </form>
   );

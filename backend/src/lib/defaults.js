@@ -16,7 +16,8 @@ export function defaultSettings() {
       email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1,
       events: { created: true, slip: true, confirmed: true, cancelled: true, reminder: true },
       // LINE จริง (Messaging API + LINE Login ของที่พัก) — รหัสลับไม่ถูกส่งออกไปหน้าเว็บ
-      lineChannelToken: '', lineLoginChannelId: '', lineLoginSecret: '',
+      lineMsgChannelId: '', lineMsgSecret: '', lineLoginChannelId: '', lineLoginSecret: '',
+      lineChannelToken: '', // แบบเดิม (long-lived token) — ยังรองรับถ้าเคยตั้งไว้
     },
   };
 }

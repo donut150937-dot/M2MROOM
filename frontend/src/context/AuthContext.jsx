@@ -18,7 +18,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     setUnauthorizedHandler(logout);
     if (!tokenStore.get()) { setReady(true); return; }
-    authApi.me().then((r) => setUser(r.user)).catch(() => tokenStore.set(null)).finally(() => setReady(true));
+    // ลบ token เฉพาะเมื่อหมดอายุจริง (401) — ถ้าแค่เชื่อมต่อไม่ได้ชั่วคราว เก็บไว้ให้ลองใหม่
+    authApi.me().then((r) => setUser(r.user)).catch((e) => { if (e.status === 401) tokenStore.set(null); }).finally(() => setReady(true));
   }, [logout]);
 
   const applySession = useCallback((r) => { tokenStore.set(r.token); setUser(r.user); return r.user; }, []);
