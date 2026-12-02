@@ -2,7 +2,6 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
-import { config } from '../config.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS } from '../lib/defaults.js';
@@ -16,6 +15,7 @@ import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docTitle } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
+import { mergeLineSettings, maskLine, testLineToken, lineCallbackUrl } from '../services/lineSettings.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -507,14 +507,17 @@ r.delete('/rooms/:id', requireActive, admin, ah(async (req, res) => {
 // ---------- ตั้งค่าระบบจอง (Admin เท่านั้น) ----------
 r.get('/settings', requireActive, admin, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t);
-  // ไม่ส่งรหัสลับของ LINE กลับไปที่หน้าเว็บ — บอกแค่ว่าตั้งไว้แล้วหรือยัง
-  const { lineChannelToken, lineLoginSecret, ...notify } = s.notify;
   res.json({
     name: t.name, type: t.type, slug: t.slug, colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY,
-    settings: { ...s, notify: { ...notify, lineChannelTokenSet: !!lineChannelToken, lineLoginSecretSet: !!lineLoginSecret } },
-    lineCallbackUrl: config.apiUrl + '/api/public/line/callback',
+    settings: { ...s, notify: maskLine(s.notify) }, // ไม่ส่งรหัสลับของ LINE กลับไปที่หน้าเว็บ
+    lineCallbackUrl: lineCallbackUrl(),
     emailReady: emailReady(),
   });
+}));
+
+// ทดสอบ Channel access token ที่บันทึกไว้ (หรือที่เพิ่งกรอก)
+r.post('/settings/line/test', requireActive, admin, ah(async (req, res) => {
+  res.json(await testLineToken(str(req.body?.token, 300) || settingsOf(req.tenant).notify.lineChannelToken));
 }));
 
 // อัปเดตเฉพาะฟิลด์ที่ส่งมา (ตามแท็บ)
@@ -535,15 +538,11 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
   if (d.notify) {
     const n = d.notify;
     patch.notify = {
-      email: !!n.email, line: !!n.line, lineOA: str(n.lineOA, 60), lineConnected: !!str(n.lineOA, 60) && !!n.lineConnected,
+      email: !!n.email,
       reminderDays: Math.min(14, Math.max(0, int(n.reminderDays, 1))),
       events: Object.fromEntries(Object.keys(cur.notify.events).map((e) => [e, !!(n.events || {})[e]])),
-      // LINE จริง: ช่องรหัสลับเว้นว่าง = ใช้ค่าเดิม · lineClear = ลบทิ้ง
-      lineLoginChannelId: str(n.lineLoginChannelId, 20),
-      lineChannelToken: n.lineClear ? '' : str(n.lineChannelToken, 300) || cur.notify.lineChannelToken || '',
-      lineLoginSecret: n.lineClear ? '' : str(n.lineLoginSecret, 100) || cur.notify.lineLoginSecret || '',
+      ...mergeLineSettings(cur.notify, n),
     };
-    if (patch.notify.line && patch.notify.lineChannelToken && !patch.notify.lineLoginChannelId) throw bad('ใส่ LINE Login Channel ID ด้วย เพื่อให้ลูกค้าเข้าสู่ระบบ LINE ตอนจองได้');
   }
   if (d.invoice) {
     const inv = d.invoice;

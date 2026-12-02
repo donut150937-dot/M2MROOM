@@ -5,6 +5,8 @@ import { ah, bad, notFound, str, int } from '../lib/http.js';
 import { today, addDays, diffDays, th } from '../lib/dates.js';
 import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
 import { subStatus, stLabel, daysLeft, approvePayment, rejectPayment, pushLog, pushInbox } from '../services/subscription.js';
+import { settingsOf } from '../lib/defaults.js';
+import { mergeLineSettings, maskLine, testLineToken, lineCallbackUrl } from '../services/lineSettings.js';
 
 const r = Router();
 r.use(authenticate, requireRole('super'));
@@ -91,6 +93,35 @@ r.post('/tenants/:id/days', ah(async (req, res) => {
     },
   });
   res.json({ message: `ปรับวันใช้งานแล้ว · หมดอายุ ${th(expiresAt)}` });
+}));
+
+// ---------- ตั้งค่า LINE แทนที่พัก (Messaging API + LINE Login) ----------
+async function getTenant(id) {
+  const t = await prisma.tenant.findUnique({ where: { id } });
+  if (!t) throw notFound();
+  return t;
+}
+r.get('/tenants/:id/line', ah(async (req, res) => {
+  const t = await getTenant(req.params.id);
+  res.json({ notify: maskLine(settingsOf(t).notify), callbackUrl: lineCallbackUrl(), slug: t.slug });
+}));
+
+r.put('/tenants/:id/line', ah(async (req, res) => {
+  const t = await getTenant(req.params.id), s = settingsOf(t);
+  const line = mergeLineSettings(s.notify, req.body || {});
+  await prisma.tenant.update({
+    where: { id: t.id },
+    data: {
+      settings: { ...s, notify: { ...s.notify, ...line } },
+      log: pushLog(t, `Super Admin ตั้งค่า LINE (${line.line ? 'เปิด' : 'ปิด'}${line.lineOA ? ' · ' + line.lineOA : ''})`),
+    },
+  });
+  res.json({ message: 'บันทึกการตั้งค่า LINE ของ ' + t.name + ' แล้ว', notify: maskLine({ ...s.notify, ...line }) });
+}));
+
+r.post('/tenants/:id/line/test', ah(async (req, res) => {
+  const t = await getTenant(req.params.id);
+  res.json(await testLineToken(str(req.body?.token, 300) || settingsOf(t).notify.lineChannelToken));
 }));
 
 // เข้าใช้งานในนามเจ้าของที่พัก (ช่วยตั้งค่า/แก้ปัญหา)

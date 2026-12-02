@@ -5,6 +5,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Field, Select, Area, Check, Radios, Loading, ErrorBox } from '../../components/ui.jsx';
+import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 
 const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี']];
 
@@ -79,26 +80,7 @@ export default function Settings() {
         {tab === 'notify' && <>
           <Check label="ส่งอีเมลถึงลูกค้า" checked={f.notify.email} onChange={setIn('notify', 'email')} />
           <span className="sm" style={{ color: data.emailReady ? 'var(--brand)' : '#A35A00', marginTop: -8 }}>{data.emailReady ? '✓ ระบบส่งอีเมลพร้อมใช้งาน' : 'ระบบส่งอีเมลของแพลตฟอร์มยังไม่ได้ตั้งค่า — ข้อความจะถูกบันทึกไว้แต่ยังไม่ส่งออก'}</span>
-          <Check label="ส่ง LINE ถึงลูกค้า" checked={f.notify.line} onChange={setIn('notify', 'line')} />
-          {f.notify.line && (
-            <div className="box stack-sm">
-              <b>ตั้งค่า LINE Official Account ของที่พัก</b>
-              <p className="muted sm">สร้างที่ <a href="https://developers.line.biz/console/" target="_blank" rel="noreferrer">LINE Developers Console</a>: (1) <b>Messaging API channel</b> → คัดลอก Channel access token (long-lived) (2) <b>LINE Login channel</b> ใน Provider เดียวกัน → คัดลอก Channel ID / Channel secret, ลิงก์กับ OA ที่ “Linked LINE Official Account” แล้วเพิ่ม Callback URL ด้านล่าง</p>
-              <div className="grid">
-                <Field label="LINE OA ID (ที่แสดงให้ลูกค้า)" value={f.notify.lineOA} onChange={setIn('notify', 'lineOA')} placeholder="@yourhotel" />
-                <Field label="LINE Login · Channel ID" value={f.notify.lineLoginChannelId || ''} onChange={setIn('notify', 'lineLoginChannelId')} inputMode="numeric" />
-              </div>
-              <Field label={'LINE Login · Channel secret' + (f.notify.lineLoginSecretSet ? ' (ตั้งไว้แล้ว · เว้นว่างเพื่อใช้ค่าเดิม)' : '')} type="password" autoComplete="off" value={f.notify.lineLoginSecret || ''} onChange={setIn('notify', 'lineLoginSecret')} />
-              <Field label={'Messaging API · Channel access token' + (f.notify.lineChannelTokenSet ? ' (ตั้งไว้แล้ว · เว้นว่างเพื่อใช้ค่าเดิม)' : '')} type="password" autoComplete="off" value={f.notify.lineChannelToken || ''} onChange={setIn('notify', 'lineChannelToken')} />
-              <div className="fld"><span className="lbl">Callback URL (ใส่ใน LINE Login channel)</span>
-                <div className="row"><input readOnly value={data.lineCallbackUrl} style={{ flex: '1 1 260px' }} aria-label="Callback URL" /><button type="button" className="btn sec sm" onClick={() => navigator.clipboard?.writeText(data.lineCallbackUrl).then(() => toast('คัดลอกแล้ว'))}>คัดลอก</button></div>
-              </div>
-              <span className="sm" style={{ color: f.notify.lineChannelTokenSet && f.notify.lineLoginSecretSet && f.notify.lineLoginChannelId ? 'var(--brand)' : '#A35A00' }}>
-                {f.notify.lineChannelTokenSet && f.notify.lineLoginSecretSet && f.notify.lineLoginChannelId ? '✓ LINE พร้อมส่งจริง — ลูกค้ากด “เข้าสู่ระบบด้วย LINE” ตอนจองเพื่อรับแจ้งเตือน' : 'ยังตั้งค่าไม่ครบ — ระบบจะยังไม่ส่ง LINE จริง'}
-              </span>
-              {(f.notify.lineChannelTokenSet || f.notify.lineLoginSecretSet) && <Check label="ลบรหัส LINE ที่บันทึกไว้" checked={!!f.notify.lineClear} onChange={setIn('notify', 'lineClear')} />}
-            </div>
-          )}
+          <LineSettingsFields value={f.notify} onChange={(p) => setF({ ...f, notify: { ...f.notify, ...p } })} callbackUrl={data.lineCallbackUrl} onTest={(token) => ownerApi.testLine(token)} />
           <Field label="เตือนก่อนวันเข้าพัก (วัน)" type="number" min={0} max={14} value={f.notify.reminderDays} onChange={setIn('notify', 'reminderDays')} />
           <span className="lbl">ส่งเมื่อ</span>
           {[['created', 'รับการจอง'], ['slip', 'ได้รับสลิป'], ['confirmed', 'ยืนยันการจอง'], ['cancelled', 'ยกเลิก / หมดเวลา'], ['reminder', 'เตือนก่อนเข้าพัก']].map(([k, l]) => (

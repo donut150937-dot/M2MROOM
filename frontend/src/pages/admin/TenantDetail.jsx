@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
@@ -6,6 +7,29 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { KV, Field, Loading, ErrorBox } from '../../components/ui.jsx';
 import { th, money, PY } from '../../utils/format.js';
+
+// Super Admin ตั้งค่า LINE (Messaging API + LINE Login) แทนที่พัก
+function LineCard({ tenantId }) {
+  const toast = useToast();
+  const { data, error, reload } = useLoad(() => adminApi.tenantLine(tenantId), [tenantId]);
+  const [n, setN] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (data) setN({ ...data.notify }); }, [data]);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!n) return null;
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true);
+    try { const r = await adminApi.saveTenantLine(tenantId, n); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  return (
+    <form className="card stack-sm" onSubmit={save} style={{ marginTop: 16 }}>
+      <h3>ตั้งค่า LINE ของที่พัก (แทนเจ้าของ)</h3>
+      <p className="muted sm">Messaging API ใช้ส่งข้อความถึงลูกค้า · LINE Login ใช้ให้ลูกค้าเชื่อมบัญชี LINE ตอนจอง · เจ้าของที่พักแก้ไขเองได้ที่ ตั้งค่าระบบจอง → การแจ้งเตือน</p>
+      <LineSettingsFields value={n} onChange={(p) => setN({ ...n, ...p })} callbackUrl={data.callbackUrl} onTest={(token) => adminApi.testTenantLine(tenantId, token)} />
+      <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกการตั้งค่า LINE</button>
+    </form>
+  );
+}
 
 export default function TenantDetail() {
   const { id } = useParams();
@@ -46,6 +70,7 @@ export default function TenantDetail() {
         </div>
         <div className="card stack-sm"><b>ประวัติบัญชี</b>{(t.log || []).map((l, i) => <div key={i} className="kv"><span>{l.text}</span><span className="muted sm" style={{ whiteSpace: 'nowrap' }}>{th(l.at)}</span></div>)}</div>
       </div>
+      <LineCard tenantId={t.id} />
     </>
   );
 }
