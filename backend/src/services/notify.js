@@ -26,13 +26,21 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 
 async function sendEmail(msg, linkUrl) {
   if (!config.resendKey || !config.emailFrom) return { status: 'simulated' };
-  const fromAddr = (config.emailFrom.match(/<([^>]+)>/) || [, config.emailFrom])[1];
+  // EMAIL_FROM ใส่ได้ทั้ง "noreply@mail.example.com" หรือ "ชื่อ <noreply@mail.example.com>"
+  const fromAddr = ((config.emailFrom.match(/<([^>]+)>/) || [, config.emailFrom])[1] || '').trim().replace(/^"|"$/g, '');
+  if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(fromAddr)) {
+    return { status: 'failed', error: `EMAIL_FROM ไม่ใช่อีเมล (ตอนนี้คือ "${config.emailFrom}") — ต้องเป็นเช่น noreply@mail.m2mroom.com` };
+  }
   const html = `<div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1B2B2A;max-width:560px">${msg.lines.map((l) => (l ? esc(l) : '<br>')).join('<br>')}<p style="margin-top:20px"><a href="${esc(linkUrl)}" style="background:#0F6B63;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">เปิดดูการจอง</a></p></div>`;
-  const r = await fetch('https://api.resend.com/emails', {
+  const send = (from) => fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: `${msg.fromName} <${fromAddr}>`, to: [msg.to], subject: msg.subject, html, text: msg.lines.join('\n') + '\n\n' + linkUrl }),
+    body: JSON.stringify({ from, to: [msg.to], subject: msg.subject, html, text: msg.lines.join('\n') + '\n\n' + linkUrl }),
   });
+  // ชื่อผู้ส่ง = ชื่อที่พัก (ครอบด้วย "..." กันอักขระพิเศษ) · ถ้า Resend ไม่รับชื่อ ส่งใหม่ด้วยอีเมลอย่างเดียว
+  const name = String(msg.fromName || '').replace(/["\\<>\r\n]/g, '').trim();
+  let r = await send(name ? `"${name}" <${fromAddr}>` : fromAddr);
+  if (r.status === 422 && name) r = await send(fromAddr);
   if (!r.ok) return { status: 'failed', error: `Resend ${r.status}: ${(await r.text()).slice(0, 200)}` };
   return { status: 'sent' };
 }
