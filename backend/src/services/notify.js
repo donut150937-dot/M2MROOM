@@ -1,10 +1,11 @@
 // การแจ้งเตือนลูกค้า (อีเมล / LINE)
 //
 // ทุกข้อความถูกบันทึกในตาราง OutboxMessage เสมอ แล้วส่งจริงเมื่อตั้งค่าผู้ให้บริการไว้:
-//   • อีเมล — Resend (https://resend.com) ตั้ง RESEND_API_KEY + EMAIL_FROM ที่ backend (ใช้ร่วมทุกที่พัก)
+//   • อีเมล — SMTP (เช่น Gmail + App Password: SMTP_HOST/PORT/USER/PASS) หรือ Resend (RESEND_API_KEY + EMAIL_FROM)
 //   • LINE  — LINE Messaging API ของแต่ละที่พัก (ตั้งค่าที่ ตั้งค่าระบบจอง → การแจ้งเตือน)
 //            ส่งได้เมื่อลูกค้าเข้าสู่ระบบด้วย LINE ตอนจอง (ได้ userId) และเพิ่ม OA เป็นเพื่อนแล้ว
 // ถ้ายังไม่ได้ตั้งค่า ข้อความจะมีสถานะ "simulated" (บันทึกไว้ดูได้ในหลังบ้าน แต่ไม่ได้ส่งออกไป)
+import nodemailer from 'nodemailer';
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
@@ -24,14 +25,42 @@ export const lineOffered = (n) => !!(n.line && (n.lineChannelToken ? n.lineLogin
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// ---------- SMTP (เช่น Gmail) ----------
+let transport = null;
+export const smtpReady = () => !!(config.smtp.host && config.smtp.user && config.smtp.pass);
+export const emailReady = () => smtpReady() || !!(config.resendKey && config.emailFrom);
+
+function emailHtml(msg, linkUrl) {
+  return `<div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1B2B2A;max-width:560px">${msg.lines.map((l) => (l ? esc(l) : '<br>')).join('<br>')}<p style="margin-top:20px"><a href="${esc(linkUrl)}" style="background:#0F6B63;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">เปิดดูการจอง</a></p></div>`;
+}
+
+async function sendSmtp(msg, linkUrl) {
+  transport ||= nodemailer.createTransport({
+    host: config.smtp.host, port: config.smtp.port, secure: config.smtp.port === 465,
+    auth: { user: config.smtp.user, pass: config.smtp.pass },
+  });
+  // Gmail บังคับให้อีเมลผู้ส่งเป็นบัญชีที่ล็อกอิน · ชื่อผู้ส่งแสดงเป็นชื่อที่พัก
+  const name = String(msg.fromName || '').replace(/["\\<>\r\n]/g, '').trim();
+  try {
+    await transport.sendMail({
+      from: { name, address: config.smtp.user }, to: msg.to, subject: msg.subject,
+      html: emailHtml(msg, linkUrl), text: msg.lines.join('\n') + '\n\n' + linkUrl,
+    });
+    return { status: 'sent' };
+  } catch (e) {
+    return { status: 'failed', error: `SMTP: ${e.message}`.slice(0, 300) };
+  }
+}
+
 async function sendEmail(msg, linkUrl) {
+  if (smtpReady()) return sendSmtp(msg, linkUrl);
   if (!config.resendKey || !config.emailFrom) return { status: 'simulated' };
   // EMAIL_FROM ใส่ได้ทั้ง "noreply@mail.example.com" หรือ "ชื่อ <noreply@mail.example.com>"
   const fromAddr = ((config.emailFrom.match(/<([^>]+)>/) || [, config.emailFrom])[1] || '').trim().replace(/^"|"$/g, '');
   if (!/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(fromAddr)) {
     return { status: 'failed', error: `EMAIL_FROM ไม่ใช่อีเมล (ตอนนี้คือ "${config.emailFrom}") — ต้องเป็นเช่น noreply@mail.m2mroom.com` };
   }
-  const html = `<div style="font-family:sans-serif;font-size:15px;line-height:1.6;color:#1B2B2A;max-width:560px">${msg.lines.map((l) => (l ? esc(l) : '<br>')).join('<br>')}<p style="margin-top:20px"><a href="${esc(linkUrl)}" style="background:#0F6B63;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none">เปิดดูการจอง</a></p></div>`;
+  const html = emailHtml(msg, linkUrl);
   const send = (from) => fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${config.resendKey}`, 'Content-Type': 'application/json' },
@@ -108,7 +137,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     const row = await prisma.outboxMessage.create({
       data: {
         tenantId: tenant.id, code: b.code, ev, channel: chn, at: today(), lines, link, to: msg.to, subject: msg.subject,
-        from: chn === 'email' ? `${tenant.name} <${config.emailFrom || 'no-reply@' + config.domain}>` : 'LINE OA ' + (n.lineOA || tenant.name),
+        from: chn === 'email' ? `${tenant.name} <${smtpReady() ? config.smtp.user : config.emailFrom || 'no-reply@' + config.domain}>` : 'LINE OA ' + (n.lineOA || tenant.name),
         status: result.status, error: result.error || '',
       },
     });

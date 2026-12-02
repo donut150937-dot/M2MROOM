@@ -12,7 +12,7 @@ import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
-import { notifyGuest, channelsText } from '../services/notify.js';
+import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docTitle } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
@@ -513,7 +513,7 @@ r.get('/settings', requireActive, admin, ah(async (req, res) => {
     name: t.name, type: t.type, slug: t.slug, colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY,
     settings: { ...s, notify: { ...notify, lineChannelTokenSet: !!lineChannelToken, lineLoginSecretSet: !!lineLoginSecret } },
     lineCallbackUrl: config.apiUrl + '/api/public/line/callback',
-    emailReady: !!(config.resendKey && config.emailFrom),
+    emailReady: emailReady(),
   });
 }));
 

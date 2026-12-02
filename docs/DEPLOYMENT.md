@@ -52,6 +52,21 @@ Environment Variables (ตั้งทั้ง Production และ Preview โ
 | `CRON_SECRET` | ค่าสุ่มอีกตัว (Vercel Cron ใช้เรียก `/api/cron/sweep`) |
 | `CORS_ORIGIN` | URL ของ frontend เช่น `https://m2mroom.vercel.app` (ใส่หลายค่าคั่นด้วย `,` ได้) |
 | `SHOW_DEMO_ACCOUNTS` | `false` (Production) · `true` ได้บน Preview |
+| `APP_URL` | URL ของ frontend (ใช้สร้างลิงก์ในอีเมล/LINE) เช่น `https://m2mroom.vercel.app` |
+
+
+**ส่งอีเมลถึงลูกค้า** — เลือกอย่างใดอย่างหนึ่ง (ไม่ตั้ง = บันทึกข้อความไว้แต่ไม่ส่ง):
+
+| แบบ | ตัวแปร | ค่า |
+|---|---|---|
+| A: Gmail (ยังไม่มีโดเมน · ~500 ฉบับ/วัน) | `SMTP_HOST` | `smtp.gmail.com` |
+| | `SMTP_PORT` | `465` |
+| | `SMTP_USER` | อีเมล Gmail ที่ใช้ส่ง |
+| | `SMTP_PASS` | App Password 16 ตัว จาก https://myaccount.google.com/apppasswords (ต้องเปิด 2-Step Verification ก่อน · ไม่ใช่รหัสผ่าน Gmail ปกติ) |
+| B: Resend (มีโดเมนที่ยืนยันแล้ว) | `RESEND_API_KEY` | `re_...` |
+| | `EMAIL_FROM` | เช่น `noreply@mail.yourdomain.com` (ต้องมี @ และโดเมนต้อง Verified ใน Resend) |
+
+ถ้าตั้งทั้งสองแบบ ระบบใช้ SMTP ก่อน
 
 สร้างค่าสุ่ม:
 

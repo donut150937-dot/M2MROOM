@@ -24,6 +24,13 @@ export const config = {
   apiUrl: (process.env.API_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : `http://localhost:${Number(process.env.PORT) || 4000}`)).replace(/\/$/, ''),
   resendKey: process.env.RESEND_API_KEY || '',
   emailFrom: process.env.EMAIL_FROM || '',
+  // ส่งอีเมลผ่าน SMTP (เช่น Gmail + App Password) — ถ้าตั้งไว้ จะใช้แทน Resend
+  smtp: {
+    host: process.env.SMTP_HOST || '',
+    port: Number(process.env.SMTP_PORT) || 465,
+    user: process.env.SMTP_USER || '',
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''), // App Password ของ Google แสดงเป็น 4 กลุ่ม เว้นวรรคได้
+  },
   platform: process.env.PLATFORM_NAME || 'HotelHub',
   domain: process.env.PLATFORM_DOMAIN || 'hotelhub.app',
 };
