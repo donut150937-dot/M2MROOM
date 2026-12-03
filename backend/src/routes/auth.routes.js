@@ -65,12 +65,15 @@ r.get('/me', authenticate, ah(async (req, res) => {
 // บัญชีทดลองสำหรับหน้าเข้าสู่ระบบ (เปิดเฉพาะเมื่อ SHOW_DEMO_ACCOUNTS=true)
 r.get('/demo-accounts', ah(async (_req, res) => {
   if (!config.showDemoAccounts) return res.json([]);
+  // แสดงเฉพาะบัญชีที่ยังใช้รหัสผ่านตัวอย่างอยู่จริง — ผู้ใช้จริงที่ตั้งรหัสเองจะไม่ถูกแสดงเด็ดขาด
   const users = await prisma.user.findMany({ include: { tenant: true }, orderBy: { createdAt: 'asc' }, take: 20 });
-  res.json(users.map((u) => ({
-    email: u.email,
-    password: u.role === 'super' ? 'admin1234' : 'demo1234',
-    label: u.role === 'super' ? 'Super Admin (ผู้ดูแลแพลตฟอร์ม)' : `${u.tenant?.name} · ${u.role === 'owner' ? 'Admin' : 'Operator: ' + u.name}`,
-  })));
+  const out = [];
+  for (const u of users) {
+    const password = u.role === 'super' ? 'admin1234' : 'demo1234';
+    if (!(await bcrypt.compare(password, u.passwordHash))) continue;
+    out.push({ email: u.email, password, label: u.role === 'super' ? 'Super Admin (ผู้ดูแลแพลตฟอร์ม)' : `${u.tenant?.name} · ${u.role === 'owner' ? 'Admin' : 'Operator: ' + u.name}` });
+  }
+  res.json(out);
 }));
 
 export default r;

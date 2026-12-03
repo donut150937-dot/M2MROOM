@@ -19,7 +19,8 @@
     "create-admin": "node scripts/create-admin.js",
     "remote:push": "node scripts/remote-setup.js push",
     "remote:seed": "node scripts/remote-setup.js seed",
-    "remote:admin": "node scripts/remote-setup.js admin"
+    "remote:admin": "node scripts/remote-setup.js admin",
+    "remote:run": "node scripts/remote-setup.js run"
   },
   "dependencies": {
     "@prisma/client": "~6.19.3",

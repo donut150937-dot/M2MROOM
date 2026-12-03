@@ -3,6 +3,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 
 export const PLATFORM = 'HotelHub';
 export const DOMAIN = 'hotelhub.app';
+// ลิงก์ "ตัวอย่างเว็บจอง" บนเมนู: ตั้ง VITE_DEMO_SLUG (เช่น m2mroom) เมื่อมีที่พักตัวอย่างให้ลูกค้าดู · ไม่ตั้ง = ไม่แสดงลิงก์
+export const DEMO_SLUG = import.meta.env.VITE_DEMO_SLUG || '';
 
 export default function PlatformHeader() {
   const { user } = useAuth();
@@ -11,7 +13,7 @@ export default function PlatformHeader() {
       <div className="wrap in">
         <Link to="/" style={{ fontSize: 22, fontWeight: 700, textDecoration: 'none' }}>{PLATFORM}</Link>
         <nav className="row" style={{ gap: 20 }}>
-          <a href="/#how">วิธีใช้งาน</a><a href="/#price">ราคา</a><Link to="/h/baanrimnam">ตัวอย่างเว็บจอง</Link>
+          <a href="/#how">วิธีใช้งาน</a><a href="/#price">ราคา</a>{DEMO_SLUG && <Link to={'/h/' + DEMO_SLUG}>ตัวอย่างเว็บจอง</Link>}
           {user
             ? <Link className="btn sm" to={user.role === 'super' ? '/admin' : '/app'}>ไปหลังบ้าน</Link>
             : <><Link to="/login">เข้าสู่ระบบ</Link><a className="btn sm" href="/#signup">ทดลองใช้ฟรี</a></>}

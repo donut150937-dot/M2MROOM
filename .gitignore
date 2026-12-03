@@ -24,3 +24,6 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 .claude/
+
+# สำรองข้อมูลจากฐานข้อมูลจริง (มีข้อมูลลูกค้า ห้าม commit)
+backend/backups/

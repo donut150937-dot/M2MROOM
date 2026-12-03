@@ -4,6 +4,7 @@
 //   npm run remote:push                         สร้าง/อัปเดตตาราง
 //   npm run remote:seed                         ตาราง + ข้อมูลตัวอย่างทั้งหมด (ล้างข้อมูลเดิม! ใช้กับ staging)
 //   npm run remote:admin -- email password      ตาราง + สร้าง Super Admin และแพ็กเกจเริ่มต้น (ใช้กับ production)
+//   npm run remote:run -- scripts/x.js [args]   รันสคริปต์กับฐานข้อมูล Supabase (ไม่แก้ตาราง)
 //
 // เสร็จแล้วสลับกลับเป็น SQLite สำหรับพัฒนาบนเครื่องให้อัตโนมัติ
 import { execSync } from 'node:child_process';
@@ -32,10 +33,11 @@ const prisma = 'node node_modules/prisma/build/index.js';
 try {
   run('node scripts/set-db-provider.js', remote);
   run(`${prisma} generate`, remote);
-  run(`${prisma} db push --skip-generate`, remote);
+  if (mode !== 'run') run(`${prisma} db push --skip-generate`, remote);
   if (mode === 'seed') run('node prisma/seed.js', remote);
+  if (mode === 'run') run(`node ${args.map((a) => JSON.stringify(a)).join(' ')}`, remote);
   if (mode === 'admin') run(`node scripts/create-admin.js ${args.map((a) => JSON.stringify(a)).join(' ')}`, remote);
-  console.log('\n✔ ตั้งค่าฐานข้อมูล Supabase เสร็จแล้ว');
+  if (mode !== 'run') console.log('\n✔ ตั้งค่าฐานข้อมูล Supabase เสร็จแล้ว');
 } finally {
   // สลับกลับเป็น SQLite สำหรับพัฒนาบนเครื่อง
   delete local.DIRECT_URL;
