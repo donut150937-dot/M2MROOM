@@ -136,8 +136,8 @@ export function bookingEmailHtml(d) {
       </tr></table>
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px">
         ${row('ผู้จอง', esc(b.name))}
-        ${row('เช็คอิน', `${th(b.checkin)} · ${esc(s.checkin)} น.`)}
-        ${row('เช็คเอาท์', `${th(b.checkout)} · ${esc(s.checkout)} น.`)}
+        ${row('เช็คอิน', `${th(b.checkin)}<br><b>ตั้งแต่ ${esc(s.checkin)} น.</b>`)}
+        ${row('เช็คเอาท์', `${th(b.checkout)}<br><b>ก่อน ${esc(s.checkout)} น.</b>`)}
         ${row('จำนวน', `${nights} คืน · ${d.rooms.length} ห้อง · ${b.guests} ท่าน`)}
       </table>
       <div style="margin-top:8px;border-top:1px solid #EFEBE0;padding-top:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rooms}</table></div>

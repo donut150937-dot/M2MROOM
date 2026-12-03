@@ -11,7 +11,7 @@ import { DOMAIN } from '../../components/PlatformHeader.jsx';
 function downloadIcs(site, b) {
   const f = (d) => d.replace(/-/g, '');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HotelHub//TH', 'BEGIN:VEVENT', `UID:${b.code}@${DOMAIN}`, `DTSTART;VALUE=DATE:${f(b.checkin)}`, `DTEND;VALUE=DATE:${f(b.checkout)}`,
-    `SUMMARY:เข้าพัก ${site.name} (${b.code})`, `LOCATION:${site.settings.address || site.name}`, `DESCRIPTION:รหัสการจอง ${b.code}\\nเช็คอิน ${site.settings.checkin} น.`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    `SUMMARY:เข้าพัก ${site.name} (${b.code})`, `LOCATION:${site.settings.address || site.name}`, `DESCRIPTION:รหัสการจอง ${b.code}\\nเช็คอินตั้งแต่ ${site.settings.checkin} น. · เช็คเอาท์ก่อน ${site.settings.checkout} น.`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   a.download = `booking-${b.code}.ics`; document.body.appendChild(a); a.click(); a.remove();
@@ -32,7 +32,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
       <div className="row between"><div><span className="muted sm">รหัสการจอง</span><div style={{ fontSize: 28, fontWeight: 700, letterSpacing: 1 }}>{b.code}</div></div><BkPill status={st} style={{ fontSize: 15 }} /></div>
       {st === 'pending_payment' && b.holdUntil && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0 }}><span>แนบสลิปภายใน <b>{hhmm(b.holdUntil)} น.</b> มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ</span><b style={{ fontSize: 22 }}><Countdown until={b.holdUntil} onEnd={() => setTimeout(onChange, 61000)} /></b></div>}
       {st === 'cancelled' && b.cancelReason && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>ยกเลิกแล้ว: {b.cancelReason}</div>}
-      <div><KV k="ผู้จอง">{b.name}</KV><KV k="เข้าพัก">{th(b.checkin)} {s.checkin} – {th(b.checkout)} {s.checkout}</KV><KV k="จำนวน">{b.nights} คืน · {b.items.length} ห้อง · {b.guests} ท่าน</KV></div>
+      <div><KV k="ผู้จอง">{b.name}</KV><KV k="เช็คอิน">{th(b.checkin)} · <b>ตั้งแต่ {s.checkin} น.</b></KV><KV k="เช็คเอาท์">{th(b.checkout)} · <b>ก่อน {s.checkout} น.</b></KV><KV k="จำนวน">{b.nights} คืน · {b.items.length} ห้อง · {b.guests} ท่าน</KV></div>
       <div className="stack-sm">{b.items.map((i) => <div key={i.id} className="row between" style={{ border: '1px solid var(--line2)', borderRadius: 10, padding: '10px 12px' }}><span><b>ห้อง {i.roomNo}</b> <span className="muted sm">{i.typeName}</span></span><span>{money(i.total)}</span></div>)}</div>
       <div><KV k="ยอดรวม"><b>{money(b.total)}</b></KV>
         {b.payNow !== b.total && <KV k="ชำระตอนจอง"><b>{money(b.payNow)}</b>{kdIn > 0 && <div className="muted sm">ค่าห้อง {money(b.payNow - kdIn)} + {kd.label} {money(kdIn)}</div>}</KV>}
