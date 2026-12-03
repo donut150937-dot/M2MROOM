@@ -37,7 +37,7 @@ r.get('/overview', ah(async (req, res) => {
     prisma.booking.count({ where: { tenantId: t.id, status: 'paid_review' } }),
   ]);
   res.json({
-    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color },
+    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct },
     status: st, user: publicUser(req.user), reviewCount: review, perms: PERMS, today: today(),
   });
 }));
@@ -104,6 +104,34 @@ r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, r
       }),
     })),
   });
+}));
+
+// สถานะห้องรายห้องของวันที่เลือก (คืนนั้น) — ใช้คัดลอกส่ง LINE ให้ทีมงาน
+// ห้องไม่ว่าง = มีการจองที่เข้าพักคืนนั้น (เข้า <= วันนี้ < ออก) · แขกที่ออกวันนี้ไม่นับ เพราะคืนนี้ห้องว่างแล้ว
+r.get('/room-status', requireActive, requirePerm('calendar_view'), ah(async (req, res) => {
+  const d = isDate(req.query.d) ? req.query.d : today();
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: d, to: addDays(d, 1) });
+  const guest = (b) => ({ code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, status: b.status });
+  const live = ctx.bookings.filter((b) => b.checkin <= d && d < b.checkout);
+  const byRoom = new Map(), unassigned = new Map();
+  for (const b of live) for (const it of b.items) {
+    if (it.roomId) byRoom.set(it.roomId, b);
+    else { const a = unassigned.get(it.typeId) || []; a.push(guest(b)); unassigned.set(it.typeId, a); }
+  }
+  let total = 0, free = 0, occupied = 0;
+  const types = ctx.roomTypes.map((x) => {
+    const blocked = isBlocked(ctx, x.id, d);
+    const rooms = roomsOf(ctx, x.id, false).map((z) => {
+      const b = byRoom.get(z.id);
+      const state = b ? 'booked' : !z.active ? 'off' : blocked || !x.active ? 'blocked' : 'free';
+      if (z.active) { total++; if (state === 'free') free++; if (b) occupied++; }
+      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}) };
+    });
+    const un = unassigned.get(x.id) || [];
+    occupied += un.length;
+    return { id: x.id, name: x.name, active: x.active, blocked, rooms, unassigned: un };
+  }).filter((x) => x.rooms.length || x.unassigned.length);
+  res.json({ date: d, total, free, occupied, types });
 }));
 
 r.post('/calendar/block', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
@@ -473,7 +501,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
       email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, deposit: paid, source: 'staff',
       notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep: newKeyDep(s, items.length, 'checkin'),
-      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip))] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์'),
+      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip))] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์' + (paid ? ` · รับ${paid < total ? 'มัดจำ' : 'ชำระเต็ม'} ${money(paid)} (${Math.round((paid / total) * 100)}%)` : ' · ยังไม่รับชำระ')),
       createdAt: today(), items: { create: items },
     },
     include: { items: true },

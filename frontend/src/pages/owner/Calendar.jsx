@@ -1,10 +1,12 @@
 // ปฏิทินห้อง 14 วัน: ว่าง/ทั้งหมด · เลขห้องที่ว่าง · ราคา · คลิกเพื่อเปิด/ปิดขาย
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox } from '../../components/ui.jsx';
+import RoomStatusCopy from './RoomStatusCopy.jsx';
 import { WD, TM, parse, th, addDays, todayIso } from '../../utils/format.js';
 
 const MAXCHIP = 8; // แสดงเลขห้องว่างสูงสุดต่อช่อง ที่เหลือแสดงเป็น +N
@@ -15,6 +17,7 @@ export default function Calendar() {
   const [sp, setSp] = useSearchParams();
   const start = sp.get('start') || '';
   const { data, error, reload } = useLoad(() => ownerApi.calendar(start), [start]);
+  const [copy, setCopy] = useState(false);
   const canBlock = can(user, 'calendar_block');
   const t0 = todayIso();
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -25,7 +28,7 @@ export default function Calendar() {
   return (
     <>
       <div className="row between" style={{ marginBottom: 6 }}><h1 className="ph1">ปฏิทินห้อง</h1>
-        <div className="row"><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, -7) })}>← 7 วัน</button><button className="btn sec sm" onClick={() => setSp({})}>วันนี้</button><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, 7) })}>7 วัน →</button></div>
+        <div className="row"><button className="btn sm" onClick={() => setCopy(true)}>คัดลอกสถานะห้อง (ส่ง LINE)</button><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, -7) })}>← 7 วัน</button><button className="btn sec sm" onClick={() => setSp({})}>วันนี้</button><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, 7) })}>7 วัน →</button></div>
       </div>
       <p className="muted" style={{ marginBottom: 14 }}>แต่ละช่อง: จำนวนว่าง/ทั้งหมด · <b>เลขห้องที่ว่าง</b> (กรอบละ 1 ห้อง) · ราคาต่อคืน (★ = ราคาพิเศษ){canBlock && <> · <b>คลิกช่อง</b>เพื่อเปิด/ปิดขาย · <b>คลิกหัววันที่</b>เพื่อปิด/เปิดทุกห้องทั้งวัน</>}</p>
       <div className="card tblw" style={{ padding: 12 }}>
@@ -49,6 +52,7 @@ export default function Calendar() {
         </table>
       </div>
       <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span></div>
+      {copy && <RoomStatusCopy onClose={() => setCopy(false)} />}
     </>
   );
 }

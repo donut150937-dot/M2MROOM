@@ -1,15 +1,21 @@
 // จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)
+// เลือก % มัดจำ (ค่าเริ่มต้นตามตั้งค่าที่พัก) หรือกรอกจำนวนเงินเอง · เลือก "โอนเงิน" แล้วแนบสลิปได้ทันที
 import { useEffect, useState } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useToast } from '../../context/ToastContext.jsx';
-import { Modal, Field, Radios } from '../../components/ui.jsx';
-import { PaySlip } from './BookingModal.jsx';
+import { Modal, Field, Radios, SlipInput } from '../../components/ui.jsx';
 import { addDays, todayIso, money, floorTxt } from '../../utils/format.js';
+
+const PCTS = [0, 30, 50, 100];
 
 export default function WalkInModal({ onClose, onCreated }) {
   const toast = useToast();
+  const ctx = useOutletContext() || {};
+  const defPct = ctx.ov?.tenant?.depositPct ?? 100;
   const d = todayIso();
-  const [f, setF] = useState({ ci: d, co: addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', paid: '', pm: 'cash', slip: null });
+  const [f, setF] = useState({ ci: d, co: addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
+  const [dep, setDep] = useState({ mode: 'pct', pct: defPct, amt: '' }); // mode: pct = คิดจาก % · amt = กรอกจำนวนเงินเอง
   const [types, setTypes] = useState(null);
   const [sel, setSel] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -22,12 +28,21 @@ export default function WalkInModal({ onClose, onCreated }) {
   }, [f.ci, f.co, toast]);
 
   const total = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
+  const paid = Math.min(total, Math.max(0, dep.mode === 'pct' ? Math.round((total * (+dep.pct || 0)) / 100) : +dep.amt || 0));
+  const pctNow = total ? Math.round((paid / total) * 100) : +dep.pct || 0;
+  const pctOptions = [...new Set([...PCTS, defPct])].sort((a, b) => a - b);
+
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
-    try { const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid: +f.paid || 0, slip: f.pm === 'transfer' && +f.paid > 0 ? f.slip : null }); toast(r.message); onCreated(r.id); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+    e.preventDefault();
+    if (paid > 0 && f.pm === 'transfer' && !f.slip && !window.confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)')) return;
+    setBusy(true);
+    try {
+      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, slip: paid > 0 && f.pm === 'transfer' ? f.slip : null });
+      toast(r.message); onCreated(r.id);
+    } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
-    <Modal title="จองหน้าเคาน์เตอร์ (Walk-in)" onClose={onClose} wide>
+    <Modal title="จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)" onClose={onClose} wide>
       <form className="stack" onSubmit={submit}>
         <div className="grid">
           <Field label="วันเข้าพัก" type="date" value={f.ci} onChange={(e) => setF({ ...f, ci: e.target.value, co: f.co <= e.target.value ? addDays(e.target.value, 1) : f.co })} required />
@@ -48,13 +63,30 @@ export default function WalkInModal({ onClose, onCreated }) {
           <Field label="เบอร์โทร" type="tel" value={f.phone} onChange={set('phone')} required />
           <Field label="อีเมล (ไม่บังคับ)" type="email" value={f.email} onChange={set('email')} />
         </div>
+
         <div className="box">
           <div className="row between"><b>ยอดรวม</b><b style={{ fontSize: 20 }}>{money(total)}</b></div>
-          <div className="grid"><Field label="รับชำระตอนนี้ (บาท)" type="number" min={0} max={total} value={f.paid} onChange={set('paid')} placeholder="0" /></div>
-          <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']]} />
-          {+f.paid > 0 && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}
+          <span className="lbl">มัดจำ / รับชำระตอนนี้</span>
+          <div className="chips">
+            {pctOptions.map((p) => (
+              <button type="button" key={p} className={'chip' + (dep.mode === 'pct' && +dep.pct === p ? ' on' : '')} onClick={() => setDep({ mode: 'pct', pct: p, amt: '' })}>
+                {p === 0 ? 'ยังไม่รับ' : p === 100 ? 'ชำระเต็ม 100%' : p + '%'}{p === defPct && p !== 0 && p !== 100 ? ' (ตามตั้งค่า)' : ''}
+              </button>
+            ))}
+          </div>
+          <div className="grid">
+            <Field label="มัดจำ (%)" type="number" min={0} max={100} value={dep.mode === 'pct' ? dep.pct : pctNow} onChange={(e) => setDep({ mode: 'pct', pct: Math.min(100, Math.max(0, +e.target.value || 0)), amt: '' })} />
+            <Field label="หรือกรอกจำนวนเงิน (บาท)" type="number" min={0} max={total || undefined} value={dep.mode === 'amt' ? dep.amt : paid || ''} placeholder="0" onChange={(e) => setDep({ ...dep, mode: 'amt', amt: e.target.value })} />
+          </div>
+          <div className="kv"><span>รับตอนนี้</span><b style={{ color: 'var(--brand)' }}>{money(paid)}{total > 0 && ` (${pctNow}%)`}</b></div>
+          <div className="kv"><span className="muted">คงเหลือชำระตอนเช็คอิน</span><span>{money(total - paid)}</span></div>
+          {paid > 0 && <>
+            <span className="lbl">ช่องทางชำระ</span>
+            <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['transfer', 'โอนเงิน'], ['cash', 'เงินสด'], ['card', 'บัตร']]} />
+            {f.pm === 'transfer' && <SlipInput value={f.slip} onChange={(v) => setF({ ...f, slip: v })} label="แนบสลิปการโอน" />}
+          </>}
         </div>
-        <button className="btn" disabled={busy || !sel.length}>สร้างการจอง {sel.length ? sel.length + ' ห้อง' : ''}</button>
+        <button className="btn" disabled={busy || !sel.length}>สร้างการจอง {sel.length ? sel.length + ' ห้อง' : ''}{paid > 0 ? ` · รับ ${money(paid)}` : ''}</button>
       </form>
     </Modal>
   );

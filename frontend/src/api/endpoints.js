@@ -42,6 +42,7 @@ export const ownerApi = {
   checkout: (id, body) => api.post(`/owner/bookings/${id}/checkout`, body),
   refundDeposit: (id, body) => api.post(`/owner/bookings/${id}/deposit/refund`, body),
   attachSlip: (id, slip) => api.post(`/owner/bookings/${id}/slip`, { slip }),
+  roomStatus: (d) => api.get('/owner/room-status' + qs({ d })),
   addPayment: (id, body) => api.post(`/owner/bookings/${id}/payments`, body),
   issueDoc: (id, body) => api.post(`/owner/bookings/${id}/docs`, body),
   doc: (id, no) => api.get(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`),

@@ -43,6 +43,7 @@
 | GET | `/overview` | — | ข้อมูลที่พัก, สถานะแพ็กเกจ, จำนวนรอตรวจ |
 | GET | `/dashboard?month=YYYY-MM` | dashboard | ภาพรวมวันนี้ + รายได้ (ถ้ามีสิทธิ์ revenue) |
 | GET | `/calendar?start=` | calendar_view | ปฏิทิน 14 วัน |
+| GET | `/room-status?d=` | calendar_view | สถานะรายห้องของคืนนั้น (ว่าง/มีแขก ชื่อ เบอร์ วันเข้า-ออก/ปิดขาย) สำหรับคัดลอกส่ง LINE |
 | POST | `/calendar/block` | calendar_block | เปิด/ปิดขาย `{typeId,date}` |
 | POST | `/calendar/block-day` | calendar_block | เปิด/ปิดทุกห้อง `{date}` |
 | GET | `/bookings?f&view&d&m&q&p` | bookings_view | รายการ + ตัวนับสถานะ + แบ่งหน้า (20/หน้า) |
