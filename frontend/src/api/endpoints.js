@@ -6,6 +6,7 @@ export const authApi = {
   signup: (data) => api.post('/auth/signup', data, { auth: false }),
   me: () => api.get('/auth/me'),
   demoAccounts: () => api.get('/auth/demo-accounts', { auth: false }),
+  changePassword: (current, next) => api.post('/auth/password', { current, next }),
 };
 
 // เว็บจองของลูกค้า (ไม่ต้องเข้าสู่ระบบ)
@@ -85,6 +86,11 @@ export const adminApi = {
   impersonateUser: (id) => api.post(`/admin/users/${id}/impersonate`),
   updateUser: (id, body) => api.patch('/admin/users/' + id, body),
   resetPassword: (id) => api.post(`/admin/users/${id}/reset-password`),
+  supers: () => api.get('/admin/supers'),
+  addSuper: (body) => api.post('/admin/supers', body),
+  updateSuper: (id, body) => api.patch('/admin/supers/' + id, body),
+  resetSuper: (id) => api.post(`/admin/supers/${id}/reset-password`),
+  deleteSuper: (id) => api.del('/admin/supers/' + id),
   revenue: (params) => api.get('/admin/revenue' + qs(params)),
   tenantLine: (id) => api.get(`/admin/tenants/${id}/line`),
   saveTenantLine: (id, body) => api.put(`/admin/tenants/${id}/line`, body),

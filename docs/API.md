@@ -4,6 +4,8 @@
 
 การยืนยันตัวตน: ส่ง header `Authorization: Bearer <token>` (token ได้จาก `/api/auth/login` หรือ `/api/auth/signup`)
 
+`POST /api/auth/password` `{current,next}` เปลี่ยนรหัสผ่านของตัวเอง (ทุกบทบาท)
+
 ฝั่ง frontend เรียกผ่าน [`frontend/src/api/endpoints.js`](../frontend/src/api/endpoints.js) ทั้งหมด
 
 ## Auth — `/api/auth`
@@ -88,4 +90,7 @@
 | POST | `/users/:id/impersonate` | เข้าใช้งานในนามผู้ใช้ |
 | PATCH | `/users/:id` | เปิด/ปิดใช้งาน Operator `{active}` |
 | POST | `/users/:id/reset-password` | สร้างรหัสผ่านใหม่แบบสุ่ม (แสดงครั้งเดียว) |
+| GET/POST | `/supers` | รายชื่อ / เพิ่ม Super Admin `{email,name,password?}` (ไม่ใส่รหัส = สุ่มให้ แสดงครั้งเดียว) |
+| PATCH/DELETE | `/supers/:id` | ปิด-เปิด `{active}` / ลบ (ทำกับบัญชีตัวเองไม่ได้) |
+| POST | `/supers/:id/reset-password` | สุ่มรหัสใหม่ให้ Super Admin คนอื่น |
 | GET | `/revenue?view=day&m` · `month&y` · `all` | รายได้ค่าแพ็กเกจ รายวัน / รายเดือน / รายปี |

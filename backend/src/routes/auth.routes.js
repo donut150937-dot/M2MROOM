@@ -62,6 +62,16 @@ r.get('/me', authenticate, ah(async (req, res) => {
   res.json(out);
 }));
 
+// เปลี่ยนรหัสผ่านของตัวเอง (ทุกบทบาท) — ต้องยืนยันรหัสเดิม
+r.post('/password', authenticate, ah(async (req, res) => {
+  const cur = String(req.body?.current || ''), next = String(req.body?.next || '');
+  if (!(await bcrypt.compare(cur, req.user.passwordHash))) throw bad('รหัสผ่านเดิมไม่ถูกต้อง');
+  if (next.length < 8) throw bad('รหัสผ่านใหม่อย่างน้อย 8 ตัว');
+  if (next === cur) throw bad('รหัสผ่านใหม่ต้องไม่ซ้ำรหัสเดิม');
+  await prisma.user.update({ where: { id: req.user.id }, data: { passwordHash: await bcrypt.hash(next, 10) } });
+  res.json({ message: 'เปลี่ยนรหัสผ่านแล้ว' });
+}));
+
 // บัญชีทดลองสำหรับหน้าเข้าสู่ระบบ (เปิดเฉพาะเมื่อ SHOW_DEMO_ACCOUNTS=true)
 r.get('/demo-accounts', ah(async (_req, res) => {
   if (!config.showDemoAccounts) return res.json([]);

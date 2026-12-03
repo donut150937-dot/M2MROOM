@@ -168,13 +168,58 @@ r.patch('/users/:id', ah(async (req, res) => {
   await prisma.user.update({ where: { id: u.id }, data: { active: req.body.active } });
   res.json({ message: `${req.body.active ? 'เปิด' : 'ปิด'}ใช้งาน ${u.name || u.email} แล้ว` });
 }));
+// รหัสผ่านสุ่ม 10 ตัว (ไม่มีตัวที่สับสน เช่น 0/O, 1/l)
+function randomPassword() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  return Array.from(crypto.randomBytes(10), (x) => abc[x % abc.length]).join('');
+}
 // รีเซ็ตรหัสผ่าน: สร้างรหัสใหม่แบบสุ่ม แสดงให้ Super Admin ครั้งเดียว เพื่อแจ้งผู้ใช้
 r.post('/users/:id/reset-password', ah(async (req, res) => {
   const u = await getUser(req.params.id);
-  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
-  const pw = Array.from(crypto.randomBytes(10), (x) => abc[x % abc.length]).join('');
+  const pw = randomPassword();
   await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(pw, 10) } });
   res.json({ message: 'รีเซ็ตรหัสผ่านแล้ว', password: pw, email: u.email });
+}));
+
+// ---------- Super Admin (ผู้ดูแลแพลตฟอร์ม) ----------
+// เพิ่ม/ปิด/ลบได้ แต่ห้ามปิดหรือลบตัวเอง และต้องเหลือ Super Admin ที่ใช้งานได้อย่างน้อย 1 คนเสมอ
+const superOut = (u, me) => ({ id: u.id, email: u.email, name: u.name, active: u.active !== false, createdAt: u.createdAt, me: u.id === me });
+async function getSuper(req) {
+  const u = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+  if (!u || u.role !== 'super') throw notFound('ไม่พบ Super Admin');
+  if (u.id === req.user.id) throw bad('จัดการบัญชีของตัวเองที่นี่ไม่ได้ — ใช้ "เปลี่ยนรหัสผ่านของฉัน"');
+  return u;
+}
+r.get('/supers', ah(async (req, res) => {
+  const list = await prisma.user.findMany({ where: { role: 'super' }, orderBy: { createdAt: 'asc' } });
+  res.json({ items: list.map((u) => superOut(u, req.user.id)) });
+}));
+r.post('/supers', ah(async (req, res) => {
+  const email = str(req.body?.email, 120).toLowerCase(), name = str(req.body?.name, 80) || 'ผู้ดูแลแพลตฟอร์ม';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('อีเมลไม่ถูกต้อง');
+  if (await prisma.user.findUnique({ where: { email } })) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
+  const given = String(req.body?.password || '');
+  if (given && given.length < 8) throw bad('รหัสผ่านอย่างน้อย 8 ตัว');
+  const pw = given || randomPassword();
+  const u = await prisma.user.create({ data: { email, name, role: 'super', passwordHash: await bcrypt.hash(pw, 10) } });
+  res.status(201).json({ message: 'เพิ่ม Super Admin แล้ว', item: superOut(u, req.user.id), ...(given ? {} : { password: pw, email }) });
+}));
+r.patch('/supers/:id', ah(async (req, res) => {
+  const u = await getSuper(req);
+  if (typeof req.body?.active !== 'boolean') throw bad('ข้อมูลไม่ถูกต้อง');
+  await prisma.user.update({ where: { id: u.id }, data: { active: req.body.active } });
+  res.json({ message: `${req.body.active ? 'เปิด' : 'ปิด'}ใช้งาน ${u.email} แล้ว` });
+}));
+r.post('/supers/:id/reset-password', ah(async (req, res) => {
+  const u = await getSuper(req);
+  const pw = randomPassword();
+  await prisma.user.update({ where: { id: u.id }, data: { passwordHash: await bcrypt.hash(pw, 10) } });
+  res.json({ message: 'รีเซ็ตรหัสผ่านแล้ว', password: pw, email: u.email });
+}));
+r.delete('/supers/:id', ah(async (req, res) => {
+  const u = await getSuper(req);
+  await prisma.user.delete({ where: { id: u.id } }); // ตัวเองยังอยู่เสมอ จึงเหลืออย่างน้อย 1 คน
+  res.json({ message: `ลบ ${u.email} แล้ว` });
 }));
 
 // ---------- รายได้ของแพลตฟอร์ม (ค่าแพ็กเกจที่อนุมัติแล้ว) ----------

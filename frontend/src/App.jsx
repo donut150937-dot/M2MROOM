@@ -30,6 +30,7 @@ import TenantDetail from './pages/admin/TenantDetail.jsx';
 import Slips from './pages/admin/Slips.jsx';
 import Plans from './pages/admin/Plans.jsx';
 import AdminUsers from './pages/admin/Users.jsx';
+import AdminSupers from './pages/admin/Supers.jsx';
 import AdminRevenue from './pages/admin/Revenue.jsx';
 
 function RequireRole({ roles, children }) {
@@ -75,6 +76,7 @@ export default function App() {
         <Route path="slips" element={<Slips />} />
         <Route path="plans" element={<Plans />} />
         <Route path="users" element={<AdminUsers />} />
+        <Route path="supers" element={<AdminSupers />} />
         <Route path="revenue" element={<AdminRevenue />} />
       </Route>
 
