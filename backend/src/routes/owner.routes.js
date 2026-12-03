@@ -506,7 +506,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const pm = PM[d.pm] ? d.pm : 'cash', slip = pm === 'transfer' ? slipOf(d.slip) : null;
   let keyDep = newKeyDep(s, items.length, 'checkin');
   const kdTake = !!d.kdPay && keyDep.amount > 0;
-  if (kdTake) keyDep = { ...keyDep, status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } };
+  if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
   const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));

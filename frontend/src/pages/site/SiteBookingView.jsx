@@ -26,6 +26,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
   const [busy, setBusy] = useState(false);
   const run = async (fn, okMsg) => { setBusy(true); try { const r = await fn(); toast(okMsg + (r?.sent ? ' · แจ้งทาง ' + r.sent : '')); onChange(); } catch (x) { toast(x.message, true); } finally { setBusy(false); } };
   const kd = b.keyDep || {};
+  const kdIn = kd.mode === 'online' && kd.amount > 0 ? kd.amount : 0; // เงินประกันที่รวมอยู่ในยอดชำระตอนจอง
   return (
     <div className="card stack">
       <div className="row between"><div><span className="muted sm">รหัสการจอง</span><div style={{ fontSize: 28, fontWeight: 700, letterSpacing: 1 }}>{b.code}</div></div><BkPill status={st} style={{ fontSize: 15 }} /></div>
@@ -33,7 +34,10 @@ export function ReservationCard({ site, b, actions, onChange }) {
       {st === 'cancelled' && b.cancelReason && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>ยกเลิกแล้ว: {b.cancelReason}</div>}
       <div><KV k="ผู้จอง">{b.name}</KV><KV k="เข้าพัก">{th(b.checkin)} {s.checkin} – {th(b.checkout)} {s.checkout}</KV><KV k="จำนวน">{b.nights} คืน · {b.items.length} ห้อง · {b.guests} ท่าน</KV></div>
       <div className="stack-sm">{b.items.map((i) => <div key={i.id} className="row between" style={{ border: '1px solid var(--line2)', borderRadius: 10, padding: '10px 12px' }}><span><b>ห้อง {i.roomNo}</b> <span className="muted sm">{i.typeName}</span></span><span>{money(i.total)}</span></div>)}</div>
-      <div><KV k="ยอดรวม"><b>{money(b.total)}</b></KV>{b.payNow !== b.total && <KV k="ชำระตอนจอง">{money(b.payNow)}</KV>}</div>
+      <div><KV k="ยอดรวม"><b>{money(b.total)}</b></KV>
+        {b.payNow !== b.total && <KV k="ชำระตอนจอง"><b>{money(b.payNow)}</b>{kdIn > 0 && <div className="muted sm">ค่าห้อง {money(b.payNow - kdIn)} + {kd.label} {money(kdIn)}</div>}</KV>}
+        {['confirmed', 'checked_in'].includes(st) && b.due > 0 && <KV k={st === 'checked_in' ? 'คงเหลือชำระ' : 'คงเหลือชำระตอนเช็คอิน'}>{money(b.due)}</KV>}
+      </div>
 
       {st === 'pending_payment' && actions && (
         <div className="stack"><b>แนบสลิปการชำระ {money(b.payNow)}</b>
@@ -48,7 +52,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
         <div className="box" style={{ background: '#FBF3E4', borderColor: '#EBD3A6' }}>
           <KV k={kd.label}><b>{money(kd.amount)}</b></KV>
           {(kd.items || []).length > 1 && <div className="muted sm">{kdBreak(kd.items, b.items.length)}</div>}
-          <KV k="สถานะ">{kd.status === 'none' ? (kd.mode === 'online' ? 'รวมในยอดชำระตอนจอง' : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน') : KD_GUEST[kd.status]}</KV>
+          <KV k="สถานะ">{kd.status === 'none' ? (kd.mode === 'online' ? 'รวมในยอดชำระตอนจอง' : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน') : KD_GUEST[kd.status] + (kdIn && kd.status === 'held' ? ' (ชำระแล้วพร้อมค่าห้อง)' : '')}</KV>
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}</KV>}
           {kd.refund?.forfeit && <KV k="เหตุผล">{kd.refund.reason}</KV>}
         </div>

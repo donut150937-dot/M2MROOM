@@ -17,6 +17,12 @@ export function newKeyDep(s, n, mode) {
 export const onlineKd = (b) => (b.keyDep && b.keyDep.mode === 'online' && b.keyDep.amount ? b.keyDep.amount : 0);
 // ยอดที่ลูกค้าต้องโอนตอนจอง = มัดจำค่าห้อง + เงินประกัน (ถ้าตั้งให้เก็บพร้อมค่าห้อง)
 export const payNow = (b) => b.deposit + onlineKd(b);
+// สรุปเงินที่ลูกค้าจ่ายแล้ว (ค่าห้อง + เงินประกันที่ที่พักรับไว้) — ใช้แจ้งลูกค้า ไม่ให้แยกยอดจนงง
+export function paidSummary(b) {
+  const kd = b.keyDep && b.keyDep.collect && b.keyDep.amount > 0 && b.keyDep.status !== 'waived' ? b.keyDep.amount : 0;
+  const room = paidSum(b);
+  return { room, kd, all: room + kd, due: balanceDue(b), label: (b.keyDep && b.keyDep.label) || 'เงินประกัน' };
+}
 export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && (b.status === 'checked_out' || b.status === 'cancelled');
 
 // ---------- การชำระเงิน ----------

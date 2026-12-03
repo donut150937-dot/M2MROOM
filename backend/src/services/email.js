@@ -141,7 +141,7 @@ export function bookingEmailHtml(d) {
         ${row('จำนวน', `${nights} คืน · ${d.rooms.length} ห้อง · ${b.guests} ท่าน`)}
       </table>
       <div style="margin-top:8px;border-top:1px solid #EFEBE0;padding-top:6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${rooms}</table></div>
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row('ยอดรวม', money(b.total), true)}${doc}</table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row('ยอดรวม', money(b.total), true)}${d.paidInfo ? row('ชำระแล้ว', `<b>${money(d.paidInfo.all)}</b>${d.paidInfo.note ? `<br><span style="color:#55625F;font-size:12px">${esc(d.paidInfo.note)}</span>` : ''}`) + (d.paidInfo.due ? row('คงเหลือชำระตอนเช็คอิน', money(d.paidInfo.due)) : '') : ''}${doc}</table>
       ${pay}
     </div>
     <p style="text-align:center;margin:22px 0 8px"><a href="${esc(d.linkUrl)}" style="display:inline-block;background:${color};color:#fff;font-weight:700;padding:12px 26px;border-radius:10px;text-decoration:none">${esc(d.linkLabel)}</a></p>

@@ -8,7 +8,7 @@
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
-import { payNow, onlineKd } from './bookings.js';
+import { payNow, onlineKd, paidSummary } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
@@ -69,6 +69,16 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     if (s.promptpay) lines.push('พร้อมเพย์: ' + s.promptpay);
     if (s.bankAcc) lines.push(`${s.bank} ${s.bankAcc}`);
   }
+  // ยอดที่จ่ายแล้ว (รวมเงินประกัน) และคงเหลือ — สำหรับการจองที่ไม่ได้รอชำระ
+  const ps = paidSummary(b);
+  const paidInfo = !['pending_payment', 'cancelled'].includes(b.status) && ps.all > 0 ? {
+    all: ps.all, note: ps.kd ? `ค่าห้อง ${money(ps.room)} + ${ps.label} ${money(ps.kd)} · ${ps.label}ได้คืนหลังเช็คเอาท์` : '',
+    due: ['confirmed', 'paid_review', 'checked_in'].includes(b.status) ? ps.due : 0,
+  } : null;
+  if (paidInfo) {
+    lines.push(`ชำระแล้ว: ${money(paidInfo.all)}${paidInfo.note ? ` (${paidInfo.note})` : ''}`);
+    if (paidInfo.due) lines.push(`คงเหลือชำระ${b.status === 'checked_in' ? '' : 'ตอนเช็คอิน'}: ${money(paidInfo.due)}`);
+  }
   lines.push('', `${tenant.name}${s.phone ? ' · โทร ' + s.phone : ''}`);
   const link = doc ? `/h/${tenant.slug}/doc/${b.token}/${doc.no}` : `/h/${tenant.slug}/my/${b.token}`;
   const linkUrl = (config.appUrl || '') + link;
@@ -93,7 +103,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
       result = chn === 'email'
         ? await sendMail(s, {
           to: msg.to, subject: msg.subject, fromName: tenant.name, text: lines.join('\n') + '\n\n' + linkUrl,
-          html: bookingEmailHtml({ tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, doc }),
+          html: bookingEmailHtml({ tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc }),
         })
         : await sendLine(lineReady(n) ? await lineAccessToken(n) : '', pref.lineUserId, msg, linkUrl);
     } catch (e) { result = { status: 'failed', error: e.message }; }
