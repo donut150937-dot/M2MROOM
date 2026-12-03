@@ -30,13 +30,17 @@ export default function WalkInModal({ onClose, onCreated }) {
   }, [f.ci, f.co, toast]);
 
   const total = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
-  const paid = Math.min(total, Math.max(0, dep.mode === 'pct' ? Math.round((total * (+dep.pct || 0)) / 100) : +dep.amt || 0));
-  const pctNow = total ? Math.round((paid / total) * 100) : +dep.pct || 0;
   const pctOptions = [...new Set([...PCTS, defPct])].sort((a, b) => a - b);
   const nRooms = Math.max(1, sel.length);
   const kdAmt = (kd?.items || []).reduce((a, i) => a + (i.per === 'booking' ? i.unit : i.unit * nRooms), 0);
-  const kdTake = kdOn && kdAmt > 0;
-  const recv = paid + (kdTake ? kdAmt : 0); // รับเงินตอนนี้ทั้งหมด (ค่าห้อง + เงินประกัน)
+  const kdTake = kdOn && kdAmt > 0 && total > 0;
+  // ฐานคิด % = ค่าห้อง + เงินประกัน (ถ้ารับพร้อมกัน) เช่น 1,200 + 200 = 1,400 → 50% = 700
+  const base = total + (kdTake ? kdAmt : 0);
+  const want = Math.min(base, Math.max(0, dep.mode === 'pct' ? Math.round((base * (+dep.pct || 0)) / 100) : +dep.amt || 0));
+  // เก็บเงินประกันให้ครบก่อน ที่เหลือเป็นค่าห้อง (ยอดต่ำสุด = เงินประกัน)
+  const recv = kdTake ? Math.max(kdAmt, want) : want;
+  const paid = recv - (kdTake ? kdAmt : 0); // ส่วนที่เป็นค่าห้อง
+  const pctNow = base ? Math.round((recv / base) * 100) : +dep.pct || 0;
 
   const submit = async (e) => {
     e.preventDefault();
@@ -71,8 +75,13 @@ export default function WalkInModal({ onClose, onCreated }) {
         </div>
 
         <div className="box">
-          <div className="row between"><b>ยอดรวม</b><b style={{ fontSize: 20 }}>{money(total)}</b></div>
-          <span className="lbl">มัดจำ / รับชำระตอนนี้</span>
+          <div className="kv"><span>ค่าห้อง</span><span>{money(total)}</span></div>
+          {kdAmt > 0 && <div className="stack-sm">
+            <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
+            <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>
+          </div>}
+          <div className="row between" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}><b>ยอดรวม{kdTake ? ` (ค่าห้อง + ${kd.label})` : ''}</b><b style={{ fontSize: 20 }}>{money(base)}</b></div>
+          <span className="lbl">มัดจำ / รับชำระตอนนี้ (คิด % จากยอดรวม)</span>
           <div className="chips">
             {pctOptions.map((p) => (
               <button type="button" key={p} className={'chip' + (dep.mode === 'pct' && +dep.pct === p ? ' on' : '')} onClick={() => setDep({ mode: 'pct', pct: p, amt: '' })}>
@@ -82,15 +91,11 @@ export default function WalkInModal({ onClose, onCreated }) {
           </div>
           <div className="grid">
             <Field label="มัดจำ (%)" type="number" min={0} max={100} value={dep.mode === 'pct' ? dep.pct : pctNow} onChange={(e) => setDep({ mode: 'pct', pct: Math.min(100, Math.max(0, +e.target.value || 0)), amt: '' })} />
-            <Field label="หรือกรอกจำนวนเงิน (บาท)" type="number" min={0} max={total || undefined} value={dep.mode === 'amt' ? dep.amt : paid || ''} placeholder="0" onChange={(e) => setDep({ ...dep, mode: 'amt', amt: e.target.value })} />
+            <Field label="หรือกรอกจำนวนเงิน (บาท)" type="number" min={0} max={base || undefined} value={dep.mode === 'amt' ? dep.amt : recv || ''} placeholder="0" onChange={(e) => setDep({ ...dep, mode: 'amt', amt: e.target.value })} />
           </div>
-          <div className="kv"><span>รับตอนนี้</span><b style={{ color: 'var(--brand)' }}>{money(paid)}{total > 0 && ` (${pctNow}%)`}</b></div>
-          <div className="kv"><span className="muted">คงเหลือชำระตอนเช็คอิน</span><span>{money(total - paid)}</span></div>
-          {kdAmt > 0 && <div className="stack-sm" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}>
-            <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
-            <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>
-            {kdTake && <div className="kv"><b>รวมรับตอนนี้</b><b style={{ color: 'var(--brand)' }}>{money(recv)}</b></div>}
-          </div>}
+          <div className="kv"><b>รับตอนนี้</b><b style={{ color: 'var(--brand)', fontSize: 18 }}>{money(recv)}{base > 0 && ` (${pctNow}%)`}</b></div>
+          {kdTake && <div className="muted sm" style={{ textAlign: 'right' }}>= {kd.label} {money(kdAmt)} + ค่าห้อง {money(paid)}{want < kdAmt ? ` · ยอดต่ำสุดคือ${kd.label}` : ''}</div>}
+          <div className="kv"><span className="muted">คงเหลือค่าห้อง ชำระตอนเช็คอิน</span><span>{money(total - paid)}</span></div>
           {recv > 0 && <>
             <span className="lbl">ช่องทางชำระ</span>
             <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['transfer', 'โอนเงิน'], ['cash', 'เงินสด'], ['card', 'บัตร']]} />

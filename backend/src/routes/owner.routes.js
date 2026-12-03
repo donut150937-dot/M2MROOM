@@ -503,7 +503,8 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   let keyDep = newKeyDep(s, items.length, 'checkin');
   const kdTake = !!d.kdPay && keyDep.amount > 0;
   if (kdTake) keyDep = { ...keyDep, status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } };
-  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (paid ? ` · รับ${paid < total ? 'มัดจำ' : 'ชำระเต็ม'} ${money(paid)} (${Math.round((paid / total) * 100)}%)` : ' · ยังไม่รับค่าห้อง') + (kdTake ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : '');
+  const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
+  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.booking.create({
     data: {
@@ -515,7 +516,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
     },
     include: { items: true },
   });
-  res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว` + (kdTake ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : ''), id: b.id });
+  res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว` + (recv ? ` · รับ ${money(recv)}` : '') + (kdTake ? ` (รวม${keyDep.label} ${money(keyDep.amount)})` : ''), id: b.id });
 }));
 
 // ---------- ห้องพักและราคา (Admin เท่านั้น) ----------
