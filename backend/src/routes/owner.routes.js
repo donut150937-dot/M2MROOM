@@ -232,7 +232,8 @@ r.get('/guests', requireActive, requirePerm('guests'), ah(async (req, res) => {
 }));
 
 // ---------- รายได้ รายวัน (ในเดือน) / รายเดือน (ในปี) ----------
-// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = ยอดชำระที่บันทึกในวันนั้น
+// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก
+// รับเงินจริง = เงินที่รับในวันนั้น (ค่าห้อง + เงินประกัน) · ไม่นับการจองที่ยกเลิก · kd = ส่วนที่เป็นเงินประกัน
 r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => {
   const t = req.tenant, q = req.query, d = today();
   const view = q.view === 'month' ? 'month' : 'day';
@@ -241,7 +242,7 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
   if (view === 'day') for (let k = m + '-01'; k < monthShift(m, 1) + '-01'; k = addDays(k, 1)) keys.push(k);
   else for (let i = 1; i <= 12; i++) keys.push(y + '-' + String(i).padStart(2, '0'));
   const keyOf = (s) => (view === 'day' ? String(s).slice(0, 10) : String(s).slice(0, 7));
-  const rows = Object.fromEntries(keys.map((k) => [k, { key: k, bookings: 0, roomNights: 0, revenue: 0, pending: 0, received: 0 }]));
+  const rows = Object.fromEntries(keys.map((k) => [k, { key: k, bookings: 0, roomNights: 0, revenue: 0, pending: 0, received: 0, kd: 0 }]));
   const ctx = await loadCtx(prisma, t.id);
   const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
   const paidSt = ['confirmed', 'checked_in', 'checked_out'], pendSt = ['pending_payment', 'paid_review'];
@@ -253,13 +254,16 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
       details.push({ ...serializeBooking(ctx, b), rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', ') });
     }
     if (row && pendSt.includes(b.status)) row.pending += b.total;
+    if (b.status === 'cancelled') continue; // ยกเลิกแล้ว ไม่นับเป็นเงินที่รับ
     for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; if (pr) pr.received += +p.amount || 0; }
+    const c = b.keyDep?.collect, kr = c && b.keyDep.amount > 0 && rows[keyOf(c.at)];
+    if (kr) { kr.received += +b.keyDep.amount || 0; kr.kd += +b.keyDep.amount || 0; }
   }
   const list = keys.map((k) => rows[k]);
   const sum = (f) => list.reduce((a, x) => a + x[f], 0);
   res.json({
     view, month: m, year: y, today: d, rows: list,
-    totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received') },
+    totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received'), kd: sum('kd') },
     details: details.sort((a, b) => a.checkin.localeCompare(b.checkin)),
   });
 }));

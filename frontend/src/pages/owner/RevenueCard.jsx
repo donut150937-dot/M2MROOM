@@ -1,5 +1,5 @@
 // รายได้บนหน้าภาพรวม: รายวัน (แยกทุกวันในเดือน) / รายเดือน (6 เดือนล่าสุด) + ดาวน์โหลด CSV
-// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = ยอดชำระที่บันทึกในวันนั้น
+// ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = เงินที่รับในวันนั้น (ค่าห้อง + เงินประกัน) ไม่นับการจองที่ยกเลิก
 import { useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
@@ -8,8 +8,9 @@ import { Loading } from '../../components/ui.jsx';
 import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK } from '../../utils/format.js';
 import { downloadCsv } from '../../utils/csv.js';
 
-const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'รอชำระ/รอตรวจ'];
-const rowCsv = (x) => [x.bookings, x.roomNights, x.revenue, x.received, x.pending];
+const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'ในนั้นเป็นเงินประกัน', 'รอชำระ/รอตรวจ'];
+const rowCsv = (x) => [x.bookings, x.roomNights, x.revenue, x.received, x.kd || 0, x.pending];
+const kdNote = (x) => (x.kd ? ` (รวมเงินประกัน ${money(x.kd)})` : '');
 function detailCsv(list) {
   return [['วันที่เข้าพัก', 'วันที่ออก', 'จำนวนคืน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'ยอดค่าห้อง', 'ชำระแล้ว', 'คงค้าง', 'สถานะ', 'ช่องทาง'],
     ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.rooms, b.total, b.paid, b.due, BK[b.status], b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ'])];
@@ -27,9 +28,9 @@ function DayView({ month, today, onOpenDay }) {
   return (
     <>
       <div className="grid-s">
-        {td && <div className="kpi"><span className="muted">วันนี้ · ยอดจอง</span><span className="v" style={{ color: 'var(--brand)' }}>{money(td.revenue)}</span><span className="muted sm">รับเงินจริง {money(td.received)}</span></div>}
+        {td && <div className="kpi"><span className="muted">วันนี้ · ยอดจอง</span><span className="v" style={{ color: 'var(--brand)' }}>{money(td.revenue)}</span><span className="muted sm">รับเงินจริง {money(td.received)}{kdNote(td)}</span></div>}
         <div className="kpi"><span className="muted">ยอดจองทั้งเดือน</span><span className="v">{money(t.revenue)}</span><span className="muted sm">{t.bookings} การจอง · {t.roomNights} ห้อง-คืน</span></div>
-        <div className="kpi"><span className="muted">รับเงินจริงทั้งเดือน</span><span className="v">{money(t.received)}</span></div>
+        <div className="kpi"><span className="muted">รับเงินจริงทั้งเดือน</span><span className="v">{money(t.received)}</span>{t.kd > 0 && <span className="muted sm">ค่าห้อง {money(t.received - t.kd)} + เงินประกัน {money(t.kd)}</span>}</div>
         <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(t.pending)}</span></div>
       </div>
       <div className="dbar" role="img" aria-label={'ยอดจองรายวัน ' + thMonth(month)}>
@@ -40,7 +41,7 @@ function DayView({ month, today, onOpenDay }) {
         ))}
       </div>
       <div className="row between">
-        <span className="muted sm">คลิกแท่งเพื่อดูการจองของวันนั้น · ยอดจองนับตามวันเข้าพัก · รับเงินจริงนับตามวันที่บันทึกรับชำระ</span>
+        <span className="muted sm">คลิกแท่งเพื่อดูการจองของวันนั้น · ยอดจองนับตามวันเข้าพัก · รับเงินจริง = เงินที่รับในวันนั้น (ค่าห้อง + เงินประกัน) ไม่นับการจองที่ยกเลิก</span>
         <div className="row" style={{ gap: 6 }}>
           <button className="btn sec sm" onClick={csvDays}>CSV รายวัน</button>
           <button className="btn sec sm" onClick={csvList}>CSV รายการจอง</button>
@@ -52,10 +53,10 @@ function DayView({ month, today, onOpenDay }) {
           {data.rows.map((x) => (
             <tr key={x.key} className={(x.revenue || x.received || x.pending ? 'click' : 'zero') + (x.key === today ? ' today' : '')} onClick={() => onOpenDay(x.key)}>
               <td>{WD[parse(x.key).getDay()]} {thShort(x.key)}{x.key === today && <span className="pill st-ending" style={{ marginLeft: 6 }}>วันนี้</span>}</td>
-              <td>{x.bookings || '–'}</td><td>{x.roomNights || '–'}</td><td>{x.revenue ? money(x.revenue) : '–'}</td><td>{x.received ? money(x.received) : '–'}</td><td>{x.pending ? money(x.pending) : '–'}</td>
+              <td>{x.bookings || '–'}</td><td>{x.roomNights || '–'}</td><td>{x.revenue ? money(x.revenue) : '–'}</td><td title={x.kd ? `ค่าห้อง ${money(x.received - x.kd)} + เงินประกัน ${money(x.kd)}` : undefined}>{x.received ? money(x.received) : '–'}{x.kd ? <div className="muted sm">ประกัน {money(x.kd)}</div> : null}</td><td>{x.pending ? money(x.pending) : '–'}</td>
             </tr>
           ))}
-          <tr className="tot"><td>รวม {thMonth(month)}</td><td>{t.bookings}</td><td>{t.roomNights}</td><td>{money(t.revenue)}</td><td>{money(t.received)}</td><td>{money(t.pending)}</td></tr>
+          <tr className="tot"><td>รวม {thMonth(month)}</td><td>{t.bookings}</td><td>{t.roomNights}</td><td>{money(t.revenue)}</td><td>{money(t.received)}{t.kd ? <div className="muted sm">ประกัน {money(t.kd)}</div> : null}</td><td>{money(t.pending)}</td></tr>
         </tbody>
       </table></div>
     </>
