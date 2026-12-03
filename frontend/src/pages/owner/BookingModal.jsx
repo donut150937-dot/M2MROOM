@@ -136,6 +136,12 @@ export default function BookingModal({ id, onClose, onChanged }) {
   if (error) return <Modal title="การจอง" onClose={onClose}><ErrorBox error={error} /></Modal>;
   if (!b) return <Modal title="การจอง" onClose={onClose}><Loading /></Modal>;
   const kd = b.keyDep || { amount: 0, status: 'none' };
+  // สลิปทุกแหล่ง: ลูกค้าแนบเอง/แนบแทนลูกค้า · แนบตอนรับชำระ (เช่น Walk-in) · แนบตอนรับเงินประกัน
+  const slips = [
+    b.slip && { src: b.slip, label: 'สลิปการจอง' },
+    ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)} · ${th(p.at)}` })),
+    kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)}` },
+  ].filter(Boolean);
   const canAssign = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage');
   const op = (o, confirmMsg) => () => { if (confirmMsg && !window.confirm(confirmMsg)) return; run(() => ownerApi.bookingOp(b.id, o)); };
   const picks = rooms || b.items.map((i) => i.roomId || '');
@@ -167,7 +173,11 @@ export default function BookingModal({ id, onClose, onChanged }) {
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
           </div>
-          <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิปจากแขก</span>{b.slip ? <button type="button" className="btn ghost" style={{ padding: 0, height: 'auto' }} onClick={() => setView(b.slip)} aria-label="ขยายสลิป"><img className="slipimg" src={b.slip} alt={'สลิปของ ' + b.name} style={{ maxHeight: 260 }} /></button> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}
+          <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิป{slips.length > 1 ? ` (${slips.length})` : ''}</span>
+            {slips.length ? <div className="slipset">{slips.map((x, k) => (
+              <button key={k} type="button" className={'btn ghost slipbtn' + (k ? ' sm' : '')} onClick={() => setView(x.src)} aria-label={'ขยายสลิป ' + x.label}>
+                <img className="slipimg" src={x.src} alt={x.label} style={{ maxHeight: k ? 96 : 260 }} /><span className="muted sm">{x.label}</span>
+              </button>))}</div> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}
             {['pending_payment', 'paid_review'].includes(b.status) && can(user, 'payments') && <>
               <SlipInput value={newSlip} onChange={setNewSlip} label={b.slip ? 'เปลี่ยนสลิปแทนลูกค้า' : 'แนบสลิปแทนลูกค้า'} />
               {newSlip && <button type="button" className="btn sm" disabled={busy} onClick={() => run(() => ownerApi.attachSlip(b.id, newSlip)).then((ok) => ok && setNewSlip(null))}>บันทึกสลิป</button>}
@@ -223,7 +233,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
         <div className="box">
           <KV k={kd.label}><b>{money(kd.amount)}</b> <span className="muted sm">({kdBreak(kd.items, b.items.length)})</span></KV>
           <KV k="สถานะ"><b>{KD[kd.status]}</b></KV>
-          {kd.collect && <KV k="รับเงินประกัน">{th(kd.collect.at)} · {PM[kd.collect.method]}</KV>}
+          {kd.collect && <KV k="รับเงินประกัน">{th(kd.collect.at)} · {PM[kd.collect.method]}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</KV>}
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}{kd.refund.deduct ? ` (หัก ${money(kd.refund.deduct)}: ${kd.refund.reason})` : ''}</KV>}
           {kd.refund?.forfeit && <KV k="ไม่คืนเงินประกัน">{kd.refund.reason} {kd.refund.note && '· ' + kd.refund.note}</KV>}
         </div>

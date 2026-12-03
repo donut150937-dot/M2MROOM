@@ -114,6 +114,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .pday.rbk{background:#E6EEFA;border-color:#6C8FC7}.pday.rbk .tag{color:#2F5596}
 .pday.on.rcl,.pday.on.rbk{background:var(--ink);border-color:var(--ink)}.pday.on .tag{color:#ddd}
 .rclose{color:#B02A25;font-weight:600}
+.slipset{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}.slipset .slipbtn{padding:0;height:auto;flex-direction:column;gap:2px;align-items:flex-start}.slipset .slipbtn:first-child{flex:1 1 100%}
 .lg{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:4px}
 @media (max-width:520px){.pday{min-height:54px}.pday .pr{font-size:12px}}
 /* room-number chips, cart, messages */

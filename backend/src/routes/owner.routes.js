@@ -10,7 +10,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -470,8 +470,10 @@ r.post('/bookings/:id/docs/:no/send', requireActive, requirePerm('docs'), ah(asy
 r.get('/availability', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
   const { ci, co } = req.query;
   if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก/ออกให้ถูกต้อง');
-  const ctx = await loadCtx(prisma, req.tenant.id, { from: ci, to: co });
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: ci, to: co }), s = settingsOf(req.tenant);
   res.json({
+    // เงินประกันต่อ 1 ห้อง (per=room คูณจำนวนห้อง · per=booking คิดครั้งเดียว)
+    keyDeposit: { label: kdLabel(s), items: kdCalc(s, 1).items },
     types: ctx.roomTypes.filter((x) => x.active).map((x) => ({
       id: x.id, name: x.name, capacity: x.capacity, total: priceRange(ctx, x, ci, co),
       free: freeRooms(ctx, x.id, ci, co).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
@@ -496,18 +498,24 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
   const total = items.reduce((a, i) => a + i.total, 0);
   const paid = Math.min(total, Math.max(0, int(d.paid)));
+  // รับเงินประกันพร้อมกันได้ (เลือกเอง) · สลิปโอนเก็บไว้กับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง
+  const pm = PM[d.pm] ? d.pm : 'cash', slip = pm === 'transfer' ? slipOf(d.slip) : null;
+  let keyDep = newKeyDep(s, items.length, 'checkin');
+  const kdTake = !!d.kdPay && keyDep.amount > 0;
+  if (kdTake) keyDep = { ...keyDep, status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } };
+  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (paid ? ` · รับ${paid < total ? 'มัดจำ' : 'ชำระเต็ม'} ${money(paid)} (${Math.round((paid / total) * 100)}%)` : ' · ยังไม่รับค่าห้อง') + (kdTake ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.booking.create({
     data: {
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
       email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, deposit: paid, source: 'staff',
-      notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep: newKeyDep(s, items.length, 'checkin'),
-      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip))] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์' + (paid ? ` · รับ${paid < total ? 'มัดจำ' : 'ชำระเต็ม'} ${money(paid)} (${Math.round((paid / total) * 100)}%)` : ' · ยังไม่รับชำระ')),
+      notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep,
+      pays: paid ? [payRec(paid, pm, 'counter', slip)] : [], docs: [], hist: histAdd({ hist: [] }, req.user, histText),
       createdAt: today(), items: { create: items },
     },
     include: { items: true },
   });
-  res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว`, id: b.id });
+  res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว` + (kdTake ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : ''), id: b.id });
 }));
 
 // ---------- ห้องพักและราคา (Admin เท่านั้น) ----------

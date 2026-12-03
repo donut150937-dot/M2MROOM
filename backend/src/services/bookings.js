@@ -59,7 +59,8 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
     total: b.total, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
-    keyDep: b.keyDep, needRefund: needRefund(b), items, hasSlip: !!b.slip,
+    keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
+    needRefund: needRefund(b), items, hasSlip: !!b.slip,
   };
   if (guest) {
     out.token = b.token;

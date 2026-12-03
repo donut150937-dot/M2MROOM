@@ -50,7 +50,7 @@
 | PUT | `/rooms/:id/blocks` | calendar_block | ปิด/เปิดห้องเดียวเฉพาะวันที่ `{dates[], closed, note}` · ปิดไม่ได้ถ้าห้องนี้มีแขกจอง หรือห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง · ห้องที่ปิดไม่ขายบนเว็บ/ไม่ถูกจัดให้แขก |
 | GET | `/bookings?f&view&d&m&q&p` | bookings_view | รายการ + ตัวนับสถานะ + แบ่งหน้า (20/หน้า) |
 | GET | `/bookings/:id` | bookings_view | รายละเอียด + ห้องที่เปลี่ยนได้ + ข้อความที่ส่ง |
-| POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) |
+| POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) · `kdPay:true` = รับเงินประกันพร้อมกัน (สลิปโอนเก็บกับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง) |
 | POST | `/bookings/:id/op` | bookings_manage / bookings_cancel | `{op: confirm \| badslip \| cancel}` |
 | PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{roomIds:[]}` |
 | POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm}` |
