@@ -329,7 +329,7 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
   await autoAssign(ctx, b);
   const pays = [...(b.pays || [])];
   const due = balanceDue(b);
-  if (due && d.payNow && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash'));
+  if (due && d.payNow && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip)));
   let keyDep = b.keyDep;
   if (keyDep?.amount && keyDep.status === 'none') {
     keyDep = d.kdm === 'waived' ? { ...keyDep, status: 'waived' } : { ...keyDep, status: 'held', collect: { method: PM[d.kdm] ? d.kdm : 'cash', at: today() } };
@@ -350,7 +350,7 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
   if (b.status !== 'checked_in') throw bad('เช็คเอาท์ได้เฉพาะแขกที่เข้าพักอยู่');
   const pays = [...(b.pays || [])];
   const due = balanceDue(b);
-  if (due && d.payDue && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash'));
+  if (due && d.payDue && can(req.user, 'payments')) pays.push(payRec(due, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip)));
   let keyDep = b.keyDep, extra = '';
   if (keyDep?.status === 'held' && d.refund && can(req.user, 'deposit')) {
     const deduct = Math.min(keyDep.amount, Math.max(0, int(d.deduct)));
@@ -380,13 +380,25 @@ r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah
   res.json({ message: 'บันทึกผลเงินประกันแล้ว', booking: await detail(req, upd) });
 }));
 
+// สลิปที่ Admin/พนักงานแนบแทนลูกค้า (รูปเท่านั้น)
+const slipOf = (v) => (isImageDataUrl(v) ? v : null);
+
+// แนบสลิปแทนลูกค้า (เช่น ลูกค้าส่งสลิปมาทาง LINE/โทร) → การจองที่รอชำระจะไปรอตรวจสลิป แล้วกด "ยืนยัน" ตามปกติ
+r.post('/bookings/:id/slip', requireActive, requirePerm('payments'), ah(async (req, res) => {
+  const b = await getBooking(req), slip = slipOf(req.body?.slip);
+  if (!slip) throw bad('กรุณาแนบรูปสลิป');
+  if (!['pending_payment', 'paid_review'].includes(b.status)) throw bad('แนบสลิปแบบนี้ได้เฉพาะการจองที่รอชำระ/รอตรวจสลิป · การจองอื่นให้แนบตอน "บันทึกรับชำระ"');
+  const upd = await save(b, { slip, status: 'paid_review', holdUntil: null, hist: histAdd(b, req.user, b.slip ? 'เปลี่ยนสลิปแทนลูกค้า' : 'แนบสลิปแทนลูกค้า') });
+  res.json({ message: 'แนบสลิปแล้ว · ตรวจแล้วกด "สลิปถูกต้อง · ยืนยันการจอง"', booking: await detail(req, upd) });
+}));
+
 // บันทึกรับชำระที่เคาน์เตอร์
 r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(async (req, res) => {
   const b = await getBooking(req), amt = int(req.body?.amount), method = PM[req.body?.method] ? req.body.method : 'cash';
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิกแล้ว');
   if (amt <= 0) throw bad('กรอกจำนวนเงิน');
   if (amt > balanceDue(b)) throw bad('จำนวนเงินมากกว่ายอดคงค้าง');
-  const slip = isImageDataUrl(req.body?.slip) ? req.body.slip : null;
+  const slip = slipOf(req.body?.slip);
   const upd = await save(b, { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip)], hist: histAdd(b, req.user, `รับชำระ ${money(amt)} (${PM[method]})`) });
   res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})`, booking: await detail(req, upd) });
 }));
@@ -461,7 +473,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
       email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, deposit: paid, source: 'staff',
       notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep: newKeyDep(s, items.length, 'checkin'),
-      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash')] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์'),
+      pays: paid ? [payRec(paid, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip))] : [], docs: [], hist: histAdd({ hist: [] }, req.user, 'สร้างการจองหน้าเคาน์เตอร์'),
       createdAt: today(), items: { create: items },
     },
     include: { items: true },

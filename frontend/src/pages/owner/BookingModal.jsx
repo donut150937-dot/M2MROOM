@@ -4,10 +4,16 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile } from '../../components/ui.jsx';
+import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk } from '../../utils/format.js';
 
 const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
+// แนบสลิปเมื่อรับเงินแบบโอน (ไม่บังคับ) — เก็บไว้กับรายการรับชำระ
+export const PaySlip = ({ method, value, onChange }) => (method === 'transfer' ? <SlipInput value={value} onChange={onChange} label="แนบสลิปการโอน (ไม่บังคับ)" /> : null);
+// รูปสลิปขยายดูเต็มจอ
+function SlipView({ src, onClose }) {
+  return <Modal title="สลิป" onClose={onClose}><img src={src} alt="สลิป" style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain' }} /></Modal>;
+}
 
 function CheckinForm({ b, onDone, busy }) {
   const { user } = useAuth();
@@ -27,6 +33,7 @@ function CheckinForm({ b, onDone, busy }) {
       {b.due > 0 && can(user, 'payments') && <>
         <Check label={`รับชำระยอดคงเหลือ ${money(b.due)} ตอนนี้`} checked={f.payNow} onChange={set('payNow')} />
         {f.payNow && <Radios name="pm" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}
+        {f.payNow && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}
       </>}
       {b.keyDep?.amount > 0 && b.keyDep.status === 'none' && <>
         <span className="lbl">รับ{b.keyDep.label} {money(b.keyDep.amount)}</span>
@@ -45,7 +52,7 @@ function CheckoutForm({ b, onDone, busy }) {
   return (
     <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(f); }}>
       <b>เช็คเอาท์</b>
-      {b.due > 0 && can(user, 'payments') && <><Check label={`รับชำระยอดค้าง ${money(b.due)}`} checked={f.payDue} onChange={set('payDue')} />{f.payDue && <Radios name="pm2" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}</>}
+      {b.due > 0 && can(user, 'payments') && <><Check label={`รับชำระยอดค้าง ${money(b.due)}`} checked={f.payDue} onChange={set('payDue')} />{f.payDue && <Radios name="pm2" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}{f.payDue && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}</>}
       {kd.status === 'held' && can(user, 'deposit') && <>
         <Check label={`คืน${kd.label} ตอนนี้`} checked={f.refund} onChange={set('refund')} />
         {f.refund && <div className="grid">
@@ -117,12 +124,14 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const [tab, setTab] = useState('info');
   const [busy, setBusy] = useState(false);
   const [rooms, setRooms] = useState(null);
-  const [pay, setPay] = useState({ amount: '', method: 'cash' });
+  const [pay, setPay] = useState({ amount: '', method: 'cash', slip: null });
+  const [newSlip, setNewSlip] = useState(null);
+  const [view, setView] = useState(null);
   const [refund, setRefund] = useState({ forfeit: false, deduct: 0, reason: '', note: '', method: 'cash' });
 
   const run = async (fn, nextTab) => {
     setBusy(true);
-    try { const r = await fn(); toast(r.message); setData(r.booking); setRooms(null); if (nextTab) setTab(nextTab); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+    try { const r = await fn(); toast(r.message); setData(r.booking); setRooms(null); if (nextTab) setTab(nextTab); onChanged(); return true; } catch (x) { toast(x.message, true); return false; } finally { setBusy(false); }
   };
   if (error) return <Modal title="การจอง" onClose={onClose}><ErrorBox error={error} /></Modal>;
   if (!b) return <Modal title="การจอง" onClose={onClose}><Loading /></Modal>;
@@ -158,7 +167,12 @@ export default function BookingModal({ id, onClose, onChanged }) {
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
           </div>
-          <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิปจากแขก</span>{b.slip ? <img className="slipimg" src={b.slip} alt={'สลิปของ ' + b.name} style={{ maxHeight: 260 }} /> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}</div>
+          <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิปจากแขก</span>{b.slip ? <button type="button" className="btn ghost" style={{ padding: 0, height: 'auto' }} onClick={() => setView(b.slip)} aria-label="ขยายสลิป"><img className="slipimg" src={b.slip} alt={'สลิปของ ' + b.name} style={{ maxHeight: 260 }} /></button> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}
+            {['pending_payment', 'paid_review'].includes(b.status) && can(user, 'payments') && <>
+              <SlipInput value={newSlip} onChange={setNewSlip} label={b.slip ? 'เปลี่ยนสลิปแทนลูกค้า' : 'แนบสลิปแทนลูกค้า'} />
+              {newSlip && <button type="button" className="btn sm" disabled={busy} onClick={() => run(() => ownerApi.attachSlip(b.id, newSlip)).then((ok) => ok && setNewSlip(null))}>บันทึกสลิป</button>}
+            </>}
+          </div>
         </div>
         <form className="stack-sm" style={{ background: 'var(--tint)', padding: 12, borderRadius: 10 }} onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.assignRooms(b.id, picks.map((x) => x || null))); }}>
           <b>ห้องในการจองนี้ ({b.items.length} ห้อง)</b>
@@ -190,14 +204,15 @@ export default function BookingModal({ id, onClose, onChanged }) {
       {tab === 'pay' && <>
         <div className="box">
           <KV k="ค่าห้องรวม"><b>{money(b.total)}</b></KV>
-          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={`${th(p.at)} · ${p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · ${PM[p.method] || p.method}`}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
+          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
           <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.due ? '#A35A00' : 'var(--brand)' }}><span>{b.due ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}</span><span>{b.due ? money(b.due) : '✓'}</span></div>
         </div>
         {b.due > 0 && b.status !== 'cancelled' && can(user, 'payments') && (
-          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method })); }}>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
             <b>บันทึกรับชำระ</b>
             <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={b.due} placeholder={String(b.due)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
             <Radios name="paym" value={pay.method} onChange={(v) => setPay({ ...pay, method: v })} options={PAY_METHODS} />
+            <PaySlip method={pay.method} value={pay.slip} onChange={(v) => setPay({ ...pay, slip: v })} />
             <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกรับชำระ</button>
           </form>
         )}
@@ -241,6 +256,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           </div>
         )) : <div className="empty">ยังไม่มีข้อความ</div>}
       </div>}
+      {view && <SlipView src={view} onClose={() => setView(null)} />}
     </Modal>
   );
 }

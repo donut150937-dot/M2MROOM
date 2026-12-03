@@ -3,12 +3,13 @@ import { useEffect, useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios } from '../../components/ui.jsx';
+import { PaySlip } from './BookingModal.jsx';
 import { addDays, todayIso, money, floorTxt } from '../../utils/format.js';
 
 export default function WalkInModal({ onClose, onCreated }) {
   const toast = useToast();
   const d = todayIso();
-  const [f, setF] = useState({ ci: d, co: addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', paid: '', pm: 'cash' });
+  const [f, setF] = useState({ ci: d, co: addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', paid: '', pm: 'cash', slip: null });
   const [types, setTypes] = useState(null);
   const [sel, setSel] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,7 @@ export default function WalkInModal({ onClose, onCreated }) {
   const total = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
   const submit = async (e) => {
     e.preventDefault(); setBusy(true);
-    try { const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid: +f.paid || 0 }); toast(r.message); onCreated(r.id); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+    try { const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid: +f.paid || 0, slip: f.pm === 'transfer' && +f.paid > 0 ? f.slip : null }); toast(r.message); onCreated(r.id); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
     <Modal title="จองหน้าเคาน์เตอร์ (Walk-in)" onClose={onClose} wide>
@@ -51,6 +52,7 @@ export default function WalkInModal({ onClose, onCreated }) {
           <div className="row between"><b>ยอดรวม</b><b style={{ fontSize: 20 }}>{money(total)}</b></div>
           <div className="grid"><Field label="รับชำระตอนนี้ (บาท)" type="number" min={0} max={total} value={f.paid} onChange={set('paid')} placeholder="0" /></div>
           <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']]} />
+          {+f.paid > 0 && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}
         </div>
         <button className="btn" disabled={busy || !sel.length}>สร้างการจอง {sel.length ? sel.length + ' ห้อง' : ''}</button>
       </form>

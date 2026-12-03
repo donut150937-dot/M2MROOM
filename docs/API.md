@@ -52,7 +52,8 @@
 | PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{roomIds:[]}` |
 | POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm}` |
 | POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` |
-| POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method}` |
+| POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
+| POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
 | POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
 | GET | `/availability?ci&co` | bookings_manage | ห้องว่างสำหรับ Walk-in |
 | GET/POST | `/room-types` | admin | รายการ / เพิ่มหมวดห้อง (+ `numbers: "101-105"`) |
