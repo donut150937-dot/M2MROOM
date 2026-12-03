@@ -663,20 +663,28 @@ r.post('/settings/mail/test', requireActive, admin, ah(async (req, res) => {
   res.json(await verifySmtp({ host: str(d.host, 120) || 'smtp.gmail.com', port: int(d.port, 465), user, pass }));
 }));
 
-// โลโก้ที่พัก (แสดงบนเว็บจอง อีเมล และใบเสร็จ)
-r.post('/settings/logo', requireActive, admin, ah(async (req, res) => {
-  const s = settingsOf(req.tenant);
-  const p = await savePhoto(prisma, req.tenant.id, req.body?.image);
-  if (s.logo?.id) await deletePhotos(prisma, req.tenant.id, [s.logo.id]);
-  await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: { ...s, logo: { id: p.id } } } });
-  res.status(201).json({ message: 'บันทึกโลโก้แล้ว', logo: { id: p.id } });
-}));
-r.delete('/settings/logo', requireActive, admin, ah(async (req, res) => {
-  const s = settingsOf(req.tenant);
-  if (s.logo?.id) await deletePhotos(prisma, req.tenant.id, [s.logo.id]);
-  await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: { ...s, logo: null } } });
-  res.json({ message: 'ลบโลโก้แล้ว' });
-}));
+// โลโก้: /settings/logo = โลโก้ที่พัก (เว็บจอง อีเมล และใบเสร็จถ้าไม่มีตราใบเสร็จ)
+//        /settings/doc-logo = ตรา/โลโก้สำหรับใบเสร็จและใบกำกับภาษีโดยเฉพาะ (เก็บที่ invoice.logo)
+// ใบเสร็จแสดงโลโก้เดียว: ตราใบเสร็จก่อน ถ้าไม่มีใช้โลโก้ที่พัก
+const LOGO_KINDS = {
+  logo: { get: (s) => s.logo, set: (s, v) => ({ ...s, logo: v }), name: 'โลโก้' },
+  'doc-logo': { get: (s) => s.invoice?.logo, set: (s, v) => ({ ...s, invoice: { ...s.invoice, logo: v } }), name: 'ตราบนใบเสร็จ' },
+};
+for (const [path, k] of Object.entries(LOGO_KINDS)) {
+  r.post('/settings/' + path, requireActive, admin, ah(async (req, res) => {
+    const s = settingsOf(req.tenant), old = k.get(s);
+    const p = await savePhoto(prisma, req.tenant.id, req.body?.image);
+    if (old?.id) await deletePhotos(prisma, req.tenant.id, [old.id]);
+    await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: k.set(s, { id: p.id }) } });
+    res.status(201).json({ message: 'บันทึก' + k.name + 'แล้ว', logo: { id: p.id } });
+  }));
+  r.delete('/settings/' + path, requireActive, admin, ah(async (req, res) => {
+    const s = settingsOf(req.tenant), old = k.get(s);
+    if (old?.id) await deletePhotos(prisma, req.tenant.id, [old.id]);
+    await prisma.tenant.update({ where: { id: req.tenant.id }, data: { settings: k.set(s, null) } });
+    res.json({ message: 'ลบ' + k.name + 'แล้ว' });
+  }));
+}
 
 // ทดสอบ Channel access token ที่บันทึกไว้ (หรือที่เพิ่งกรอก)
 r.post('/settings/line/test', requireActive, admin, ah(async (req, res) => {

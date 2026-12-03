@@ -46,7 +46,7 @@ export function docView(tenant, ctx, b, no) {
     doc: { ...doc, title: docTitle(doc.type, doc.vat) },
     seller: {
       name: inv.legalName || tenant.name, address: inv.address || s.address, phone: s.phone,
-      taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: s.logo || null,
+      taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: inv.logo || s.logo || null, // แสดงโลโก้เดียว: ตราใบเสร็จก่อน
     },
     booking: {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights,

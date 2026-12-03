@@ -64,8 +64,8 @@ export const ownerApi = {
   saveSettings: (body) => api.put('/owner/settings', body),
   testLine: (body) => api.post('/owner/settings/line/test', body),
   testMail: (body) => api.post('/owner/settings/mail/test', body),
-  uploadLogo: (image) => api.post('/owner/settings/logo', { image }),
-  deleteLogo: () => api.del('/owner/settings/logo'),
+  uploadLogo: (image, kind = 'logo') => api.post('/owner/settings/' + kind, { image }), // kind: logo | doc-logo
+  deleteLogo: (kind = 'logo') => api.del('/owner/settings/' + kind),
   billing: () => api.get('/owner/billing'),
   payPlan: (planId, slip) => api.post('/owner/billing/payments', { planId, slip }),
   users: () => api.get('/owner/users'),

@@ -14,7 +14,7 @@ export function defaultSettings() {
     logo: null, // { id } รูปในตาราง Photo
     // อีเมลผู้ส่งของที่พัก: platform = ใช้ระบบของแพลตฟอร์ม · smtp = ส่งจากอีเมลของที่พักเอง (เช่น Gmail + App Password)
     mail: { mode: 'platform', host: 'smtp.gmail.com', port: 465, user: '', pass: '' },
-    invoice: { vat: false, legalName: '', taxId: '', branch: 'สำนักงานใหญ่', address: '', prefixRc: 'RC', prefixInv: 'INV', seq: {} },
+    invoice: { vat: false, legalName: '', taxId: '', branch: 'สำนักงานใหญ่', address: '', prefixRc: 'RC', prefixInv: 'INV', seq: {}, logo: null /* ตราบนใบเสร็จ (ถ้าไม่มีใช้โลโก้ที่พัก) */ },
     notify: {
       email: true, line: false, lineOA: '', lineConnected: false, reminderDays: 1,
       events: { created: true, slip: true, confirmed: true, cancelled: true, reminder: true },

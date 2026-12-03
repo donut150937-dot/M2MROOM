@@ -1,4 +1,4 @@
-// โลโก้ที่พัก: อัปโหลดทันที (ย่อเป็น PNG 512px) · แสดงบนเว็บจอง อีเมล และใบเสร็จ
+// อัปโหลดโลโก้ทันที (ย่อเป็น PNG 512px) · kind=logo โลโก้ที่พัก · kind=doc-logo ตราบนใบเสร็จ
 import { useId, useState } from 'react';
 import { photoUrl } from '../api/client.js';
 import { ownerApi } from '../api/endpoints.js';
@@ -24,7 +24,7 @@ function resizeLogo(file, max = 512) {
   });
 }
 
-export default function LogoUpload({ logo, onChanged }) {
+export default function LogoUpload({ logo, onChanged, kind = 'logo', label = 'โลโก้ที่พัก', hint = 'แนะนำ PNG พื้นโปร่งใส สี่เหลี่ยมจัตุรัส · แสดงบนเว็บจอง อีเมล และใบเสร็จ (ถ้าไม่ได้ตั้งตราบนใบเสร็จแยก)' }) {
   const id = useId();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
@@ -32,25 +32,25 @@ export default function LogoUpload({ logo, onChanged }) {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
     setBusy(true);
-    try { const r = await ownerApi.uploadLogo(await resizeLogo(f)); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+    try { const r = await ownerApi.uploadLogo(await resizeLogo(f), kind); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   const remove = async () => {
-    if (!window.confirm('ลบโลโก้?')) return;
-    try { toast((await ownerApi.deleteLogo()).message); onChanged(); } catch (x) { toast(x.message, true); }
+    if (!window.confirm('ลบ' + label + '?')) return;
+    try { toast((await ownerApi.deleteLogo(kind)).message); onChanged(); } catch (x) { toast(x.message, true); }
   };
   return (
-    <div className="fld"><span className="lbl">โลโก้ที่พัก</span>
+    <div className="fld"><span className="lbl">{label}</span>
       <div className="row" style={{ gap: 14 }}>
         <div style={{ width: 88, height: 88, borderRadius: 12, border: '1px dashed var(--field)', background: 'var(--soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-          {logo?.id ? <img src={photoUrl(logo)} alt="โลโก้ที่พัก" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span className="muted sm">ยังไม่มี</span>}
+          {logo?.id ? <img src={photoUrl(logo)} alt={label} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span className="muted sm">ยังไม่มี</span>}
         </div>
         <div className="stack-sm">
           <div className="row" style={{ gap: 6 }}>
-            <label className="btn sec sm" htmlFor={id}>{busy ? 'กำลังอัปโหลด…' : logo?.id ? 'เปลี่ยนโลโก้' : 'อัปโหลดโลโก้'}</label>
+            <label className="btn sec sm" htmlFor={id}>{busy ? 'กำลังอัปโหลด…' : logo?.id ? 'เปลี่ยนรูป' : 'อัปโหลดรูป'}</label>
             {logo?.id && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} onClick={remove}>ลบ</button>}
           </div>
           <input id={id} type="file" accept="image/png,image/jpeg,image/webp" onChange={pick} disabled={busy} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
-          <span className="muted sm">แนะนำ PNG พื้นโปร่งใส สี่เหลี่ยมจัตุรัส · แสดงบนเว็บจอง อีเมล และใบเสร็จ</span>
+          <span className="muted sm">{hint}</span>
         </div>
       </div>
     </div>

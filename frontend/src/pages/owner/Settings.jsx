@@ -8,6 +8,7 @@ import { Field, Select, Area, Check, Radios, Loading, ErrorBox } from '../../com
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import MailSettingsFields from '../../components/MailSettingsFields.jsx';
 import LogoUpload from '../../components/LogoUpload.jsx';
+import { photoUrl } from '../../api/client.js';
 
 const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี']];
 
@@ -92,6 +93,18 @@ export default function Settings() {
           ))}
         </>}
         {tab === 'docs' && <>
+          <div className="row" style={{ gap: 28, alignItems: 'flex-start' }}>
+            <LogoUpload kind="doc-logo" label="ตรา / โลโก้บนใบเสร็จ (ไม่บังคับ)" logo={data.settings.invoice?.logo} onChanged={() => reload({ silent: true })}
+              hint="ใช้เมื่อตราบนใบเสร็จต่างจากโลโก้ที่พัก · ใบเสร็จแสดงโลโก้เดียว: ถ้ามีตรานี้ใช้ตรานี้ ถ้าไม่มีใช้โลโก้ที่พัก" />
+            <div className="fld"><span className="lbl">ใบเสร็จจะแสดง</span>
+              <div className="row" style={{ gap: 10 }}>
+                <div style={{ width: 64, height: 64, border: '1px solid var(--line2)', borderRadius: 8, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+                  {(data.settings.invoice?.logo || data.settings.logo)?.id ? <img src={photoUrl(data.settings.invoice?.logo || data.settings.logo)} alt="โลโก้บนใบเสร็จ" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span className="muted sm">ไม่มี</span>}
+                </div>
+                <span className="muted sm">{data.settings.invoice?.logo?.id ? 'ตราใบเสร็จ' : data.settings.logo?.id ? 'โลโก้ที่พัก' : 'ไม่มีโลโก้'}</span>
+              </div>
+            </div>
+          </div>
           <Check label="จดทะเบียนภาษีมูลค่าเพิ่ม (VAT 7%)" checked={f.invoice.vat} onChange={setIn('invoice', 'vat')} />
           <div className="grid">
             <Field label="ชื่อนิติบุคคล / ผู้ประกอบการ" value={f.invoice.legalName} onChange={setIn('invoice', 'legalName')} />

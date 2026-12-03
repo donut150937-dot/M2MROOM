@@ -64,6 +64,8 @@
 | GET | `/guests?tab=dir&q` | guests | รายชื่อลูกค้า รวมตามเบอร์โทร |
 | GET | `/revenue?view=day&m=` · `?view=month&y=` | revenue | รายได้รายวันในเดือน / รายเดือนในปี + รายการจอง |
 | GET/PUT | `/settings` | admin | ตั้งค่าระบบจอง (ส่งเฉพาะฟิลด์ที่แก้) |
+| POST/DELETE | `/settings/logo` | admin | โลโก้ที่พัก `{image}` (data URL) · เว็บจอง อีเมล และใบเสร็จถ้าไม่มีตราใบเสร็จ |
+| POST/DELETE | `/settings/doc-logo` | admin | ตรา/โลโก้บนใบเสร็จโดยเฉพาะ (`invoice.logo`) · ใบเสร็จแสดงโลโก้เดียว: ตรานี้ก่อน ไม่มีจึงใช้โลโก้ที่พัก |
 | GET | `/billing` | admin | แพ็กเกจ + ประวัติชำระ |
 | POST | `/billing/payments` | admin | แนบสลิปค่าแพ็กเกจ `{planId,slip}` |
 | GET/POST | `/users` | admin | รายการ / สร้าง Operator |
