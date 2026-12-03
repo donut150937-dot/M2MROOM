@@ -9,7 +9,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
@@ -100,6 +100,7 @@ r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, r
         return {
           date: d, blocked, avail: availOn(ctx, x, d), price: priceOn(ctx, x, d), special: (ctx.prices[x.id] || {})[d] != null,
           free: blocked ? [] : freeRooms(ctx, x.id, d, addDays(d, 1)).map((n) => n.number),
+          closed: roomsOf(ctx, x.id, true).filter((n) => roomClosed(ctx, n.id, d)).map((n) => n.number),
         };
       }),
     })),
@@ -123,9 +124,9 @@ r.get('/room-status', requireActive, requirePerm('calendar_view'), ah(async (req
     const blocked = isBlocked(ctx, x.id, d);
     const rooms = roomsOf(ctx, x.id, false).map((z) => {
       const b = byRoom.get(z.id);
-      const state = b ? 'booked' : !z.active ? 'off' : blocked || !x.active ? 'blocked' : 'free';
+      const state = b ? 'booked' : !z.active ? 'off' : roomClosed(ctx, z.id, d) ? 'closed' : blocked || !x.active ? 'blocked' : 'free';
       if (z.active) { total++; if (state === 'free') free++; if (b) occupied++; }
-      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}) };
+      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}), ...(state === 'closed' ? { note: roomClosedNote(ctx, z.id, d) } : {}) };
     });
     const un = unassigned.get(x.id) || [];
     occupied += un.length;
@@ -518,7 +519,59 @@ r.get('/room-types', requireActive, admin, ah(async (req, res) => {
       && (x.status === 'checked_in' || (x.checkin <= d && d < x.checkout)));
     return b ? { id: b.id, name: b.name, status: b.status } : null;
   };
-  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false).map((z) => ({ ...z, guest: guestIn(z.id) })) })));
+  // วันที่ปิดรายห้องตั้งแต่วันนี้เป็นต้นไป
+  const closed = {};
+  for (const [k, note] of ctx.roomBlocks) { const [id, date] = k.split('|'); if (date >= d) (closed[id] ||= []).push({ date, note }); }
+  for (const a of Object.values(closed)) a.sort((p, q) => p.date.localeCompare(q.date));
+  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false).map((z) => ({ ...z, guest: guestIn(z.id), closed: closed[z.id] || [] })) })));
+}));
+
+// ---------- ปิดห้องรายห้องเป็นรายวัน (ซ่อม / ทำความสะอาดใหญ่ / เจ้าของใช้เอง) ----------
+async function getRoom(req) {
+  const z = await prisma.room.findFirst({ where: { id: String(req.params.id), tenantId: req.tenant.id }, include: { type: true } });
+  if (!z) throw notFound('ไม่พบห้อง');
+  return z;
+}
+// ปฏิทินรายเดือนของห้องเดียว: วันไหนปิด / มีแขก
+r.get('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
+  const z = await getRoom(req), d = today();
+  const m = isMonth(req.query.month) ? req.query.month : d.slice(0, 7), from = m + '-01', to = monthShift(m, 1) + '-01';
+  const ctx = await loadCtx(prisma, req.tenant.id, { from, to });
+  const days = [];
+  for (let x = from; x < to; x = addDays(x, 1)) {
+    const b = ctx.bookings.find((y) => y.checkin <= x && x < y.checkout && y.items.some((i) => i.roomId === z.id));
+    days.push({ date: x, closed: roomClosed(ctx, z.id, x), note: roomClosedNote(ctx, z.id, x), booking: b ? { code: b.code, name: b.name } : null });
+  }
+  res.json({ room: { id: z.id, number: z.number, floor: z.floor, active: z.active, typeName: z.type.name }, month: m, today: d, days });
+}));
+// ปิด/เปิดห้องในวันที่เลือก · ปิดไม่ได้ถ้าห้องนี้มีแขกจองคืนนั้น หรือถ้าปิดแล้วห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง
+r.put('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
+  const z = await getRoom(req), d = today(), body = req.body || {};
+  const dates = [...new Set((Array.isArray(body.dates) ? body.dates : []).filter(isDate))].filter((x) => x >= d).sort();
+  if (!dates.length) throw bad('กรุณาเลือกวันที่ (วันนี้หรือหลังจากนี้)');
+  if (dates.length > 400) throw bad('เลือกได้ไม่เกิน 400 วันต่อครั้ง');
+  const closed = !!body.closed, note = str(body.note, 120);
+  if (!closed) {
+    const { count } = await prisma.roomBlock.deleteMany({ where: { roomId: z.id, date: { in: dates } } });
+    return res.json({ message: count ? `เปิดห้อง ${z.number} แล้ว ${count} วัน` : 'วันที่เลือกเปิดอยู่แล้ว' });
+  }
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: dates[0], to: addDays(dates[dates.length - 1], 1) });
+  const x = ctx.typeById.get(z.typeId);
+  const clash = [];
+  for (const dt of dates) {
+    const b = ctx.bookings.find((y) => y.checkin <= dt && dt < y.checkout && y.items.some((i) => i.roomId === z.id));
+    if (b) { clash.push(`${th(dt)} (${b.name} · ${b.code})`); continue; }
+    if (!z.active || !x) continue;
+    // ห้องที่ยังใช้ได้หลังปิด ต้องพอสำหรับจำนวนห้องที่จองไว้ในหมวดนี้
+    const open = roomsOf(ctx, x.id, true).filter((n) => n.id !== z.id && !roomClosed(ctx, n.id, dt)).length;
+    if (open < bookedOn(ctx, x.id, dt)) clash.push(`${th(dt)} (ห้อง${x.name}ไม่พอสำหรับการจองที่มีอยู่)`);
+  }
+  if (clash.length) throw bad(`ปิดห้อง ${z.number} ไม่ได้ในวันที่มีแขกจอง: ${clash.slice(0, 5).join(', ')}${clash.length > 5 ? ` และอีก ${clash.length - 5} วัน` : ''} · ย้ายห้องให้แขกก่อน แล้วค่อยปิด`);
+  await prisma.$transaction([
+    prisma.roomBlock.deleteMany({ where: { roomId: z.id, date: { in: dates } } }),
+    prisma.roomBlock.createMany({ data: dates.map((dt) => ({ tenantId: req.tenant.id, roomId: z.id, date: dt, note })) }),
+  ]);
+  res.json({ message: `ปิดห้อง ${z.number} แล้ว ${dates.length} วัน${note ? ' · ' + note : ''}` });
 }));
 
 // ---------- ราคารายวัน ----------

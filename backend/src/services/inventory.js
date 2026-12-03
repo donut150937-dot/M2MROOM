@@ -11,7 +11,7 @@ const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'checked_i
 export async function loadCtx(prisma, tenantId, opts = {}) {
   const { from, to } = opts;
   const dateFilter = from && to ? { date: { gte: from, lt: to } } : {};
-  const [roomTypes, rooms, bookings, blocks, prices, holds] = await Promise.all([
+  const [roomTypes, rooms, bookings, blocks, prices, holds, roomBlocks] = await Promise.all([
     prisma.roomType.findMany({ where: { tenantId }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }),
     prisma.room.findMany({ where: { tenantId } }),
     prisma.booking.findMany({
@@ -26,12 +26,14 @@ export async function loadCtx(prisma, tenantId, opts = {}) {
     prisma.block.findMany({ where: { tenantId, ...dateFilter } }),
     prisma.priceOverride.findMany({ where: { tenantId, ...dateFilter } }),
     prisma.hold.findMany({ where: { tenantId, until: { gt: new Date() } } }),
+    prisma.roomBlock.findMany({ where: { tenantId, ...dateFilter } }),
   ]);
   const priceMap = {};
   for (const p of prices) (priceMap[p.typeId] ||= {})[p.date] = p.price;
   return {
     tenantId, roomTypes, rooms, bookings, holds,
     blocks: new Set(blocks.map((b) => b.typeId + '|' + b.date)),
+    roomBlocks: new Map(roomBlocks.map((b) => [b.roomId + '|' + b.date, b.note || ''])), // ห้องที่ปิดรายวัน → หมายเหตุ
     prices: priceMap,
     typeById: new Map(roomTypes.map((x) => [x.id, x])),
     roomById: new Map(rooms.map((x) => [x.id, x])),
@@ -51,6 +53,10 @@ export const basePriceOn = (x, date) => (x.weekendPrice && isWeekend(date) ? x.w
 export function priceOn(ctx, x, date) { const o = (ctx.prices[x.id] || {})[date]; return o != null ? o : basePriceOn(x, date); }
 export function priceRange(ctx, x, ci, co) { return nightsList(ci, co).reduce((a, d) => a + priceOn(ctx, x, d), 0); }
 export const isBlocked = (ctx, typeId, date) => ctx.blocks.has(typeId + '|' + date);
+// ห้องนี้ถูกปิดรายห้องในคืนนั้นหรือไม่ · หมายเหตุการปิด
+export const roomClosed = (ctx, roomId, date) => ctx.roomBlocks.has(roomId + '|' + date);
+export const roomClosedNote = (ctx, roomId, date) => ctx.roomBlocks.get(roomId + '|' + date) || '';
+const closedAny = (ctx, roomId, ci, co) => nightsList(ci, co).some((d) => roomClosed(ctx, roomId, d));
 
 // ห้องที่ลูกค้าคนอื่นกำลังล็อกอยู่ (ไม่นับ holdKey ของตัวเอง)
 export function heldRoomIds(ctx, ci, co, holdKey) {
@@ -58,10 +64,10 @@ export function heldRoomIds(ctx, ci, co, holdKey) {
   return ctx.holds.filter((h) => h.key !== holdKey && h.until.getTime() > now && h.ci < co && ci < h.co).flatMap((h) => h.rooms);
 }
 
-// ห้องที่ว่างตลอดช่วง (ไม่ถูกจอง และไม่ถูกล็อกโดยคนอื่น)
+// ห้องที่ว่างตลอดช่วง (ไม่ถูกจอง ไม่ถูกล็อกโดยคนอื่น และไม่ถูกปิดรายห้องคืนใดคืนหนึ่ง)
 export function freeRooms(ctx, typeId, ci, co, exceptBookingId, holdKey) {
   const held = new Set(heldRoomIds(ctx, ci, co, holdKey));
-  return roomsOf(ctx, typeId, true).filter((r) => !held.has(r.id)
+  return roomsOf(ctx, typeId, true).filter((r) => !held.has(r.id) && !closedAny(ctx, r.id, ci, co)
     && !ctx.bookings.some((b) => b.id !== exceptBookingId && overlaps(b, ci, co) && b.items.some((i) => i.roomId === r.id)));
 }
 
@@ -79,8 +85,14 @@ export function heldOn(ctx, typeId, date) {
   const ids = new Set(heldRoomIds(ctx, date, addDays(date, 1)));
   return roomsOf(ctx, typeId, true).filter((r) => ids.has(r.id)).length;
 }
+// ห้องที่ปิดรายห้องคืนนั้น (นับเฉพาะห้องที่ยังไม่ถูกจอง/ล็อก เพื่อไม่ให้หักซ้ำ)
+export function closedOn(ctx, typeId, date, except) {
+  const held = new Set(heldRoomIds(ctx, date, addDays(date, 1)));
+  return roomsOf(ctx, typeId, true).filter((r) => roomClosed(ctx, r.id, date) && !held.has(r.id)
+    && !ctx.bookings.some((b) => b.id !== except && live(b) && b.checkin <= date && date < b.checkout && b.items.some((i) => i.roomId === r.id))).length;
+}
 export function availOn(ctx, x, date, except) {
-  return isBlocked(ctx, x.id, date) ? 0 : Math.max(0, rc(ctx, x) - bookedOn(ctx, x.id, date, except) - heldOn(ctx, x.id, date));
+  return isBlocked(ctx, x.id, date) ? 0 : Math.max(0, rc(ctx, x) - bookedOn(ctx, x.id, date, except) - heldOn(ctx, x.id, date) - closedOn(ctx, x.id, date, except));
 }
 
 export const roomNo = (ctx, id) => (ctx.roomById.get(id) || {}).number || '-';

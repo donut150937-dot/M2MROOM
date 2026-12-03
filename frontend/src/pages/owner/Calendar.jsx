@@ -43,6 +43,7 @@ export default function Calendar() {
                   <td key={c.date} className={c.date === t0 ? 'tday' : ''}><button className={cls} disabled={!canBlock} onClick={() => act(() => ownerApi.toggleBlock(x.id, c.date))} aria-label={`${x.name} ${th(c.date)} ${c.blocked ? 'ปิดขาย' : 'ว่าง ' + c.avail + ' ห้อง'} ราคา ${c.price} บาท`}>
                     <span className="cnt">{c.blocked ? 'ปิดขาย' : c.avail ? <>ว่าง <b>{c.avail}</b>/{x.rooms}</> : 'เต็ม'}</span>
                     {!c.blocked && c.free.length > 0 && <span className="frn">{c.free.slice(0, MAXCHIP).map((n) => <i key={n}>{n}</i>)}{c.free.length > MAXCHIP && <i className="more">+{c.free.length - MAXCHIP}</i>}</span>}
+                    {!c.blocked && c.closed?.length > 0 && <span className="frn" title={'ปิดรายห้อง: ' + c.closed.join(', ')}>{c.closed.slice(0, 4).map((n) => <i key={n} className="cls">{n}</i>)}{c.closed.length > 4 && <i className="more">+{c.closed.length - 4}</i>}</span>}
                     <span className={'cpr' + (c.special ? ' sp' : '')}>{c.special && '★'}{c.price.toLocaleString()}</span>
                   </button></td>
                 );
@@ -51,7 +52,7 @@ export default function Calendar() {
           ))}</tbody>
         </table>
       </div>
-      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span></div>
+      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span><span className="muted sm"><s>101</s> = ห้องที่ปิดรายห้อง (ตั้งได้ที่เมนูห้องพัก → แท็บห้อง → "ปิดบางวัน")</span></div>
       {copy && <RoomStatusCopy onClose={() => setCopy(false)} />}
     </>
   );

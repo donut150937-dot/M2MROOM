@@ -22,7 +22,7 @@ function buildText(data, opt) {
     if (!rooms.length && !(t.unassigned.length && !opt.freeOnly)) continue;
     L.push('', `【${t.name}】`);
     for (const z of rooms) {
-      L.push(`ห้อง ${z.number} = ${z.state === 'free' ? 'ว่าง' : z.state === 'booked' ? who(z.booking) : z.state === 'blocked' ? 'ปิดขาย' : 'ปิดใช้งาน'}`);
+      L.push(`ห้อง ${z.number} = ${z.state === 'free' ? 'ว่าง' : z.state === 'booked' ? who(z.booking) : z.state === 'closed' ? 'ปิดห้อง' + (z.note ? ` (${z.note})` : '') : z.state === 'blocked' ? 'ปิดขาย' : 'ปิดใช้งาน'}`);
     }
     if (!opt.freeOnly) for (const b of t.unassigned) L.push(`ยังไม่จัดห้อง = ${who(b)}`);
   }

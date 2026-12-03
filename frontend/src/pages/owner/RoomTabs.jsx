@@ -6,6 +6,7 @@ import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Select, Loading, ErrorBox } from '../../components/ui.jsx';
+import RoomCloseModal from './RoomCloseModal.jsx';
 import { money, floorTxt, th, thShort, thMonth, monthShift, addDays, parse, todayIso, WD } from '../../utils/format.js';
 
 export const PHOTO_MAX = 5;
@@ -71,9 +72,10 @@ export function CatTab({ data, act, setEdit, setPhotosFor, setRoomForm, goPrice 
 }
 
 // แท็บห้อง (เลขห้อง): การ์ดแต่ละห้อง + สถานะวันนี้
-export function RoomsTab({ data, act, setRoomForm }) {
+export function RoomsTab({ data, act, setRoomForm, onChanged }) {
+  const [closeFor, setCloseFor] = useState(null);
   return (
-    <div className="stack">{data.map((x) => (
+    <div className="stack">{closeFor && <RoomCloseModal room={closeFor} onClose={() => setCloseFor(null)} onChanged={onChanged} />}{data.map((x) => (
       <section key={x.id} className="card stack-sm">
         <div className="row between">
           <div><h3>{x.name}</h3><span className="muted sm">{x.rooms.filter((n) => n.active).length} ห้องเปิดใช้งาน · {money(x.price)}/คืน</span></div>
@@ -82,8 +84,9 @@ export function RoomsTab({ data, act, setRoomForm }) {
         {x.rooms.length ? (
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(205px,1fr))', gap: 10 }}>
             {x.rooms.map((n) => {
-              const g = n.guest;
+              const g = n.guest, cl = n.closed || [], t0 = todayIso(), closedToday = cl[0]?.date === t0;
               const pill = !n.active ? <span className="pill bk-checked_out">ปิดใช้งาน</span>
+                : closedToday && !g ? <span className="pill cl-off">ปิดวันนี้</span>
                 : g ? <span className={'pill ' + (g.status === 'checked_in' ? 'bk-checked_in' : 'bk-confirmed')}>{g.status === 'checked_in' ? 'มีแขก' : 'จองแล้ว'}</span>
                   : <span className="pill cl-free">ว่าง</span>;
               return (
@@ -91,9 +94,11 @@ export function RoomsTab({ data, act, setRoomForm }) {
                   <div className="row between"><b style={{ fontSize: 20 }}>{n.number}</b>{pill}</div>
                   <span className="muted sm">{n.floor ? floorTxt(n.floor) : ' '}{g ? ' · ' + g.name : ''}</span>
                   {n.note && <span className="sm">{n.note}</span>}
-                  <div className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+                  {cl.length > 0 && <span className="sm rclose" title={cl.map((c) => thShort(c.date) + (c.note ? ' ' + c.note : '')).join(', ')}>ปิด {cl.length} วัน: {cl.slice(0, 3).map((c) => thShort(c.date)).join(', ')}{cl.length > 3 ? ' …' : ''}{cl[0].note ? ` (${cl[0].note})` : ''}</span>}
+                  <div className="row" style={{ gap: 2 }}>
                     <button className="btn sec sm" style={{ padding: '0 10px' }} onClick={() => setRoomForm({ room: n })}>แก้ไข</button>
-                    <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => act(() => ownerApi.updateRoom(n.id, { active: !n.active }))}>{n.active ? 'ปิดใช้' : 'เปิดใช้'}</button>
+                    {n.active && <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => setCloseFor(n)} title="ปิดห้องนี้เฉพาะวันที่เลือก">ปิดบางวัน</button>}
+                    <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => act(() => ownerApi.updateRoom(n.id, { active: !n.active }), n.active ? `ปิดใช้งานห้อง ${n.number} ถาวร (ทุกวัน)?\nถ้าต้องการปิดแค่บางวัน ให้กด "ปิดบางวัน"` : null)} title={n.active ? 'ปิดใช้งานห้องนี้ทุกวัน' : ''}>{n.active ? 'ปิดใช้' : 'เปิดใช้'}</button>
                     <button className="btn ghost sm" style={{ color: 'var(--danger)', padding: '0 8px' }} onClick={() => act(() => ownerApi.deleteRoom(n.id), `ลบห้อง ${n.number}?`)} aria-label={'ลบห้อง ' + n.number}>ลบ</button>
                   </div>
                 </div>

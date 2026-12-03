@@ -43,9 +43,11 @@
 | GET | `/overview` | — | ข้อมูลที่พัก, สถานะแพ็กเกจ, จำนวนรอตรวจ |
 | GET | `/dashboard?month=YYYY-MM` | dashboard | ภาพรวมวันนี้ + รายได้ (ถ้ามีสิทธิ์ revenue) |
 | GET | `/calendar?start=` | calendar_view | ปฏิทิน 14 วัน |
-| GET | `/room-status?d=` | calendar_view | สถานะรายห้องของคืนนั้น (ว่าง/มีแขก ชื่อ เบอร์ วันเข้า-ออก/ปิดขาย) สำหรับคัดลอกส่ง LINE |
+| GET | `/room-status?d=` | calendar_view | สถานะรายห้องของคืนนั้น (ว่าง/มีแขก ชื่อ เบอร์ วันเข้า-ออก/ปิดห้อง/ปิดขาย) สำหรับคัดลอกส่ง LINE |
 | POST | `/calendar/block` | calendar_block | เปิด/ปิดขาย `{typeId,date}` |
 | POST | `/calendar/block-day` | calendar_block | เปิด/ปิดทุกห้อง `{date}` |
+| GET | `/rooms/:id/blocks?month=YYYY-MM` | calendar_block | ปฏิทินรายเดือนของห้องเดียว: วันที่ปิด (หมายเหตุ) / วันที่มีแขก |
+| PUT | `/rooms/:id/blocks` | calendar_block | ปิด/เปิดห้องเดียวเฉพาะวันที่ `{dates[], closed, note}` · ปิดไม่ได้ถ้าห้องนี้มีแขกจอง หรือห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง · ห้องที่ปิดไม่ขายบนเว็บ/ไม่ถูกจัดให้แขก |
 | GET | `/bookings?f&view&d&m&q&p` | bookings_view | รายการ + ตัวนับสถานะ + แบ่งหน้า (20/หน้า) |
 | GET | `/bookings/:id` | bookings_view | รายละเอียด + ห้องที่เปลี่ยนได้ + ข้อความที่ส่ง |
 | POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) |

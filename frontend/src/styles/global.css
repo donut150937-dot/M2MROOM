@@ -110,6 +110,10 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .pday.wk{background:#EEF5F3}.pday.spc{background:#FDF1DA;border-color:#E0A940}
 .pday.on{background:var(--ink);border-color:var(--ink);color:#fff}.pday.on .dn,.pday.on .tag{color:#ddd}
 .pday:disabled{opacity:.35;cursor:not-allowed}
+.pday.rcl{background:#FBE3E1;border-color:#D9534F}.pday.rcl .tag{color:#B02A25}
+.pday.rbk{background:#E6EEFA;border-color:#6C8FC7}.pday.rbk .tag{color:#2F5596}
+.pday.on.rcl,.pday.on.rbk{background:var(--ink);border-color:var(--ink)}.pday.on .tag{color:#ddd}
+.rclose{color:#B02A25;font-weight:600}
 .lg{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:4px}
 @media (max-width:520px){.pday{min-height:54px}.pday .pr{font-size:12px}}
 /* room-number chips, cart, messages */
@@ -151,7 +155,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .mbar a.on .bb{background:var(--brand)}.mbar a.on{color:var(--ink);font-weight:700}
 .mbar .bv{font-size:11px;white-space:nowrap}
 .cal .frn{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
-.cal .frn i{font-style:normal;font-size:11px;font-weight:600;line-height:1;padding:3px 4px;min-width:26px;border:1px solid currentColor;border-radius:4px;background:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}.cal .frn i.more{border-style:dashed;background:none}
+.cal .frn i{font-style:normal;font-size:11px;font-weight:600;line-height:1;padding:3px 4px;min-width:26px;border:1px solid currentColor;border-radius:4px;background:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}.cal .frn i.more{border-style:dashed;background:none}.cal .frn i.cls{text-decoration:line-through;border-style:dashed;color:#B02A25;background:#FBE3E1}
 .cal td button{min-width:74px}
 .cd{font-variant-numeric:tabular-nums}
 .rchip:has(input:checked){background:var(--brand);color:#fff}.rchip:has(input:checked) small{color:#e6f0ee}.rchip:has(input:focus-visible){outline:3px solid #8CC5BE}

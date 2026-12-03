@@ -64,6 +64,7 @@ model Tenant {
   rooms      Room[]
   prices     PriceOverride[]
   blocks     Block[]
+  roomBlocks RoomBlock[]
   bookings   Booking[]
   payments   SubscriptionPayment[]
   holds      Hold[]
@@ -106,7 +107,8 @@ model Room {
   active   Boolean  @default(true)
   note     String   @default("")
 
-  items BookingItem[]
+  items  BookingItem[]
+  blocks RoomBlock[]
 
   @@index([tenantId, typeId])
 }
@@ -125,6 +127,20 @@ model PriceOverride {
 }
 
 // ปิดขายหมวดห้องรายวัน
+// ปิดห้องรายห้องเป็นรายวัน (เช่น ซ่อมแซม / เจ้าของใช้เอง) — ห้องนี้จะไม่ถูกขาย/จัดให้แขกในคืนนั้น
+model RoomBlock {
+  id       String @id @default(cuid())
+  tenantId String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomId   String
+  room     Room   @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  date     String
+  note     String @default("")
+
+  @@unique([roomId, date])
+  @@index([tenantId, date])
+}
+
 model Block {
   id       String   @id @default(cuid())
   tenantId String

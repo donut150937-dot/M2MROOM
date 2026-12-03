@@ -122,7 +122,7 @@ export default function Rooms() {
       <button className="btn" onClick={() => setEdit('new')}>+ สร้างหมวดหมู่แรก</button>
     </div>
   );
-  else if (tab === 'rooms') body = <RoomsTab data={data} act={act} setRoomForm={setRoomForm} />;
+  else if (tab === 'rooms') body = <RoomsTab data={data} act={act} setRoomForm={setRoomForm} onChanged={() => reload({ silent: true })} />;
   else if (tab === 'price') body = <PriceTab key={priceKey} types={data} typeId={sp.get('cat') || ''} month={sp.get('m') || ''} onNav={nav} setEdit={setEdit} />;
   else body = <CatTab data={data} act={act} setEdit={setEdit} setPhotosFor={setPhotosFor} setRoomForm={setRoomForm} goPrice={(id) => setSp({ tab: 'price', cat: id })} />;
 
