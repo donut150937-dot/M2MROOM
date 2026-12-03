@@ -1,12 +1,19 @@
 // สร้าง/รีเซ็ตรหัสผ่าน Super Admin (ใช้บน production แทนการรัน seed)
-// ใช้: node scripts/create-admin.js <email> <password>
+// ใช้: node scripts/create-admin.js <email> [password]  (ไม่ใส่ password = ระบบถามให้พิมพ์ ไม่ค้างในประวัติคำสั่ง)
 import '../src/config.js';
 import bcrypt from 'bcryptjs';
 import { PrismaClient } from '@prisma/client';
 
-const [email, password] = process.argv.slice(2);
+const [email, argPw] = process.argv.slice(2);
+let password = argPw;
+if (email && !password) {
+  const { createInterface } = await import('node:readline/promises');
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  password = (await rl.question('ตั้งรหัสผ่าน Super Admin (อย่างน้อย 8 ตัว): ')).trim();
+  rl.close();
+}
 if (!email || !password || password.length < 8) {
-  console.error('ใช้: node scripts/create-admin.js <email> <password อย่างน้อย 8 ตัว>');
+  console.error('ใช้: node scripts/create-admin.js <email> [password อย่างน้อย 8 ตัว]');
   process.exit(1);
 }
 const prisma = new PrismaClient();

@@ -69,6 +69,7 @@ r.get('/demo-accounts', ah(async (_req, res) => {
   const users = await prisma.user.findMany({ include: { tenant: true }, orderBy: { createdAt: 'asc' }, take: 20 });
   const out = [];
   for (const u of users) {
+    if (u.active === false) continue;
     const password = u.role === 'super' ? 'admin1234' : 'demo1234';
     if (!(await bcrypt.compare(password, u.passwordHash))) continue;
     out.push({ email: u.email, password, label: u.role === 'super' ? 'Super Admin (ผู้ดูแลแพลตฟอร์ม)' : `${u.tenant?.name} · ${u.role === 'owner' ? 'Admin' : 'Operator: ' + u.name}` });
