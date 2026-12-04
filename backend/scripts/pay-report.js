@@ -18,5 +18,7 @@ for (const b of all) for (const p of b.pays || []) {
 }
 const kd = all.filter((b) => b.keyDep?.collect && String(b.keyDep.collect.at).slice(0, 10) === day);
 console.log(`\nรวมทุกรายการ ${sum} · ไม่นับการจองที่ยกเลิก ${live}`);
-console.log(`เงินประกันที่รับวันนั้น (ไม่อยู่ในยอดรับเงินจริง): ${kd.map((b) => `${b.code} ${b.keyDep.amount} ${b.status}`).join(', ') || '-'}`);
+const kdLive = kd.filter((b) => b.status !== 'cancelled').reduce((x, b) => x + (+b.keyDep.amount || 0), 0);
+console.log(`เงินประกันที่รับวันนั้น: ${kd.map((b) => `${b.code} ${b.keyDep.amount} ${b.status}`).join(', ') || '-'}`);
+console.log(`รับเงินจริง (ตรงกับหน้ารายได้) = ค่าห้อง ${live} + เงินประกัน ${kdLive} = ${live + kdLive}  (ไม่นับการจองที่ยกเลิก)`);
 await prisma.$disconnect();
