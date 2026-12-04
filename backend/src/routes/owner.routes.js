@@ -10,7 +10,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -396,6 +396,17 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
 }));
 
 // คืนเงินประกันภายหลังเช็คเอาท์ / ยกเลิก
+// แก้ไข/เพิ่มบัญชีโอนคืนเงินประกัน (ว่างทั้งหมด = ลบ)
+r.put('/bookings/:id/refund-acc', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req);
+  if (!(b.keyDep?.amount > 0)) throw bad('การจองนี้ไม่มีเงินประกัน');
+  const acc = refundAccOf(req.body);
+  if (acc) { const e = refundAccErr(acc); if (e) throw bad(e); }
+  const { refundAcc, ...rest } = b.keyDep;
+  const upd = await save(b, { keyDep: acc ? { ...rest, refundAcc: acc } : rest, hist: histAdd(b, req.user, acc ? 'บันทึกบัญชีโอนคืนเงินประกัน' : 'ลบบัญชีโอนคืนเงินประกัน') });
+  res.json({ message: acc ? 'บันทึกบัญชีโอนคืนแล้ว' : 'ลบบัญชีโอนคืนแล้ว', booking: await detail(req, upd) });
+}));
+
 r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (!needRefund(b)) throw bad('ไม่มีเงินประกันที่ต้องคืน');
@@ -510,6 +521,9 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const pm = PM[d.pm] ? d.pm : 'cash', slip = pm === 'transfer' ? slipOf(d.slip) : null;
   let keyDep = newKeyDep(s, items.length, 'checkin');
   const kdTake = !!d.kdPay && keyDep.amount > 0;
+  // บัญชีโอนคืน (ไม่บังคับ) — ถ้ากรอกต้องกรอกให้ครบ
+  const acc = keyDep.amount > 0 ? refundAccOf(d.refundAcc) : null;
+  if (acc) { const e = refundAccErr(acc); if (e) throw bad(e); keyDep = { ...keyDep, refundAcc: acc }; }
   if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
   const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');

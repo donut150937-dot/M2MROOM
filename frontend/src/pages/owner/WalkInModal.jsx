@@ -7,6 +7,7 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { ownerApi } from '../../api/endpoints.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios, SlipInput, Check } from '../../components/ui.jsx';
+import { RefundAccFields, EMPTY_ACC } from '../../components/RefundAcc.jsx';
 import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../../utils/format.js';
 
 const PCTS = [0, 30, 50, 100];
@@ -24,6 +25,7 @@ export default function WalkInModal({ onClose, onCreated }) {
   const [types, setTypes] = useState(null);
   const [kd, setKd] = useState(null); // { label, items } เงินประกันต่อห้อง จากตั้งค่าที่พัก
   const [kdOn, setKdOn] = useState(false);
+  const [acc, setAcc] = useState(EMPTY_ACC); // บัญชีโอนคืนเงินประกัน (ไม่บังคับ)
   const [disc, setDisc] = useState({ type: '', value: '' }); // type: '' ไม่มี · pct = % · night = บาท/ห้อง/คืน
   const [sel, setSel] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -57,7 +59,7 @@ export default function WalkInModal({ onClose, onCreated }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !window.confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)')) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdTake, discount: discAmt ? { type: disc.type, value: dv } : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdTake, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -105,6 +107,9 @@ export default function WalkInModal({ onClose, onCreated }) {
           {kdAmt > 0 && <div className="stack-sm">
             <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
             <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>
+            <details open={!!(acc.bank || acc.no)}><summary className="sm" style={{ cursor: 'pointer', fontWeight: 600 }}>บัญชีสำหรับโอนคืน{kd.label} (ไม่บังคับ · กรอกภายหลังได้)</summary>
+              <div style={{ marginTop: 6 }}><RefundAccFields value={acc} onChange={setAcc} /></div>
+            </details>
           </div>}
           <div className="row between" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}><b>ยอดรวม{kdTake ? ` (ค่าห้อง + ${kd.label})` : ''}</b><b style={{ fontSize: 20 }}>{money(base)}</b></div>
           <span className="lbl">มัดจำ / รับชำระตอนนี้ (คิด % จากยอดรวม)</span>

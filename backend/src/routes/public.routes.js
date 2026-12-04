@@ -7,7 +7,7 @@ import { settingsOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
-import { kdCalc, kdLabel, newKeyDep, serializeBooking } from '../services/bookings.js';
+import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
@@ -200,6 +200,13 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
 
   const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
   const total = items.reduce((a, i) => a + i.total, 0);
+  // มีเงินประกัน → ต้องกรอกบัญชีสำหรับโอนคืน
+  let keyDep = newKeyDep(s, items.length);
+  if (keyDep.amount > 0) {
+    const acc = refundAccOf(d.refundAcc), e = refundAccErr(acc);
+    if (e) throw bad(e);
+    keyDep = { ...keyDep, refundAcc: acc };
+  }
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.$transaction(async (tx) => {
     const created = await tx.booking.create({
@@ -207,7 +214,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
         holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
-        keyDep: newKeyDep(s, items.length), pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
+        keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
         items: { create: items },
       },
       include: { items: { orderBy: { sort: 'asc' } } },

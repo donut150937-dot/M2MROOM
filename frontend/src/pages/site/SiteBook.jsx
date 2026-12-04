@@ -6,6 +6,7 @@ import { apiUrl } from '../../api/client.js';
 import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LineProfile } from '../../components/ui.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
+import { RefundAccFields } from '../../components/RefundAcc.jsx';
 
 let releaseTimer = null;
 import { th, thShort, money, WD, parse, kdBreak } from '../../utils/format.js';
@@ -24,7 +25,7 @@ export default function SiteBook() {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState(null);
-  const [f, setF] = useState({ name: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false });
+  const [f, setF] = useState({ name: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
@@ -110,6 +111,11 @@ export default function SiteBook() {
             <Field label="อีเมล" type="email" value={f.email} onChange={set('email')} />
             <Area label="คำขอพิเศษ" value={f.note} onChange={set('note')} placeholder="เช่น ขอห้องติดกัน, มาถึงดึก" />
           </div>
+
+          {kd.amount > 0 && <div className="card stack-sm"><h2 style={{ fontSize: 20 }}>บัญชีสำหรับรับ{kd.label}คืน</h2>
+            <p className="muted sm">ที่พักจะโอน{kd.label} {money(kd.amount)} คืนเข้าบัญชีนี้หลังเช็คเอาท์ · กรุณากรอกให้ถูกต้อง</p>
+            <RefundAccFields required value={f.refundAcc} onChange={(v) => setF({ ...f, refundAcc: v })} />
+          </div>}
 
           <div className="card stack-sm"><h2 style={{ fontSize: 20 }}>รับรหัสการจองและการแจ้งเตือนทาง</h2>
             <p className="muted sm">เราจะส่งรหัสการจอง ลิงก์ดูการจอง สถานะการชำระเงิน และเตือนก่อนวันเข้าพัก {nt.reminderDays} วัน — ไม่ต้องกลัวลืมรหัส</p>

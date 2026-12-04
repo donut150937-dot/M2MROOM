@@ -26,7 +26,7 @@
 | GET | `/sites/:slug/availability?ci&co&holdKey` | ห้องว่างรายเลขห้อง (`free`/`held`/`booked`) + ราคา |
 | POST | `/sites/:slug/holds` | ล็อกห้อง `{holdKey,roomIds,ci,co}` → ใบเสนอราคา + เวลาหมดล็อก |
 | POST | `/sites/:slug/holds/:holdKey/release` | ปล่อยห้องที่ล็อกไว้ทันที (ไม่มี body · เรียกด้วย sendBeacon ตอนปิดหน้า/ย้อนกลับได้) |
-| POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` |
+| POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` · มีเงินประกัน = ต้องส่ง `refundAcc {bank,no,name}` (บัญชีโอนคืน) |
 | GET | `/sites/:slug/bookings/:token` | ดูการจองด้วยลิงก์ส่วนตัว |
 | POST | `/sites/:slug/lookup` | `{code,phone}` → `{token}` |
 | POST | `/sites/:slug/forgot` | `{phone,email?}` ส่งรหัสการจองไปช่องทางที่ลงทะเบียนไว้ |
@@ -58,6 +58,7 @@
 | POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
 | POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
 | POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
+| PUT | `/bookings/:id/refund-acc` | bookings_manage | เพิ่ม/แก้บัญชีโอนคืนเงินประกัน `{bank,no,name}` (ว่างทั้งหมด = ลบ) · Walk-in ส่ง `refundAcc` ได้ (ไม่บังคับ) |
 | GET | `/availability?ci&co` | bookings_manage | ห้องว่างสำหรับ Walk-in |
 | GET/POST | `/room-types` | admin | รายการ / เพิ่มหมวดห้อง (+ `numbers: "101-105"`) |
 | PUT/DELETE | `/room-types/:id` | admin | แก้ไข / ลบ |

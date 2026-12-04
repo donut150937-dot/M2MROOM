@@ -14,6 +14,14 @@ export function newKeyDep(s, n, mode) {
   const c = kdCalc(s, n);
   return { amount: c.amount, items: c.items, label: kdLabel(s), status: 'none', mode: mode || s.keyDeposit.mode || 'checkin' };
 }
+// บัญชีโอนคืนเงินประกัน {bank,no,name} — เก็บใน keyDep.refundAcc
+export function refundAccOf(v) {
+  const x = v || {};
+  const acc = { bank: String(x.bank || '').trim().slice(0, 60), no: String(x.no || '').replace(/[^\d]/g, '').slice(0, 20), name: String(x.name || '').trim().slice(0, 120) };
+  return acc.bank || acc.no || acc.name ? acc : null;
+}
+export const refundAccErr = (a) => (!a || !a.bank || a.no.length < 6 || !a.name ? 'กรอกบัญชีสำหรับโอนคืนเงินประกันให้ครบ (ธนาคาร · เลขบัญชีอย่างน้อย 6 หลัก · ชื่อบัญชี)' : '');
+const maskAcc = (a) => (a ? { ...a, no: a.no.length > 4 ? '•'.repeat(Math.min(6, a.no.length - 4)) + a.no.slice(-4) : a.no } : a);
 export const onlineKd = (b) => (b.keyDep && b.keyDep.mode === 'online' && b.keyDep.amount ? b.keyDep.amount : 0);
 // ยอดที่ลูกค้าต้องโอนตอนจอง = มัดจำค่าห้อง + เงินประกัน (ถ้าตั้งให้เก็บพร้อมค่าห้อง)
 export const payNow = (b) => b.deposit + onlineKd(b);
@@ -80,6 +88,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   };
   if (guest) {
     out.token = b.token;
+    if (out.keyDep?.refundAcc) out.keyDep = { ...out.keyDep, refundAcc: maskAcc(out.keyDep.refundAcc) }; // ลูกค้าเห็นเลขบัญชีแค่ 4 ตัวท้าย
     delete out.source;
     if (full) {
       out.taxReq = !!b.taxReq;

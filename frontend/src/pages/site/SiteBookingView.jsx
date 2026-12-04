@@ -53,6 +53,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
           <KV k={kd.label}><b>{money(kd.amount)}</b></KV>
           {(kd.items || []).length > 1 && <div className="muted sm">{kdBreak(kd.items, b.items.length)}</div>}
           <KV k="สถานะ">{kd.status === 'none' ? (kd.mode === 'online' ? 'รวมในยอดชำระตอนจอง' : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน') : KD_GUEST[kd.status] + (kdIn && kd.status === 'held' ? ' (ชำระแล้วพร้อมค่าห้อง)' : '')}</KV>
+          {kd.refundAcc && <KV k="บัญชีรับเงินคืน">{kd.refundAcc.bank} {kd.refundAcc.no} · {kd.refundAcc.name}</KV>}
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}</KV>}
           {kd.refund?.forfeit && <KV k="เหตุผล">{kd.refund.reason}</KV>}
         </div>

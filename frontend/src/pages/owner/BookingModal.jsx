@@ -6,6 +6,14 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText } from '../../utils/format.js';
+import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
+import { copyText } from '../../components/ui.jsx';
+
+// บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
+function AccLine({ acc, toast }) {
+  if (!acc) return <span className="muted">ยังไม่มี</span>;
+  return <span>{accText(acc)} <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => copyText(acc.no, toast)}>คัดลอกเลขบัญชี</button></span>;
+}
 
 const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
 // แนบสลิปเมื่อรับเงินแบบโอน (ไม่บังคับ) — เก็บไว้กับรายการรับชำระ
@@ -60,6 +68,7 @@ function CheckoutForm({ b, onDone, busy }) {
           <Field label="เหตุผลที่หัก (ถ้ามี)" value={f.reason} onChange={set('reason')} />
         </div>}
         {f.refund && <Radios name="rm" value={f.refundMethod} onChange={set('refundMethod')} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
+        {f.refund && f.refundMethod === 'transfer' && <div className="sm">โอนคืนเข้า: {kd.refundAcc ? accText(kd.refundAcc) : <span className="muted">ยังไม่มีบัญชี — เพิ่มได้ที่แท็บ{kd.label}</span>}</div>}
       </>}
       <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ยืนยันเช็คเอาท์</button>
     </form>
@@ -128,6 +137,8 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const [newSlip, setNewSlip] = useState(null);
   const [view, setView] = useState(null);
   const [refund, setRefund] = useState({ forfeit: false, deduct: 0, reason: '', note: '', method: 'cash' });
+  const [accEdit, setAccEdit] = useState(false);
+  const [accDraft, setAccDraft] = useState(null);
 
   const run = async (fn, nextTab) => {
     setBusy(true);
@@ -233,6 +244,11 @@ export default function BookingModal({ id, onClose, onChanged }) {
         <div className="box">
           <KV k={kd.label}><b>{money(kd.amount)}</b> <span className="muted sm">({kdBreak(kd.items, b.items.length)})</span></KV>
           <KV k="สถานะ"><b>{KD[kd.status]}</b></KV>
+          <KV k="บัญชีโอนคืน"><AccLine acc={kd.refundAcc} toast={toast} /> {can(user, 'bookings_manage') && !accEdit && <button type="button" className="btn sec sm" onClick={() => { setAccDraft(kd.refundAcc || EMPTY_ACC); setAccEdit(true); }}>{kd.refundAcc ? 'แก้ไข' : '+ เพิ่มบัญชี'}</button>}</KV>
+          {accEdit && <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.setRefundAcc(b.id, accDraft)).then((ok) => ok && setAccEdit(false)); }}>
+            <RefundAccFields value={accDraft} onChange={setAccDraft} />
+            <div className="row" style={{ gap: 6 }}><button className="btn sm" disabled={busy}>บันทึกบัญชี</button><button type="button" className="btn ghost sm" onClick={() => setAccEdit(false)}>ยกเลิก</button></div>
+          </form>}
           {kd.collect && <KV k="รับเงินประกัน">{th(kd.collect.at)} · {PM[kd.collect.method]}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</KV>}
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}{kd.refund.deduct ? ` (หัก ${money(kd.refund.deduct)}: ${kd.refund.reason})` : ''}</KV>}
           {kd.refund?.forfeit && <KV k="ไม่คืนเงินประกัน">{kd.refund.reason} {kd.refund.note && '· ' + kd.refund.note}</KV>}
@@ -247,6 +263,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
               {refund.forfeit && <Field label="หมายเหตุถึงลูกค้า" value={refund.note} onChange={(e) => setRefund({ ...refund, note: e.target.value })} />}
             </div>
             {!refund.forfeit && <Radios name="rfm" value={refund.method} onChange={(v) => setRefund({ ...refund, method: v })} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
+            {!refund.forfeit && refund.method === 'transfer' && <div className="sm">โอนคืนเข้า: <AccLine acc={kd.refundAcc} toast={toast} /></div>}
             <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกผลเงินประกัน</button>
           </form>
         )}
