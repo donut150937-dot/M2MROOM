@@ -5,7 +5,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Loading } from '../../components/ui.jsx';
-import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK } from '../../utils/format.js';
+import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK, PM } from '../../utils/format.js';
 import { downloadCsv } from '../../utils/csv.js';
 
 const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'ในนั้นเป็นเงินประกัน', 'รอชำระ/รอตรวจ'];
@@ -16,13 +16,42 @@ function detailCsv(list) {
     ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.rooms, b.total, b.paid, b.due, BK[b.status], b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ'])];
 }
 
+// CSV รับเงินจริง: 1 แถว = 1 การจองต่อวันที่รับเงิน (ค่าห้อง + เงินประกัน) · ท้ายไฟล์สรุปยอดรวมและแยกตามวิธีรับเงิน
+const pmTxt = (by) => Object.entries(by).map(([k, v], _, a) => (a.length > 1 ? `${PM[k] || k} ${v}` : PM[k] || k)).join(' + ');
+function receiptCsv(list) {
+  const sum = (f) => list.reduce((a, x) => a + f(x), 0);
+  const byPm = {};
+  for (const x of list) {
+    for (const [k, v] of Object.entries(x.roomBy)) byPm[k] = (byPm[k] || 0) + v;
+    if (x.kd) byPm[x.kdBy] = (byPm[x.kdBy] || 0) + x.kd;
+  }
+  const room = sum((x) => x.room), kd = sum((x) => x.kd);
+  return [
+    ['วันที่รับเงิน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'สถานะ', 'วันเข้าพัก', 'วันออก', 'ช่องทางจอง', 'ค่าห้อง', 'วิธีชำระค่าห้อง', 'เงินประกัน', 'วิธีรับเงินประกัน', 'รวมรับ'],
+    ...list.map((x) => [x.day, x.code, x.name, x.phone, x.rooms, BK[x.status], x.checkin, x.checkout, x.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ', x.room, pmTxt(x.roomBy), x.kd || '', x.kd ? PM[x.kdBy] || x.kdBy : '', x.room + x.kd]),
+    [],
+    ['รวม', list.length + ' รายการ', '', '', '', '', '', '', '', room, '', kd, '', room + kd],
+    [],
+    ['แยกตามวิธีรับเงิน (ค่าห้อง + เงินประกัน)'],
+    ...Object.entries(byPm).map(([k, v]) => [PM[k] || k, v]),
+    [],
+    ['หมายเหตุ: ไม่นับการจองที่ยกเลิก (ถือว่าคืนเงินทั้งหมด)'],
+  ];
+}
+// วันล่าสุดที่มีเงินเข้า (ไม่เกินวันนี้) ใช้เป็นค่าเริ่มต้นของ CSV รายวัน
+const lastDay = (rows, today) => [...rows].reverse().find((x) => x.received && x.key <= today)?.key || rows[0]?.key;
+
 function DayView({ month, today, onOpenDay }) {
   const toast = useToast();
   const { data, error } = useLoad(() => ownerApi.revenue({ view: 'day', m: month }), [month]);
+  const [rDay, setRDay] = useState('');
   if (error) return <p className="muted">{error.message}</p>;
   if (!data) return <Loading />;
   const t = data.totals, mx = Math.max(1, ...data.rows.map((x) => x.revenue));
   const td = data.rows.find((x) => x.key === today);
+  const rcDay = rDay && data.rows.some((x) => x.key === rDay) ? rDay : lastDay(data.rows, today);
+  const csvRcDay = () => { const l = data.receipts.filter((x) => x.day === rcDay); if (!l.length) toast('ไม่มีรายการรับเงินในวันนั้น', true); else downloadCsv('received_' + rcDay, receiptCsv(l)); };
+  const csvRcMonth = () => (data.receipts.length ? downloadCsv('received_' + month, receiptCsv(data.receipts)) : toast('ไม่มีรายการรับเงินในเดือนนี้', true));
   const csvDays = () => downloadCsv('revenue_daily_' + month, [['วันที่', ...HEAD], ...data.rows.map((x) => [x.key, ...rowCsv(x)]), ['รวม', ...rowCsv(t)]]);
   const csvList = () => (data.details.length ? downloadCsv('revenue_bookings_' + month, detailCsv(data.details)) : toast('ไม่มีรายการในเดือนนี้', true));
   return (
@@ -46,6 +75,14 @@ function DayView({ month, today, onOpenDay }) {
           <button className="btn sec sm" onClick={csvDays}>CSV รายวัน</button>
           <button className="btn sec sm" onClick={csvList}>CSV รายการจอง</button>
         </div>
+      </div>
+      <div className="row rcsv" style={{ gap: 6, justifyContent: 'flex-end' }}>
+        <b className="sm">CSV รับเงินจริง</b>
+        <select aria-label="วันที่สำหรับ CSV รับเงินจริง" value={rcDay} onChange={(e) => setRDay(e.target.value)} style={{ minHeight: 34, width: 'auto' }}>
+          {data.rows.map((x) => <option key={x.key} value={x.key}>{thShort(x.key)}{x.received ? ' · ' + money(x.received) : ''}</option>)}
+        </select>
+        <button className="btn sec sm" onClick={csvRcDay}>CSV วันนั้น</button>
+        <button className="btn sec sm" onClick={csvRcMonth}>CSV ทั้งเดือน · {thMonth(month)}</button>
       </div>
       <div className="tblw"><table className="tbl revtbl" style={{ minWidth: 640 }}>
         <thead><tr><th>วันที่</th><th>การจอง</th><th>ห้อง-คืน</th><th>ยอดจอง</th><th>รับเงินจริง</th><th>รอชำระ</th></tr></thead>
@@ -79,6 +116,10 @@ export default function RevenueCard({ rv, month, setMonth, today, view, setView,
     setBusy(true);
     try { const d = await ownerApi.revenue({ view: 'day', m }); if (!d.details.length) toast('ไม่มีรายการในเดือนนี้', true); else downloadCsv('revenue_bookings_' + m, detailCsv(d.details)); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
+  const csvRc = async () => {
+    setBusy(true);
+    try { const d = await ownerApi.revenue({ view: 'day', m }); if (!d.receipts.length) toast('ไม่มีรายการรับเงินในเดือนนี้', true); else downloadCsv('received_' + m, receiptCsv(d.receipts)); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
   return (
     <div className="card stack" style={{ marginBottom: 18 }}>
       <div className="row between">
@@ -110,6 +151,7 @@ export default function RevenueCard({ rv, month, setMonth, today, view, setView,
         <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
           <button className="btn sec sm" disabled={busy} onClick={csvYear}>CSV รายเดือน · ปี {+year + 543}</button>
           <button className="btn sec sm" disabled={busy} onClick={csvList}>CSV รายการจอง · {thMonth(m)}</button>
+          <button className="btn sec sm" disabled={busy} onClick={csvRc}>CSV รับเงินจริง · {thMonth(m)}</button>
         </div>
       </>}
     </div>

@@ -71,7 +71,7 @@
 | PUT | `/prices` | admin | ตั้งราคาพิเศษ `{typeId,dates:[],price}` · `price:null` = กลับเป็นราคาปกติ |
 | GET | `/guests?tab=stays&view&d&m&q` | guests | รายการเข้าพัก รายวัน/รายเดือน/ทั้งหมด + สรุป (รวมชื่อ/รูป LINE) |
 | GET | `/guests?tab=dir&q` | guests | รายชื่อลูกค้า รวมตามเบอร์โทร |
-| GET | `/revenue?view=day&m=` · `?view=month&y=` | revenue | รายได้รายวันในเดือน / รายเดือนในปี + รายการจอง |
+| GET | `/revenue?view=day&m=` · `?view=month&y=` | revenue | รายได้รายวันในเดือน / รายเดือนในปี + รายการจอง · view=day มี `receipts:[{day,code,name,phone,rooms,status,checkin,checkout,source,room,roomBy:{method:amount},kd,kdBy}]` = รายการรับเงินจริง (ไม่นับการจองที่ยกเลิก) ใช้ทำ CSV รายวัน/ทั้งเดือน |
 | GET/PUT | `/settings` | admin | ตั้งค่าระบบจอง (ส่งเฉพาะฟิลด์ที่แก้) |
 | POST/DELETE | `/settings/logo` | admin | โลโก้ที่พัก `{image}` (data URL) · เว็บจอง อีเมล และใบเสร็จถ้าไม่มีตราใบเสร็จ |
 | POST/DELETE | `/settings/doc-logo` | admin | ตรา/โลโก้บนใบเสร็จโดยเฉพาะ (`invoice.logo`) · ใบเสร็จแสดงโลโก้เดียว: ตรานี้ก่อน ไม่มีจึงใช้โลโก้ที่พัก |

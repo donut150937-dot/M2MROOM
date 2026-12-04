@@ -248,6 +248,16 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
   const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
   const paidSt = ['confirmed', 'checked_in', 'checked_out'], pendSt = ['pending_payment', 'paid_review'];
   const details = [];
+  // รายการรับเงินจริง (เฉพาะมุมมองรายวัน): 1 แถว = 1 การจองต่อ 1 วันที่รับเงิน · ค่าห้องแยกตามวิธีชำระ + เงินประกัน
+  const rec = new Map();
+  const addRec = (b, at, kind, amt, method) => {
+    const day = String(at).slice(0, 10);
+    if (view !== 'day' || !rows[day] || !amt) return;
+    const k = day + '|' + b.id;
+    let x = rec.get(k);
+    if (!x) rec.set(k, x = { day, code: b.code, name: b.name, phone: b.phone, status: b.status, checkin: b.checkin, checkout: b.checkout, source: b.source, rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', '), room: 0, roomBy: {}, kd: 0, kdBy: '' });
+    if (kind === 'room') { x.room += amt; x.roomBy[method] = (x.roomBy[method] || 0) + amt; } else { x.kd += amt; x.kdBy = method; }
+  };
   for (const b of all) {
     const row = rows[keyOf(b.checkin)];
     if (row && paidSt.includes(b.status)) {
@@ -256,9 +266,9 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
     }
     if (row && pendSt.includes(b.status)) row.pending += b.total;
     if (b.status === 'cancelled') continue; // ยกเลิกแล้ว ไม่นับเป็นเงินที่รับ
-    for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; if (pr) pr.received += +p.amount || 0; }
+    for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; if (pr) pr.received += +p.amount || 0; addRec(b, p.at, 'room', +p.amount || 0, p.method); }
     const c = b.keyDep?.collect, kr = c && b.keyDep.amount > 0 && rows[keyOf(c.at)];
-    if (kr) { kr.received += +b.keyDep.amount || 0; kr.kd += +b.keyDep.amount || 0; }
+    if (kr) { kr.received += +b.keyDep.amount || 0; kr.kd += +b.keyDep.amount || 0; addRec(b, c.at, 'kd', +b.keyDep.amount || 0, c.method); }
   }
   const list = keys.map((k) => rows[k]);
   const sum = (f) => list.reduce((a, x) => a + x[f], 0);
@@ -266,6 +276,7 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
     view, month: m, year: y, today: d, rows: list,
     totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received'), kd: sum('kd') },
     details: details.sort((a, b) => a.checkin.localeCompare(b.checkin)),
+    receipts: [...rec.values()].sort((a, b) => a.day.localeCompare(b.day) || a.code.localeCompare(b.code)),
   });
 }));
 
