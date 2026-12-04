@@ -10,7 +10,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -500,7 +500,11 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const busy = rooms.filter((z) => !freeRooms(ctx, z.typeId, ci, co).some((f) => f.id === z.id));
   if (busy.length) throw bad(`ห้อง ${busy.map((z) => z.number).join(', ')} ไม่ว่าง`);
   const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
-  const total = items.reduce((a, i) => a + i.total, 0);
+  const sub = items.reduce((a, i) => a + i.total, 0);
+  // ส่วนลด: เฉพาะ Admin · % ของค่าห้อง หรือ บาทต่อห้องต่อคืน
+  if (d.discount && d.discount.type && !can(req.user, 'admin')) throw forbidden('ให้ส่วนลดได้เฉพาะ Admin');
+  const discount = calcDiscount(d.discount, sub, diffDays(ci, co), items.length);
+  const total = sub - (discount ? discount.amount : 0);
   const paid = Math.min(total, Math.max(0, int(d.paid)));
   // รับเงินประกันพร้อมกันได้ (เลือกเอง) · สลิปโอนเก็บไว้กับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง
   const pm = PM[d.pm] ? d.pm : 'cash', slip = pm === 'transfer' ? slipOf(d.slip) : null;
@@ -508,12 +512,12 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const kdTake = !!d.kdPay && keyDep.amount > 0;
   if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
-  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
+  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.booking.create({
     data: {
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
-      email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, deposit: paid, source: 'staff',
+      email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, discount, deposit: paid, source: 'staff',
       notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep,
       pays: paid ? [payRec(paid, pm, 'counter', slip)] : [], docs: [], hist: histAdd({ hist: [] }, req.user, histText),
       createdAt: today(), items: { create: items },

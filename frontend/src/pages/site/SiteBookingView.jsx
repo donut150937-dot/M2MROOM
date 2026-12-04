@@ -5,7 +5,7 @@ import { publicApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyText } from '../../components/ui.jsx';
-import { th, money, hhmm, PM, kdBreak } from '../../utils/format.js';
+import { th, money, hhmm, PM, kdBreak, discText } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 
 function downloadIcs(site, b) {
@@ -34,7 +34,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
       {st === 'cancelled' && b.cancelReason && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>ยกเลิกแล้ว: {b.cancelReason}</div>}
       <div><KV k="ผู้จอง">{b.name}</KV><KV k="เช็คอิน">{th(b.checkin)} · <b>ตั้งแต่ {s.checkin} น.</b></KV><KV k="เช็คเอาท์">{th(b.checkout)} · <b>ก่อน {s.checkout} น.</b></KV><KV k="จำนวน">{b.nights} คืน · {b.items.length} ห้อง · {b.guests} ท่าน</KV></div>
       <div className="stack-sm">{b.items.map((i) => <div key={i.id} className="row between" style={{ border: '1px solid var(--line2)', borderRadius: 10, padding: '10px 12px' }}><span><b>ห้อง {i.roomNo}</b> <span className="muted sm">{i.typeName}</span></span><span>{money(i.total)}</span></div>)}</div>
-      <div><KV k="ยอดรวม"><b>{money(b.total)}</b></KV>
+      <div>{b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}>-{money(b.discount.amount)}</KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV>
         {b.payNow !== b.total && <KV k="ชำระตอนจอง"><b>{money(b.payNow)}</b>{kdIn > 0 && <div className="muted sm">ค่าห้อง {money(b.payNow - kdIn)} + {kd.label} {money(kdIn)}</div>}</KV>}
         {['confirmed', 'checked_in'].includes(st) && b.due > 0 && <KV k={st === 'checked_in' ? 'คงเหลือชำระ' : 'คงเหลือชำระตอนเช็คอิน'}>{money(b.due)}</KV>}
       </div>

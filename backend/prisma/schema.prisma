@@ -180,6 +180,7 @@ model Booking {
   docs         Json // ใบเสร็จ/ใบกำกับภาษี (เฟส 2)
   hist         Json // [{at,time,by,text}]
   taxReq       Json?
+  discount     Json? // ส่วนลด {type:'pct'|'night', value, amount, sub} · total = sub - amount
   idType       String   @default("")
   idcard       String   @default("")
   idname       String   @default("")

@@ -5,7 +5,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
-import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk } from '../../utils/format.js';
+import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText } from '../../utils/format.js';
 
 const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
 // แนบสลิปเมื่อรับเงินแบบโอน (ไม่บังคับ) — เก็บไว้กับรายการรับชำระ
@@ -168,7 +168,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
             {b.notify?.line && b.notify.lineName && <KV k="LINE"><LineProfile name={b.notify.lineName} pic={b.notify.linePic} /></KV>}
             <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
-            <KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}</KV>
+            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}</KV>
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}

@@ -1,11 +1,13 @@
 // จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)
 // เลือก % มัดจำ (ค่าเริ่มต้นตามตั้งค่าที่พัก) หรือกรอกจำนวนเงินเอง · เลือก "โอนเงิน" แล้วแนบสลิปได้ทันที
+// ลูกค้ามาหลังเที่ยงคืน: เลือกเข้าพัก "คืนเมื่อวาน" ได้ · Admin ให้ส่วนลดเป็น % หรือ บาท/ห้อง/คืน ได้
 import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
+import { useAuth, can } from '../../context/AuthContext.jsx';
 import { ownerApi } from '../../api/endpoints.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios, SlipInput, Check } from '../../components/ui.jsx';
-import { addDays, todayIso, money, floorTxt, kdBreak } from '../../utils/format.js';
+import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../../utils/format.js';
 
 const PCTS = [0, 30, 50, 100];
 
@@ -13,12 +15,16 @@ export default function WalkInModal({ onClose, onCreated }) {
   const toast = useToast();
   const ctx = useOutletContext() || {};
   const defPct = ctx.ov?.tenant?.depositPct ?? 100;
-  const d = todayIso();
-  const [f, setF] = useState({ ci: d, co: addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
+  const { user } = useAuth();
+  const isAdmin = can(user, 'admin');
+  const d = todayIso(), yday = addDays(d, -1);
+  // 00:00–05:59 ลูกค้าที่มาตอนนี้ส่วนใหญ่พัก "คืนเมื่อวาน" (เช็คเอาท์วันนี้) จึงตั้งค่าเริ่มต้นให้
+  const [f, setF] = useState({ ci: new Date().getHours() < 6 ? yday : d, co: new Date().getHours() < 6 ? d : addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
   const [dep, setDep] = useState({ mode: 'pct', pct: defPct, amt: '' }); // mode: pct = คิดจาก % · amt = กรอกจำนวนเงินเอง
   const [types, setTypes] = useState(null);
   const [kd, setKd] = useState(null); // { label, items } เงินประกันต่อห้อง จากตั้งค่าที่พัก
   const [kdOn, setKdOn] = useState(false);
+  const [disc, setDisc] = useState({ type: '', value: '' }); // type: '' ไม่มี · pct = % · night = บาท/ห้อง/คืน
   const [sel, setSel] = useState([]);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
@@ -29,7 +35,11 @@ export default function WalkInModal({ onClose, onCreated }) {
     ownerApi.availability(f.ci, f.co).then((r) => { setTypes(r.types); setKd(r.keyDeposit || null); }).catch((x) => toast(x.message, true));
   }, [f.ci, f.co, toast]);
 
-  const total = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
+  const sub = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
+  const nights = Math.max(0, diffDays(f.ci, f.co));
+  const dv = Math.max(0, +disc.value || 0);
+  const discAmt = !disc.type || !dv ? 0 : Math.min(sub, disc.type === 'pct' ? Math.round((sub * Math.min(100, dv)) / 100) : Math.round(dv) * nights * sel.length);
+  const total = sub - discAmt; // ค่าห้องหลังหักส่วนลด
   const pctOptions = [...new Set([...PCTS, defPct])].sort((a, b) => a - b);
   const nRooms = Math.max(1, sel.length);
   const kdAmt = (kd?.items || []).reduce((a, i) => a + (i.per === 'booking' ? i.unit : i.unit * nRooms), 0);
@@ -47,7 +57,7 @@ export default function WalkInModal({ onClose, onCreated }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !window.confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)')) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdTake, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdTake, discount: discAmt ? { type: disc.type, value: dv } : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -59,6 +69,11 @@ export default function WalkInModal({ onClose, onCreated }) {
           <Field label="วันออก" type="date" value={f.co} min={addDays(f.ci, 1)} onChange={set('co')} required />
           <Field label="จำนวนผู้เข้าพัก" type="number" min={1} value={f.guests} onChange={set('guests')} />
         </div>
+        <div className="chips" style={{ marginTop: -6 }}>
+          <button type="button" className={'chip' + (f.ci === d ? ' on' : '')} onClick={() => setF({ ...f, ci: d, co: f.co <= d ? addDays(d, 1) : f.co })}>เข้าพักคืนนี้ ({th(d)})</button>
+          <button type="button" className={'chip' + (f.ci === yday ? ' on' : '')} onClick={() => setF({ ...f, ci: yday, co: d })}>คืนเมื่อวาน · มาหลังเที่ยงคืน ({th(yday)} – {th(d)})</button>
+        </div>
+        {f.ci < d && <div className="muted sm" style={{ marginTop: -6 }}>วันเข้าพักเป็นวันที่ผ่านมาแล้ว — ใช้กรณีลูกค้ามาหลังเที่ยงคืน (นับเป็นคืนก่อนหน้า) หรือบันทึกย้อนหลัง</div>}
         <div className="stack-sm"><span className="lbl">เลือกห้องที่ว่าง</span>
           {!types ? <span className="muted">กำลังโหลด…</span> : types.map((t) => (
             <div key={t.id}><div className="muted sm">{t.name} · {money(t.total)} / ห้อง · {t.capacity} ท่าน</div>
@@ -75,7 +90,18 @@ export default function WalkInModal({ onClose, onCreated }) {
         </div>
 
         <div className="box">
-          <div className="kv"><span>ค่าห้อง</span><span>{money(total)}</span></div>
+          <div className="kv"><span>ค่าห้อง{nights > 0 && sel.length > 0 ? ` (${sel.length} ห้อง × ${nights} คืน)` : ''}</span><span>{money(sub)}</span></div>
+          {isAdmin && <div className="stack-sm">
+            <span className="lbl">ส่วนลด (เฉพาะ Admin)</span>
+            <div className="chips">
+              {[['', 'ไม่มีส่วนลด'], ['pct', 'ลดเป็น %'], ['night', 'ลดบาท / ห้อง / คืน']].map(([k, l]) => <button type="button" key={k} className={'chip' + (disc.type === k ? ' on' : '')} onClick={() => setDisc({ type: k, value: k === disc.type ? disc.value : '' })}>{l}</button>)}
+            </div>
+            {disc.type && <div className="grid">
+              <Field label={disc.type === 'pct' ? 'ลด (%)' : 'ลด (บาท ต่อห้อง ต่อคืน)'} type="number" min={0} max={disc.type === 'pct' ? 100 : undefined} value={disc.value} onChange={(e) => setDisc({ ...disc, value: e.target.value })} placeholder={disc.type === 'pct' ? 'เช่น 10' : 'เช่น 100'} autoFocus />
+              <div className="kv" style={{ alignSelf: 'end', paddingBottom: 10 }}><span>ส่วนลด{disc.type === 'night' && dv > 0 && sel.length > 0 ? ` (${money(dv)} × ${sel.length} ห้อง × ${nights} คืน)` : ''}</span><b style={{ color: 'var(--danger)' }}>-{money(discAmt)}</b></div>
+            </div>}
+          </div>}
+          {discAmt > 0 && <div className="kv"><b>ค่าห้องหลังหักส่วนลด</b><b>{money(total)}</b></div>}
           {kdAmt > 0 && <div className="stack-sm">
             <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
             <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>

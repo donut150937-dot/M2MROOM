@@ -8,7 +8,7 @@
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
-import { payNow, onlineKd, paidSummary } from './bookings.js';
+import { payNow, onlineKd, paidSummary, discText } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
@@ -63,7 +63,8 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     doc: doc ? `${doc.title} เลขที่ ${doc.no} ยอด ${money(doc.total)} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง` : '',
   }[ev] || '';
   const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เช็คอิน: ${th(b.checkin)} ตั้งแต่ ${s.checkin} น.`, `เช็คเอาท์: ${th(b.checkout)} ก่อน ${s.checkout} น.`, `จำนวน: ${diffDays(b.checkin, b.checkout)} คืน · ${b.items.length} ห้อง · ${b.guests} ท่าน`,
-    ...b.items.map((i) => `• ${typeName(ctx, i.typeId)} · ห้อง ${roomNo(ctx, i.roomId)}`), `ยอดรวม: ${money(b.total)}`];
+    ...b.items.map((i) => `• ${typeName(ctx, i.typeId)} · ห้อง ${roomNo(ctx, i.roomId)}`),
+    ...(b.discount ? [`ค่าห้อง: ${money(b.discount.sub)}`, `ส่วนลด (${discText(b.discount)}): -${money(b.discount.amount)}`] : []), `ยอดรวม: ${money(b.total)}`];
   if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev)) {
     lines.push(`ชำระตอนนี้: ${money(payNow(b))}${onlineKd(b) ? ` (รวม${b.keyDep.label} ${money(onlineKd(b))} ได้คืนหลังเช็คเอาท์)` : ''}`);
     if (s.promptpay) lines.push('พร้อมเพย์: ' + s.promptpay);

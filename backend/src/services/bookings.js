@@ -1,5 +1,5 @@
 // ตรรกะของการจอง: เงินประกัน การชำระเงิน ประวัติ และรูปแบบข้อมูลที่ส่งให้หน้าเว็บ
-import { today, hhmm, diffDays } from '../lib/dates.js';
+import { today, hhmm, diffDays, money } from '../lib/dates.js';
 import { uid } from '../lib/ids.js';
 import { roomNo, typeName } from './inventory.js';
 
@@ -24,6 +24,16 @@ export function paidSummary(b) {
   return { room, kd, all: room + kd, due: balanceDue(b), label: (b.keyDep && b.keyDep.label) || 'เงินประกัน' };
 }
 export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && (b.status === 'checked_out' || b.status === 'cancelled');
+
+// ---------- ส่วนลด (Walk-in: Admin ให้ได้เป็น % หรือ บาท/ห้อง/คืน) ----------
+export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
+export function calcDiscount(input, sub, nights, rooms) {
+  const z = input || {}, v = Math.max(0, Number(z.value) || 0);
+  if (!['pct', 'night'].includes(z.type) || !v) return null;
+  const value = z.type === 'pct' ? Math.min(100, Math.round(v * 100) / 100) : Math.round(v);
+  const amount = Math.min(sub, z.type === 'pct' ? Math.round((sub * value) / 100) : value * nights * rooms);
+  return amount > 0 ? { type: z.type, value, amount, sub } : null;
+}
 
 // ---------- การชำระเงิน ----------
 export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
@@ -63,7 +73,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   const out = {
     id: b.id, code: b.code, status: b.status, checkin: b.checkin, checkout: b.checkout,
     nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
-    total: b.total, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
+    total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
     keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
     needRefund: needRefund(b), items, hasSlip: !!b.slip,

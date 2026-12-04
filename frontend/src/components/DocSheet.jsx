@@ -1,6 +1,6 @@
 // แผ่นเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี (ขนาด A4 สำหรับพิมพ์หรือบันทึกเป็น PDF)
 // ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
-import { th, fmt2, vatSplit, bahtText, PM, KD, kdBreak } from '../utils/format.js';
+import { th, fmt2, vatSplit, bahtText, PM, KD, kdBreak, discText } from '../utils/format.js';
 import { PLATFORM, DOMAIN } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
@@ -47,6 +47,7 @@ export default function DocSheet({ view }) {
         <div className="dwords">({bahtText(b.total)})</div>
         <table className="dtotals"><tbody>
           {vat && <><tr><td>มูลค่าสินค้า/บริการ (ไม่รวมภาษี)</td><td className="r">{fmt2(sp.base)}</td></tr><tr><td>ภาษีมูลค่าเพิ่ม 7%</td><td className="r">{fmt2(sp.vat)}</td></tr></>}
+          {b.discount && <><tr><td>รวมค่าห้อง</td><td className="r">{fmt2(b.discount.sub)}</td></tr><tr><td>ส่วนลด ({discText(b.discount)})</td><td className="r">-{fmt2(b.discount.amount)}</td></tr></>}
           <tr className="dtot"><td>รวมทั้งสิ้น</td><td className="r">{fmt2(b.total)}</td></tr>
         </tbody></table>
       </div>
