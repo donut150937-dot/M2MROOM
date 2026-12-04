@@ -8,6 +8,7 @@ import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, 
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
+import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
 
 // บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
 function AccLine({ acc, toast }) {
@@ -19,13 +20,15 @@ const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเ�
 // แนบสลิปเมื่อรับเงินแบบโอน (ไม่บังคับ) — เก็บไว้กับรายการรับชำระ
 export const PaySlip = ({ method, value, onChange }) => (method === 'transfer' ? <SlipInput value={value} onChange={onChange} label="แนบสลิปการโอน (ไม่บังคับ)" /> : null);
 // รูปสลิปขยายดูเต็มจอ
-function SlipView({ src, onClose }) {
-  return <Modal title="สลิป" onClose={onClose}><img src={src} alt="สลิป" style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain' }} /></Modal>;
+function SlipView({ src, onClose, title = 'สลิป' }) {
+  return <Modal title={title} onClose={onClose}><img src={src} alt={title} style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain' }} /></Modal>;
 }
 
-function CheckinForm({ b, onDone, busy }) {
+const ID_MAX = 4; // รูปบัตรต่อการจอง (ตรงกับ API)
+
+function CheckinForm({ b, onDone, busy, onView }) {
   const { user } = useAuth();
-  const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash' });
+  const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash', idPhotos: [] });
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
   const idWarn = f.idType === 'thai' && f.idcard.replace(/\D/g, '').length === 13 && !thaiIdOk(f.idcard);
   return (
@@ -38,6 +41,9 @@ function CheckinForm({ b, onDone, busy }) {
         <Field label="สัญชาติ" value={f.nation} onChange={set('nation')} />
       </div>
       {idWarn && <span className="sm" style={{ color: 'var(--danger)' }}>เลขบัตรประชาชนไม่ผ่านการตรวจหลักสุดท้าย</span>}
+      <span className="lbl">รูปบัตรประชาชน / พาสปอร์ต <span className="muted sm">(ไม่บังคับ · สูงสุด {ID_MAX} รูป · มือถือถ่ายจากกล้องได้เลย)</span></span>
+      <IdThumbs items={f.idPhotos.map((src, k) => ({ key: k, src }))} onOpen={onView} onDel={(k) => setF({ ...f, idPhotos: f.idPhotos.filter((_, i) => i !== k) })} />
+      <IdPhotoAdd left={ID_MAX - f.idPhotos.length} onAdd={(v) => setF((o) => ({ ...o, idPhotos: [...o.idPhotos, ...v].slice(0, ID_MAX) }))} label={f.idPhotos.length ? '+ เพิ่มรูป' : 'ถ่าย / เลือกรูปบัตร'} />
       {b.due > 0 && can(user, 'payments') && <>
         <Check label={`รับชำระยอดคงเหลือ ${money(b.due)} ตอนนี้`} checked={f.payNow} onChange={set('payNow')} />
         {f.payNow && <Radios name="pm" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}
@@ -178,6 +184,14 @@ export default function BookingModal({ id, onClose, onChanged }) {
             <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
             {b.notify?.line && b.notify.lineName && <KV k="LINE"><LineProfile name={b.notify.lineName} pic={b.notify.linePic} /></KV>}
             <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
+            {(b.idPhotos.length > 0 || (manage && b.status !== 'cancelled')) && <KV k={'รูปบัตร' + (b.idPhotos.length ? ` (${b.idPhotos.length})` : '')}>
+              <div className="stack-sm" style={{ justifyItems: 'end' }}>
+                {b.idPhotos.length ? <IdThumbs items={b.idPhotos.map((p) => ({ key: p.id, src: p.src }))} onOpen={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} disabled={busy}
+                  onDel={manage ? (pid) => { if (window.confirm('ลบรูปบัตรนี้?')) run(() => ownerApi.delIdPhoto(b.id, pid)); } : null} /> : <span className="muted">ยังไม่มี</span>}
+                {manage && <IdPhotoAdd left={b.idPhotoMax - b.idPhotos.length} disabled={busy} label="+ เพิ่มรูปบัตร"
+                  onAdd={async (v) => { for (const p of v) if (!(await run(() => ownerApi.addIdPhoto(b.id, p)))) break; }} />}
+              </div>
+            </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
             {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{b.status === 'cancelled' ? <><s className="muted">{money(b.paid)}</s> <span className="muted sm">ยกเลิก · ไม่นับยอด</span></> : money(b.paid)}</KV>
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
@@ -210,7 +224,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           ))}</tbody></table></div>
           {canAssign && rooms && <button className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกการเปลี่ยนห้อง</button>}
         </form>
-        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkin(b.id, f))} />}
+        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => run(() => ownerApi.checkin(b.id, f))} />}
         {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
         <div className="row">
           {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm')}>ยืนยันได้รับเงินแล้ว</button>}
@@ -283,7 +297,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           </div>
         )) : <div className="empty">ยังไม่มีข้อความ</div>}
       </div>}
-      {view && <SlipView src={view} onClose={() => setView(null)} />}
+      {view && <SlipView src={view.src || view} title={view.title} onClose={() => setView(null)} />}
     </Modal>
   );
 }

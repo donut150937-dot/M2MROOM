@@ -115,6 +115,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .pday.on.rcl,.pday.on.rbk{background:var(--ink);border-color:var(--ink)}.pday.on .tag{color:#ddd}
 .rclose{color:#B02A25;font-weight:600}
 .slipset{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start}.slipset .slipbtn{padding:0;height:auto;flex-direction:column;gap:2px;align-items:flex-start}.slipset .slipbtn:first-child{flex:1 1 100%}
+.idthumbs{display:flex;flex-wrap:wrap;gap:8px}.idthumb{position:relative;display:inline-block}.idthumb>.btn:first-child{padding:0;min-height:0;height:auto;border:1px solid var(--soft);border-radius:8px;overflow:hidden}.idthumb img{display:block;width:96px;height:64px;object-fit:cover}.idthumb .idx{position:absolute;top:-8px;right:-8px;min-height:22px;width:22px;padding:0;border-radius:50%;background:#fff;border:1px solid var(--soft);color:var(--danger);font-weight:700;line-height:1}
 .lg{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:4px}
 @media (max-width:520px){.pday{min-height:54px}.pday .pr{font-size:12px}}
 /* room-number chips, cart, messages */

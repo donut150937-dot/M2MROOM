@@ -16,6 +16,7 @@ import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docTitle } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
+import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
 
 const r = Router();
@@ -284,6 +285,8 @@ async function detail(req, b) {
   out.messages = await prisma.outboxMessage.findMany({ where: { tenantId: req.tenant.id, code: b.code }, orderBy: { ts: 'desc' } });
   out.docs = (b.docs || []).map((d) => ({ ...d, title: docTitle(d.type, d.vat) }));
   out.invoiceVat = settingsOf(req.tenant).invoice.vat;
+  out.idPhotos = await listIdPhotos(prisma, b.id); // รูปบัตร/พาสปอร์ต (เฉพาะหน้ารายละเอียด)
+  out.idPhotoMax = ID_PHOTO_MAX;
   return out;
 }
 const save = (b, data) => prisma.booking.update({ where: { id: b.id }, data, include: { items: { orderBy: { sort: 'asc' } } } });
@@ -358,6 +361,10 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
   const idType = d.idType === 'passport' ? 'passport' : 'thai';
   const idErr = idCheck(idType, d.idcard);
   if (idErr) throw bad(idErr);
+  // รูปบัตร/พาสปอร์ต (ไม่บังคับ) — ตรวจก่อนบันทึกการเช็คอิน
+  const photos = (Array.isArray(d.idPhotos) ? d.idPhotos : []).filter(Boolean);
+  if (photos.length > ID_PHOTO_MAX) throw bad(`แนบรูปบัตรได้ไม่เกิน ${ID_PHOTO_MAX} รูป`);
+  const parsed = photos.map(parseIdPhoto);
   const ctx = await loadCtx(prisma, req.tenant.id);
   await autoAssign(ctx, b);
   const pays = [...(b.pays || [])];
@@ -371,8 +378,9 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
     status: 'checked_in', pays, keyDep, idType,
     idcard: idType === 'thai' ? String(d.idcard).replace(/\D/g, '') : str(d.idcard, 20).toUpperCase(),
     idname: str(d.idname || b.name, 120), nation: str(d.nation || 'ไทย', 60),
-    hist: histAdd(b, req.user, 'เช็คอิน'),
+    hist: histAdd(b, req.user, 'เช็คอิน' + (parsed.length ? ` · แนบรูปบัตร ${parsed.length} รูป` : '')),
   });
+  if (parsed.length) await addIdPhotos(prisma, req.tenant.id, b.id, parsed, req.user.name);
   const rooms = upd.items.map((i) => roomNo(ctx, i.roomId)).join(', ');
   res.json({ message: `เช็คอินแล้ว · ห้อง ${rooms}` + (keyDep?.status === 'held' ? ` · รับ${keyDep.label} ${money(keyDep.amount)}` : ''), booking: await detail(req, upd) });
 }));
@@ -393,6 +401,23 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
   }
   const upd = await save(b, { status: 'checked_out', pays, keyDep, hist: histAdd(b, req.user, 'เช็คเอาท์' + extra) });
   res.json({ message: 'เช็คเอาท์แล้ว' + extra + (needRefund(upd) ? ` · ยังถือ${keyDep.label}ไว้` : '') + (balanceDue(upd) ? ' · ยังค้างชำระ ' + money(balanceDue(upd)) : ''), booking: await detail(req, upd) });
+}));
+
+// รูปบัตร/พาสปอร์ต: เพิ่ม / ลบ ภายหลัง
+r.post('/bookings/:id/id-photos', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req);
+  const p = parseIdPhoto(req.body?.photo);
+  if ((await countIdPhotos(prisma, b.id)) >= ID_PHOTO_MAX) throw bad(`แนบรูปบัตรได้ไม่เกิน ${ID_PHOTO_MAX} รูป`);
+  await addIdPhotos(prisma, req.tenant.id, b.id, [p], req.user.name);
+  const upd = await save(b, { hist: histAdd(b, req.user, 'แนบรูปบัตร/พาสปอร์ต') });
+  res.json({ message: 'บันทึกรูปบัตรแล้ว', booking: await detail(req, upd) });
+}));
+r.delete('/bookings/:id/id-photos/:pid', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req);
+  const n = await prisma.idPhoto.deleteMany({ where: { id: String(req.params.pid), bookingId: b.id, tenantId: req.tenant.id } });
+  if (!n.count) throw notFound('ไม่พบรูปบัตร');
+  const upd = await save(b, { hist: histAdd(b, req.user, 'ลบรูปบัตร/พาสปอร์ต') });
+  res.json({ message: 'ลบรูปบัตรแล้ว', booking: await detail(req, upd) });
 }));
 
 // คืนเงินประกันภายหลังเช็คเอาท์ / ยกเลิก

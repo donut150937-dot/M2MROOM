@@ -65,6 +65,7 @@ model Tenant {
   prices     PriceOverride[]
   blocks     Block[]
   roomBlocks RoomBlock[]
+  idPhotos   IdPhoto[]
   bookings   Booking[]
   payments   SubscriptionPayment[]
   holds      Hold[]
@@ -128,6 +129,22 @@ model PriceOverride {
 
 // ปิดขายหมวดห้องรายวัน
 // ปิดห้องรายห้องเป็นรายวัน (เช่น ซ่อมแซม / เจ้าของใช้เอง) — ห้องนี้จะไม่ถูกขาย/จัดให้แขกในคืนนั้น
+// รูปบัตรประชาชน / พาสปอร์ตของผู้เข้าพัก (ข้อมูลส่วนบุคคล — ส่งให้เฉพาะพนักงานในหน้ารายละเอียดการจอง ไม่ส่งให้ลูกค้า)
+model IdPhoto {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  bookingId String
+  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
+  by        String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([bookingId])
+  @@index([tenantId])
+}
+
 model RoomBlock {
   id       String @id @default(cuid())
   tenantId String
@@ -189,7 +206,8 @@ model Booking {
   createdAt    String // YYYY-MM-DD
   createdTs    DateTime @default(now())
 
-  items BookingItem[]
+  items    BookingItem[]
+  idPhotos IdPhoto[]
 
   @@unique([tenantId, code])
   @@index([tenantId, status])

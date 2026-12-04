@@ -53,12 +53,14 @@
 | POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) · `kdPay:true` = รับเงินประกันพร้อมกัน (สลิปโอนเก็บกับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง) |
 | POST | `/bookings/:id/op` | bookings_manage / bookings_cancel | `{op: confirm \| badslip \| cancel}` |
 | PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{roomIds:[]}` |
-| POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm}` |
+| POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm,idPhotos?:[dataUrl]}` (รูปบัตร ไม่บังคับ สูงสุด 4) |
 | POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` |
 | POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
 | POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
 | POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
 | PUT | `/bookings/:id/refund-acc` | bookings_manage | เพิ่ม/แก้บัญชีโอนคืนเงินประกัน `{bank,no,name}` (ว่างทั้งหมด = ลบ) · Walk-in ส่ง `refundAcc` ได้ (ไม่บังคับ) |
+| POST | `/bookings/:id/id-photos` | bookings_manage | เพิ่มรูปบัตร/พาสปอร์ต `{photo: dataUrl}` (JPG/PNG/WEBP · สูงสุด 4 รูปต่อการจอง) · รายละเอียดการจองส่ง `idPhotos:[{id,src,by,at}]` เฉพาะพนักงาน |
+| DELETE | `/bookings/:id/id-photos/:pid` | bookings_manage | ลบรูปบัตร |
 | GET | `/availability?ci&co` | bookings_manage | ห้องว่างสำหรับ Walk-in |
 | GET/POST | `/room-types` | admin | รายการ / เพิ่มหมวดห้อง (+ `numbers: "101-105"`) |
 | PUT/DELETE | `/room-types/:id` | admin | แก้ไข / ลบ |
