@@ -1,5 +1,5 @@
 // คัดลอกสถานะห้องรายห้องของวันที่เลือก เป็นข้อความส่ง LINE ให้ทีมงาน
-// ตัวอย่าง:  ห้อง 101 = ว่าง  /  ห้อง 102 = คุณสมชาย 0812345678 (3/12/2569 - 5/12/2569)
+// ตัวอย่าง:  ห้อง 101 = ว่าง  /  ห้อง 102 = สมชาย ใจดี 5/12/2569  (ชื่อ + วันเช็คเอาท์ สั้นพอไม่ขึ้นบรรทัดใหม่ใน LINE)
 import { useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
@@ -8,15 +8,12 @@ import { Modal, Field, Check, Loading, copyText } from '../../components/ui.jsx'
 import { todayIso, WD, parse } from '../../utils/format.js';
 
 const dmy = (iso) => { const [y, m, d] = iso.split('-'); return `${+d}/${+m}/${+y + 543}`; };
-const NOTE = { pending_payment: 'รอชำระ', paid_review: 'รอตรวจสลิป', confirmed: '', checked_in: 'เข้าพักอยู่', checked_out: 'เช็คเอาท์แล้ว' };
 
 function buildText(data, opt) {
   const d = data.date;
   const L = [`สถานะห้อง ${WD[parse(d).getDay()]} ${dmy(d)}`, `ว่าง ${data.free}/${data.total} ห้อง · มีลูกค้า ${data.occupied} ห้อง`];
-  const who = (b) => {
-    const tags = [b.checkin === d ? 'เข้าวันนี้' : '', NOTE[b.status]].filter(Boolean).join(', ');
-    return `${b.name}${opt.phone && b.phone ? ' ' + b.phone : ''} (${dmy(b.checkin)} - ${dmy(b.checkout)})${tags ? ' · ' + tags : ''}`;
-  };
+  // ชื่อ + วันเช็คเอาท์ (เบอร์โทรเลือกแสดงได้)
+  const who = (b) => `${b.name}${opt.phone && b.phone ? ' ' + b.phone : ''} ${dmy(b.checkout)}`;
   for (const t of data.types) {
     const rooms = t.rooms.filter((z) => !opt.freeOnly || z.state === 'free');
     if (!rooms.length && !(t.unassigned.length && !opt.freeOnly)) continue;
@@ -32,7 +29,7 @@ function buildText(data, opt) {
 export default function RoomStatusCopy({ onClose }) {
   const toast = useToast();
   const [d, setD] = useState(todayIso());
-  const [opt, setOpt] = useState({ phone: true, freeOnly: false });
+  const [opt, setOpt] = useState({ phone: false, freeOnly: false });
   const { data, error } = useLoad(() => ownerApi.roomStatus(d), [d]);
   const text = data ? buildText(data, opt) : '';
   return (
