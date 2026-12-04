@@ -165,21 +165,21 @@ export default function BookingModal({ id, onClose, onChanged }) {
         <div className="row" style={{ gap: 8 }}><BkPill status={b.status} /><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></div>
         <div className="row" style={{ gap: 6 }}>
           {b.due > 0 && b.status !== 'cancelled' && <span className="pill st-ending">ค้างชำระ {money(b.due)}</span>}
-          {kd.amount > 0 && <span className={'pill ' + (kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {KD[kd.status]}</span>}
+          {kd.amount > 0 && <span className={'pill ' + (b.status === 'cancelled' ? 'bk-checked_out' : kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {b.status === 'cancelled' ? 'ยกเลิก · ถือว่าคืนแล้ว' : KD[kd.status]}</span>}
         </div>
       </div>
       <div className="mtabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'info' && <>
         {b.status === 'pending_payment' && b.holdUntil && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0 }}><span>ล็อกห้องรอลูกค้าชำระ ถ้าไม่แนบสลิปภายใน {hhmm(b.holdUntil)} น. ระบบยกเลิกอัตโนมัติ</span><b style={{ fontSize: 20 }}><Countdown until={b.holdUntil} /></b></div>}
-        {b.status === 'cancelled' && b.cancelReason && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>ยกเลิก: {b.cancelReason}</div>}
+        {b.status === 'cancelled' && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0, display: 'block' }}>{b.cancelReason ? <><b>ยกเลิก:</b> {b.cancelReason}<br /></> : null}การจองที่ยกเลิกไม่นับในยอดสรุปทุกรายการ (รายได้ · รับเงินจริง · เงินประกัน) — ถือว่าคืนเงินทั้งหมดแล้ว</div>}
         <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
           <div style={{ flex: '2 1 260px' }}>
             <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
             {b.notify?.line && b.notify.lineName && <KV k="LINE"><LineProfile name={b.notify.lineName} pic={b.notify.linePic} /></KV>}
             <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
-            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}</KV>
+            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{b.status === 'cancelled' ? <><s className="muted">{money(b.paid)}</s> <span className="muted sm">ยกเลิก · ไม่นับยอด</span></> : money(b.paid)}</KV>
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}

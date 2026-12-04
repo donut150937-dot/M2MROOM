@@ -31,7 +31,8 @@ export function paidSummary(b) {
   const room = paidSum(b);
   return { room, kd, all: room + kd, due: balanceDue(b), label: (b.keyDep && b.keyDep.label) || 'เงินประกัน' };
 }
-export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && (b.status === 'checked_out' || b.status === 'cancelled');
+// การจองที่ยกเลิก = ถือว่าคืนเงินทั้งหมด ไม่นับในยอดสรุปใด ๆ (เช่น พนักงานจองผิด) จึงไม่ขึ้นรายการรอคืนเงินประกัน
+export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && b.status === 'checked_out';
 
 // ---------- ส่วนลด (Walk-in: Admin ให้ได้เป็น % หรือ บาท/ห้อง/คืน) ----------
 export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
@@ -45,7 +46,7 @@ export function calcDiscount(input, sub, nights, rooms) {
 
 // ---------- การชำระเงิน ----------
 export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
-export const balanceDue = (b) => Math.max(0, b.total - paidSum(b));
+export const balanceDue = (b) => (b.status === 'cancelled' ? 0 : Math.max(0, b.total - paidSum(b)));
 export function payRec(amount, method, kind = 'counter', slip = null) {
   return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}) };
 }
