@@ -1,12 +1,13 @@
 // แผ่นเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี (ขนาด A4 สำหรับพิมพ์หรือบันทึกเป็น PDF)
+// ไม่แสดงเงินประกัน (ค่าประกันกุญแจ) ในใบเสร็จ — เป็นเงินมัดจำที่คืนลูกค้า ไม่ใช่ค่าบริการ
 // ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
-import { th, fmt2, vatSplit, bahtText, PM, KD, kdBreak, discText } from '../utils/format.js';
+import { th, fmt2, vatSplit, bahtText, PM, discText } from '../utils/format.js';
 import { PLATFORM, DOMAIN } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
 export default function DocSheet({ view }) {
   const { doc: d, seller: s, booking: b } = view;
-  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {}, kd = b.keyDep || { amount: 0 };
+  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {};
   return (
     <div className="docsheet">
       <div className="dh">
@@ -55,13 +56,6 @@ export default function DocSheet({ view }) {
         {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} ({PM[p.method] || p.method})</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
         {b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
       </div>
-      {kd.amount > 0 && (
-        <div className="dnote">
-          {kd.label || 'เงินประกัน'} {fmt2(kd.amount)} บาท{(kd.items || []).length > 1 && ` (${kdBreak(kd.items, b.items.length)})`} — ไม่รวมในยอดข้างต้น (เงินมัดจำ คืนเมื่อเช็คเอาท์) · สถานะ: {KD[kd.status]}
-          {kd.refund && !kd.refund.forfeit && ` · คืน ${fmt2(kd.refund.amount)} บาท เมื่อ ${th(kd.refund.at)} (${PM[kd.refund.method]})`}
-          {kd.refund?.forfeit && ` · ไม่คืน เนื่องจาก${kd.refund.reason}`}
-        </div>
-      )}
       {/* ลงชื่อผู้ออกบิลอย่างเดียว ชิดล่างซ้ายของหน้า A4 เสมอ */}
       <div className="dsign">
         <div className="dsl"><span className="dslb">ลงชื่อ</span><span className="dline" /> ผู้ออกบิล</div>

@@ -50,7 +50,7 @@ export function docView(tenant, ctx, b, no) {
     },
     booking: {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights,
-      total: b.total, discount: b.discount || null, paid: paidSum(b), due: balanceDue(b), pays: b.pays || [], keyDep: b.keyDep,
+      total: b.total, discount: b.discount || null, paid: paidSum(b), due: balanceDue(b), pays: b.pays || [],
       items: b.items.map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
     },
   };
