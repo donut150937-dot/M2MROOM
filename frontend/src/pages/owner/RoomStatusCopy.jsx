@@ -1,5 +1,5 @@
 // คัดลอกสถานะห้องรายห้องของวันที่เลือก เป็นข้อความส่ง LINE ให้ทีมงาน
-// ตัวอย่าง:  ห้อง 101 = ว่าง  /  ห้อง 102 = สมชาย ใจดี 5/12/2569  (ชื่อ + วันเช็คเอาท์ สั้นพอไม่ขึ้นบรรทัดใหม่ใน LINE)
+// ตัวอย่าง:  ห้อง 101 = ว่าง  /  ห้อง 102 = สมชาย 5/12/2569  (ชื่อ ไม่มีนามสกุล + วันเช็คเอาท์ สั้นพอไม่ขึ้นบรรทัดใหม่ใน LINE)
 import { useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
@@ -7,13 +7,21 @@ import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, Field, Check, Loading, copyText } from '../../components/ui.jsx';
 import { todayIso, WD, parse } from '../../utils/format.js';
 
+// ชื่อเท่านั้น (ไม่มีนามสกุล): ตัดคำนำหน้า นาย/นาง/คุณ/Mr. ออก · ชื่อบริษัท/หน่วยงานแสดง 2 คำแรก (ไม่เอาวงเล็บ)
+const HONOR = /^(นางสาว|นาย|นาง|น\.ส\.|คุณ|ด\.ช\.|ด\.ญ\.|mr\.?|mrs\.?|ms\.?|miss|dr\.?)(\s+|(?<=\.))/i;
+const ORG = /^(บริษัท|บจก\.?|หจก\.?|ห้างหุ้นส่วน|โรงเรียน|มหาวิทยาลัย|สำนักงาน|กรม|มูลนิธิ|สมาคม|co\.?|company)(\s|$)/i;
+function firstName(n) {
+  const full = String(n || '').replace(/\s+/g, ' ').trim();
+  if (ORG.test(full)) return full.split(' (')[0].split(' ').slice(0, 2).join(' ');
+  return full.replace(HONOR, '').trim().split(' ')[0] || full;
+}
 const dmy = (iso) => { const [y, m, d] = iso.split('-'); return `${+d}/${+m}/${+y + 543}`; };
 
 function buildText(data, opt) {
   const d = data.date;
   const L = [`สถานะห้อง ${WD[parse(d).getDay()]} ${dmy(d)}`, `ว่าง ${data.free}/${data.total} ห้อง · มีลูกค้า ${data.occupied} ห้อง`];
-  // ชื่อ + วันเช็คเอาท์ (เบอร์โทรเลือกแสดงได้)
-  const who = (b) => `${b.name}${opt.phone && b.phone ? ' ' + b.phone : ''} ${dmy(b.checkout)}`;
+  // ชื่อ (ไม่มีนามสกุล) + วันเช็คเอาท์ (เบอร์โทรเลือกแสดงได้)
+  const who = (b) => `${firstName(b.name)}${opt.phone && b.phone ? ' ' + b.phone : ''} ${dmy(b.checkout)}`;
   for (const t of data.types) {
     const rooms = t.rooms.filter((z) => !opt.freeOnly || z.state === 'free');
     if (!rooms.length && !(t.unassigned.length && !opt.freeOnly)) continue;

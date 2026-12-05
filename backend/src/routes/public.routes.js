@@ -7,7 +7,7 @@ import { settingsOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
-import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr } from '../services/bookings.js';
+import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
@@ -168,7 +168,8 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   const { ci, co } = d, g = int(d.guests, 1), holdKey = str(d.holdKey, 64);
   const err = searchErr(s, ci, co);
   if (err) throw bad(err);
-  const name = str(d.name, 120), phone = str(d.phone, 30), email = str(d.email, 120);
+  const gn = guestName(d, true), name = gn.name, phone = str(d.phone, 30), email = str(d.email, 120);
+  if (gn.err) throw bad(gn.err);
   if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรศัพท์');
   const hold = await prisma.hold.findUnique({ where: { key: holdKey } });
   if (!hold || hold.tenantId !== t.id || hold.until <= new Date()) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true });

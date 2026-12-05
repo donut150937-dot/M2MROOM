@@ -10,7 +10,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -537,7 +537,8 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   const t = req.tenant, s = settingsOf(t), d = req.body || {};
   const { ci, co } = d;
   if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก/ออกให้ถูกต้อง');
-  const name = str(d.name, 120), phone = str(d.phone, 30);
+  const gn = guestName(d), name = gn.name, phone = str(d.phone, 30);
+  if (gn.err) throw bad(gn.err);
   if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรของแขก');
   const ids = [...new Set((d.roomIds || []).map(String))];
   if (!ids.length) throw bad('เลือกห้องอย่างน้อย 1 ห้อง');

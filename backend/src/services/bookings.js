@@ -52,6 +52,14 @@ export function payRec(amount, method, kind = 'counter', slip = null) {
 }
 
 // ---------- ประวัติการทำรายการ (ใครทำอะไร) ----------
+// ชื่อผู้จอง: ฟอร์มส่งแยก fname (ชื่อ) / lname (นามสกุล) → เก็บรวมเป็น name "ชื่อ นามสกุล" · รองรับ name แบบเดิม
+export function guestName(d, needLast = false) {
+  const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (d.fname === undefined && d.lname === undefined) return { name: clean(d.name).slice(0, 120), err: '' };
+  const f = clean(d.fname), l = clean(d.lname);
+  return { name: [f, l].filter(Boolean).join(' '), err: !f ? 'กรอกชื่อ' : needLast && !l ? 'กรอกนามสกุล' : '' };
+}
+
 export function histAdd(b, user, text) {
   return [{ at: today(), time: hhmm(new Date()), by: (user && user.name) || 'ระบบ', text }, ...(b.hist || [])];
 }

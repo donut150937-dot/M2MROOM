@@ -20,7 +20,7 @@ export default function WalkInModal({ onClose, onCreated }) {
   const isAdmin = can(user, 'admin');
   const d = todayIso(), yday = addDays(d, -1);
   // 00:00–05:59 ลูกค้าที่มาตอนนี้ส่วนใหญ่พัก "คืนเมื่อวาน" (เช็คเอาท์วันนี้) จึงตั้งค่าเริ่มต้นให้
-  const [f, setF] = useState({ ci: new Date().getHours() < 6 ? yday : d, co: new Date().getHours() < 6 ? d : addDays(d, 1), name: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
+  const [f, setF] = useState({ ci: new Date().getHours() < 6 ? yday : d, co: new Date().getHours() < 6 ? d : addDays(d, 1), fname: '', lname: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
   const [dep, setDep] = useState({ mode: 'pct', pct: defPct, amt: '' }); // mode: pct = คิดจาก % · amt = กรอกจำนวนเงินเอง
   const [types, setTypes] = useState(null);
   const [kd, setKd] = useState(null); // { label, items } เงินประกันต่อห้อง จากตั้งค่าที่พัก
@@ -86,7 +86,8 @@ export default function WalkInModal({ onClose, onCreated }) {
           ))}
         </div>
         <div className="grid">
-          <Field label="ชื่อแขก" value={f.name} onChange={set('name')} required />
+          <Field label="ชื่อ" value={f.fname} onChange={set('fname')} required autoComplete="off" />
+          <Field label="นามสกุล (ไม่บังคับ)" value={f.lname} onChange={set('lname')} autoComplete="off" />
           <Field label="เบอร์โทร" type="tel" value={f.phone} onChange={set('phone')} required />
           <Field label="อีเมล (ไม่บังคับ)" type="email" value={f.email} onChange={set('email')} />
         </div>

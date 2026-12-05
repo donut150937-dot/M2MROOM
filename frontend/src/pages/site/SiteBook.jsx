@@ -25,7 +25,7 @@ export default function SiteBook() {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState(null);
-  const [f, setF] = useState({ name: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } });
+  const [f, setF] = useState({ fname: '', lname: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
@@ -107,7 +107,8 @@ export default function SiteBook() {
       <form className="row" style={{ alignItems: 'flex-start', gap: 24 }} onSubmit={submit}>
         <div className="stack" style={{ flex: '999 1 480px', minWidth: 0 }}>
           <div className="card stack"><h2 style={{ fontSize: 20 }}>ข้อมูลผู้จอง</h2>
-            <div className="grid"><Field label="ชื่อ-นามสกุล" value={f.name} onChange={set('name')} required /><Field label="เบอร์โทรศัพท์ (ใช้ค้นหาการจอง)" type="tel" value={f.phone} onChange={set('phone')} required /></div>
+            <div className="grid"><Field label="ชื่อ" value={f.fname} onChange={set('fname')} required autoComplete="given-name" /><Field label="นามสกุล" value={f.lname} onChange={set('lname')} required autoComplete="family-name" /></div>
+            <div className="grid"><Field label="เบอร์โทรศัพท์ (ใช้ค้นหาการจอง)" type="tel" value={f.phone} onChange={set('phone')} required /></div>
             <Field label="อีเมล" type="email" value={f.email} onChange={set('email')} />
             <Area label="คำขอพิเศษ" value={f.note} onChange={set('note')} placeholder="เช่น ขอห้องติดกัน, มาถึงดึก" />
           </div>
@@ -154,7 +155,7 @@ export default function SiteBook() {
                 </div>
               </div>
             ) : <p className="muted">ที่พักจะติดต่อกลับเพื่อแจ้งช่องทางชำระ</p>}
-            <SlipInput value={slip} onChange={setSlip} demo={{ amount: quote.payNow, from: f.name || 'ผู้จอง', to: site.name }} />
+            <SlipInput value={slip} onChange={setSlip} demo={{ amount: quote.payNow, from: [f.fname, f.lname].filter(Boolean).join(' ') || 'ผู้จอง', to: site.name }} />
             {kd.amount > 0 && <div className="banner" style={{ background: '#FBF3E4', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>{kd.label} รวม {money(kd.amount)}</b> ({kdBreak(kd.items, quote.lines.length)}) {kd.online ? <b>รวมอยู่ในยอดที่ต้องโอนตอนนี้แล้ว</b> : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน'} และได้รับคืนหลังเช็คเอาท์</div>}
             <p className="muted sm">ยังไม่สะดวกแนบตอนนี้? กดจองได้ แล้วแนบสลิปผ่านลิงก์ที่ส่งให้ ภายในเวลาที่ล็อกห้องไว้</p>
           </div>
