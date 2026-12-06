@@ -49,9 +49,12 @@ export default function WalkInModal({ onClose, onCreated }) {
   // ฐานคิด % = ค่าห้อง + เงินประกัน (ถ้ารับพร้อมกัน) เช่น 1,200 + 200 = 1,400 → 50% = 700
   const base = total + (kdTake ? kdAmt : 0);
   const want = Math.min(base, Math.max(0, dep.mode === 'pct' ? Math.round((base * (+dep.pct || 0)) / 100) : +dep.amt || 0));
-  // เก็บเงินประกันให้ครบก่อน ที่เหลือเป็นค่าห้อง (ยอดต่ำสุด = เงินประกัน)
-  const recv = kdTake ? Math.max(kdAmt, want) : want;
-  const paid = recv - (kdTake ? kdAmt : 0); // ส่วนที่เป็นค่าห้อง
+  // ยังไม่รับเงินเลย (0) = ยังไม่เก็บเงินประกัน → ค้างจ่ายทั้งค่าห้องและเงินประกัน
+  // ถ้ารับเงิน: เก็บเงินประกันให้ครบก่อน ที่เหลือเป็นค่าห้อง (ยอดต่ำสุด = เงินประกัน)
+  const kdGet = kdTake && want > 0;
+  const recv = kdGet ? Math.max(kdAmt, want) : want;
+  const paid = recv - (kdGet ? kdAmt : 0); // ส่วนที่เป็นค่าห้อง
+  const owe = total - paid + (kdAmt > 0 && !kdGet ? kdAmt : 0); // ค้างจ่ายทั้งหมด
   const pctNow = base ? Math.round((recv / base) * 100) : +dep.pct || 0;
 
   const submit = async (e) => {
@@ -59,7 +62,7 @@ export default function WalkInModal({ onClose, onCreated }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !window.confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)')) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdTake, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -126,8 +129,9 @@ export default function WalkInModal({ onClose, onCreated }) {
             <Field label="หรือกรอกจำนวนเงิน (บาท)" type="number" min={0} max={base || undefined} value={dep.mode === 'amt' ? dep.amt : recv || ''} placeholder="0" onChange={(e) => setDep({ ...dep, mode: 'amt', amt: e.target.value })} />
           </div>
           <div className="kv"><b>รับตอนนี้</b><b style={{ color: 'var(--brand)', fontSize: 18 }}>{money(recv)}{base > 0 && ` (${pctNow}%)`}</b></div>
-          {kdTake && <div className="muted sm" style={{ textAlign: 'right' }}>= {kd.label} {money(kdAmt)} + ค่าห้อง {money(paid)}{want < kdAmt ? ` · ยอดต่ำสุดคือ${kd.label}` : ''}</div>}
-          <div className="kv"><span className="muted">คงเหลือค่าห้อง ชำระตอนเช็คอิน</span><span>{money(total - paid)}</span></div>
+          {kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= {kd.label} {money(kdAmt)} + ค่าห้อง {money(paid)}{want < kdAmt ? ` · ยอดต่ำสุดคือ${kd.label}` : ''}</div>}
+          <div className="kv" style={owe > 0 ? { color: '#A35A00', fontWeight: 600 } : undefined}><span>ค้างจ่าย ชำระตอนเช็คอิน</span><span>{money(owe)}</span></div>
+          {owe > 0 && kdAmt > 0 && !kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= ค่าห้อง {money(total - paid)} + {kd.label} {money(kdAmt)}{kdTake ? ' · ยังไม่รับเงิน จึงยังไม่เก็บ' + kd.label : ''}</div>}
           {recv > 0 && <>
             <span className="lbl">ช่องทางชำระ</span>
             <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['transfer', 'โอนเงิน'], ['cash', 'เงินสด'], ['card', 'บัตร']]} />

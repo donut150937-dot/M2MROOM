@@ -6,14 +6,13 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { BkPill, Icon, Loading, ErrorBox, Pager, copyText } from '../../components/ui.jsx';
-import { th, thShort, money } from '../../utils/format.js';
+import { th, thShort, money, dueBreak } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 import BookingModal from './BookingModal.jsx';
 import WalkInModal from './WalkInModal.jsx';
 import RevenueCard from './RevenueCard.jsx';
 
-// เงินที่ต้องเก็บจากแขก: ยอดค้างชำระ + เงินประกันที่ยังไม่ได้รับ (เก็บตอนเช็คอิน)
-const kdToCollect = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' ? b.keyDep.amount : 0);
+// ยอดค้างจ่าย = ค่าห้อง + เงินประกันที่ยังไม่เก็บ (dueAll จาก API)
 const sumBy = (list, f) => list.reduce((a, b) => a + f(b), 0);
 
 const typesTxt = (b) => { const m = {}; b.items.forEach((i) => { m[i.typeName] = (m[i.typeName] || 0) + 1; }); return Object.entries(m).map(([k, v]) => k + (v > 1 ? ' ×' + v : '')).join(', '); };
@@ -47,16 +46,16 @@ export default function Dashboard() {
   if (!d) return <Loading />;
   const t = ov.tenant, link = `https://${t.slug}.${DOMAIN}`;
   const refresh = () => { reload({ silent: true }); reloadOverview(); };
-  const dueIn = d.arrivals.filter((b) => b.due > 0), dueOut = d.departures.filter((b) => b.due > 0);
-  const kdIn = sumBy(d.arrivals, kdToCollect);
+  const dueIn = d.arrivals.filter((b) => b.dueAll > 0), dueOut = d.departures.filter((b) => b.dueAll > 0);
+  const kdIn = sumBy(dueIn, (b) => b.kdDue || 0);
   const rows = (list, empty, kind) => <PagedList list={list} empty={empty} render={(b) => (
     <button key={b.id} className="dl" onClick={() => setOpen(b.id)}>
       <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span>
       <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><b>{b.name}</b><span className="muted sm" style={{ display: 'block' }}>{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? 'ออก ' + thShort(b.checkout) : 'เข้า ' + thShort(b.checkin)}</span></span>
       <span className="stack-sm" style={{ justifyItems: 'end', gap: 4 }}>
         <BkPill status={b.status} />
-        {b.due > 0 && <span className="pill st-ending">ค้างชำระ {money(b.due)}</span>}
-        {kind === 'out' && kdToCollect(b) > 0 && <span className="muted sm">+ {b.keyDep.label} {money(kdToCollect(b))}</span>}
+        {b.dueAll > 0 && <span className="pill st-ending" title={dueBreak(b) || undefined}>ค้างชำระ {money(b.dueAll)}</span>}
+        {b.kdDue > 0 && <span className="muted sm">{dueBreak(b)}</span>}
       </span>
     </button>
   )} />;
@@ -70,7 +69,7 @@ export default function Dashboard() {
         </div>
       )}
       <div className="grid-s" style={{ marginBottom: 18 }}>
-        <div className="card kpi"><span className="muted">เช็คอินวันนี้</span><span className="v">{d.arrivals.length}</span><span className="muted sm">{d.arrivals.reduce((a, b) => a + b.items.length, 0)} ห้อง</span>{dueIn.length > 0 && <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ค้างชำระ {money(sumBy(dueIn, (b) => b.due))}</span>}</div>
+        <div className="card kpi"><span className="muted">เช็คอินวันนี้</span><span className="v">{d.arrivals.length}</span><span className="muted sm">{d.arrivals.reduce((a, b) => a + b.items.length, 0)} ห้อง</span>{dueIn.length > 0 && <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ค้างชำระ {money(sumBy(dueIn, (b) => b.dueAll))}</span>}</div>
         <div className="card kpi"><span className="muted">เช็คเอาท์วันนี้</span><span className="v">{d.departures.length}</span><span className="muted sm">{d.departures.reduce((a, b) => a + b.items.length, 0)} ห้อง</span></div>
         <div className="card kpi"><span className="muted">ห้องที่มีแขกคืนนี้</span><span className="v">{d.occupied}/{d.roomsTotal}</span><span className="muted sm">{d.roomsTotal ? Math.round((d.occupied / d.roomsTotal) * 100) : 0}%</span></div>
         <Link className="card kpi" to="/app/bookings?f=refund" style={{ textDecoration: 'none', color: 'inherit' }}><span className="muted">รอคืนเงินประกัน</span><span className="v" style={{ color: '#7a4a00' }}>{d.refundCount}</span><span className="sm" style={{ color: 'var(--brand)' }}>{money(d.refundAmount)}</span></Link>
@@ -78,9 +77,9 @@ export default function Dashboard() {
       </div>
       <div className="grid" style={{ marginBottom: 18, gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
         <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คอินวันนี้ ({d.arrivals.length})</h3><Link className="sm" to={`/app/bookings?view=day&d=${d.today}`}>ดูทั้งหมด</Link></div>
-          {dueIn.length > 0 && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>ค้างชำระ {dueIn.length} การจอง · รวม {money(sumBy(dueIn, (b) => b.due))}</b> — เก็บเงินให้ครบตอนเช็คอิน{kdIn > 0 ? ` · เงินประกันที่ต้องเก็บอีก ${money(kdIn)}` : ''}</div>}{rows(d.arrivals, 'ไม่มีแขกเช็คอินวันนี้', 'out')}</div>
+          {dueIn.length > 0 && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>ค้างชำระ {dueIn.length} การจอง · รวม {money(sumBy(dueIn, (b) => b.dueAll))}</b>{kdIn > 0 ? ` (ค่าห้อง ${money(sumBy(dueIn, (b) => b.due))} + เงินประกัน ${money(kdIn)})` : ''} — เก็บเงินให้ครบตอนเช็คอิน</div>}{rows(d.arrivals, 'ไม่มีแขกเช็คอินวันนี้', 'out')}</div>
         <div className="card stack-sm dashcol"><div className="row between"><h3>เช็คเอาท์วันนี้ ({d.departures.length})</h3><span className="muted sm">เข้าพักอยู่ {d.inHouse} การจอง</span></div>
-          {dueOut.length > 0 && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>ค้างชำระ {dueOut.length} การจอง · รวม {money(sumBy(dueOut, (b) => b.due))}</b> — เก็บก่อนเช็คเอาท์</div>}{rows(d.departures, 'ไม่มีแขกเช็คเอาท์วันนี้', 'in')}</div>
+          {dueOut.length > 0 && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>ค้างชำระ {dueOut.length} การจอง · รวม {money(sumBy(dueOut, (b) => b.dueAll))}</b> — เก็บก่อนเช็คเอาท์</div>}{rows(d.departures, 'ไม่มีแขกเช็คเอาท์วันนี้', 'in')}</div>
       </div>
       {d.revenue && <RevenueCard rv={d.revenue} month={month} today={d.today} view={sp.get('rv') === 'day' ? 'day' : 'month'} setView={(v) => setSp({ ...Object.fromEntries(sp), rv: v })} setMonth={(m) => { const n = { ...Object.fromEntries(sp), rm: m }; if (!m) delete n.rm; setSp(n); }} onOpenDay={(day) => navigate(`/app/bookings?view=day&d=${day}`)} />}
       <div className="grid">

@@ -46,6 +46,8 @@ export function calcDiscount(input, sub, nights, rooms) {
 
 // ---------- การชำระเงิน ----------
 export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
+// เงินประกันที่ยังไม่ได้เก็บ (การจองที่ยังไม่เช็คอิน) — นับเป็นยอดค้างจ่ายรวมกับค่าห้อง
+export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) ? b.keyDep.amount : 0);
 export const balanceDue = (b) => (b.status === 'cancelled' ? 0 : Math.max(0, b.total - paidSum(b)));
 export function payRec(amount, method, kind = 'counter', slip = null) {
   return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}) };
@@ -93,6 +95,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
     keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
+    kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
     needRefund: needRefund(b), items, hasSlip: !!b.slip,
   };
   if (guest) {

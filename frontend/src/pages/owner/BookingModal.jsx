@@ -5,7 +5,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
-import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText } from '../../utils/format.js';
+import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText, dueBreak } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
@@ -170,7 +170,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
       <div className="row between">
         <div className="row" style={{ gap: 8 }}><BkPill status={b.status} /><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></div>
         <div className="row" style={{ gap: 6 }}>
-          {b.due > 0 && b.status !== 'cancelled' && <span className="pill st-ending">ค้างชำระ {money(b.due)}</span>}
+          {b.dueAll > 0 && b.status !== 'cancelled' && <span className="pill st-ending" title={dueBreak(b) || undefined}>ค้างชำระ {money(b.dueAll)}</span>}
           {kd.amount > 0 && <span className={'pill ' + (b.status === 'cancelled' ? 'bk-checked_out' : kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {b.status === 'cancelled' ? 'ยกเลิก · ถือว่าคืนแล้ว' : KD[kd.status]}</span>}
         </div>
       </div>
@@ -193,7 +193,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
               </div>
             </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
-            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{b.status === 'cancelled' ? <><s className="muted">{money(b.paid)}</s> <span className="muted sm">ยกเลิก · ไม่นับยอด</span></> : money(b.paid)}</KV>
+            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{b.status === 'cancelled' ? <><s className="muted">{money(b.paid)}</s> <span className="muted sm">ยกเลิก · ไม่นับยอด</span></> : money(b.paid)}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}

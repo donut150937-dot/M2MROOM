@@ -21,6 +21,8 @@ export const PM = { cash: 'เงินสด', transfer: 'โอนเงิน
 export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเงินประกันไว้', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
 export const PROPERTY_TYPES = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];
 export const planName = (id, plans = []) => (id === 'trial' ? 'ทดลองใช้ฟรี' : (plans.find((p) => p.id === id) || {}).name || id);
+// ยอดค้างจ่าย: ค่าห้อง + เงินประกันที่ยังไม่เก็บ (b.dueAll / b.kdDue จาก API)
+export const dueBreak = (b) => (b.kdDue > 0 ? `ค่าห้อง ${money(b.due)} + ${b.keyDep?.label || 'เงินประกัน'} ${money(b.kdDue)}` : '');
 export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
 export const floorTxt = (f) => (/^\d+$/.test(f) ? 'ชั้น ' + f : f);
 export const kdBreak = (items, n) => (items || []).map((i) => `${i.label} ${money(i.unit)}${i.per === 'booking' ? '/การจอง' : n > 1 ? ` × ${n} ห้อง` : '/ห้อง'}`).join(' + ');

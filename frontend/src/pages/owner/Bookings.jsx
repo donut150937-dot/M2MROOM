@@ -74,7 +74,7 @@ export default function Bookings() {
               <span className="bkm"><span className="row" style={{ gap: 8 }}><b>{b.name}</b><When b={b} today={data.today} /></span><span className="muted sm">{b.code} · {thShort(b.checkin)} – {thShort(b.checkout)} · {b.nights} คืน · {b.guests} ท่าน{b.source === 'staff' && ' · พนักงานสร้าง'}</span></span>
               <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno" title={i.typeName}>{i.roomNo}</span>)}</span>
               <span className="bka"><b>{money(b.total)}</b>
-                {b.due > 0 && ['confirmed', 'checked_in', 'checked_out'].includes(b.status) && <span className="sm" style={{ color: '#A35A00' }}>ค้าง {money(b.due)}</span>}
+                {b.dueAll > 0 && ['confirmed', 'checked_in', 'checked_out'].includes(b.status) && <span className="sm" style={{ color: '#A35A00' }} title={b.kdDue ? `ค่าห้อง ${money(b.due)} + ${b.keyDep?.label || 'เงินประกัน'} ${money(b.kdDue)}` : undefined}>ค้าง {money(b.dueAll)}</span>}
                 {b.needRefund && <span className="sm" style={{ color: '#7a4a00', fontWeight: 600 }}>คืนประกัน {money(b.keyDep.amount)}</span>}
                 {b.status === 'pending_payment' && b.holdUntil && <span className="sm" style={{ color: '#A35A00' }}>ล็อกอีก <Countdown until={b.holdUntil} /></span>}
               </span>
