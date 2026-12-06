@@ -135,7 +135,10 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 /* bookings & dashboard v3 */
 .rnos{display:flex;flex-wrap:wrap;gap:4px}
 .rno{display:inline-flex;align-items:center;justify-content:center;min-width:42px;height:30px;padding:0 8px;border-radius:7px;background:var(--ink);color:#fff;font-weight:700;font-size:14px}
-.dl{display:flex;align-items:center;gap:12px;width:100%;border:1px solid var(--line2);border-radius:10px;background:#fff;padding:10px 12px;cursor:pointer;color:var(--ink)}
+.dl{display:grid;gap:6px;justify-items:start;width:100%;border:1px solid var(--line2);border-radius:10px;background:#fff;padding:10px 12px;cursor:pointer;color:var(--ink);text-align:left;font:inherit}
+.dl .dlh{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%}.dl .dln{min-width:0;overflow-wrap:anywhere;font-size:16px}.dl .dlh .pill{flex:none}
+.dl .rnos{gap:4px}.dl .rno{min-width:34px;height:26px;padding:0 7px;font-size:13px;border-radius:6px}
+.dl .dld{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .dl:hover{background:#FBFAF6}
 .seg{display:inline-flex;border:1px solid var(--field);border-radius:10px;overflow:hidden;background:#fff}
 .seg a{padding:8px 16px;text-decoration:none;color:var(--ink);font-weight:600;font-size:14px;min-height:40px;display:flex;align-items:center}

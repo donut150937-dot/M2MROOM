@@ -49,14 +49,12 @@ export default function Dashboard() {
   const dueIn = d.arrivals.filter((b) => b.dueAll > 0), dueOut = d.departures.filter((b) => b.dueAll > 0);
   const kdIn = sumBy(dueIn, (b) => b.kdDue || 0);
   const rows = (list, empty, kind) => <PagedList list={list} empty={empty} render={(b) => (
+    // 3 บรรทัด อ่านง่ายทุกขนาดจอ: ชื่อ + สถานะ / เลขห้อง (ขึ้นบรรทัดใหม่เองถ้าหลายห้อง) + รายละเอียด / ยอดค้าง
     <button key={b.id} className="dl" onClick={() => setOpen(b.id)}>
+      <span className="dlh"><b className="dln">{b.name}</b><BkPill status={b.status} /></span>
       <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span>
-      <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}><b>{b.name}</b><span className="muted sm" style={{ display: 'block' }}>{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? 'ออก ' + thShort(b.checkout) : 'เข้า ' + thShort(b.checkin)}</span></span>
-      <span className="stack-sm" style={{ justifyItems: 'end', gap: 4 }}>
-        <BkPill status={b.status} />
-        {b.dueAll > 0 && <span className="pill st-ending" title={dueBreak(b) || undefined}>ค้างชำระ {money(b.dueAll)}</span>}
-        {b.kdDue > 0 && <span className="muted sm">{dueBreak(b)}</span>}
-      </span>
+      <span className="muted sm">{b.items.length > 1 ? b.items.length + ' ห้อง · ' : ''}{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? `เข้า ${thShort(b.checkin)} · ${b.nights} คืน` : `${b.nights} คืน · ออก ${thShort(b.checkout)}`}</span>
+      {b.dueAll > 0 && <span className="dld"><span className="pill st-ending">ค้างชำระ {money(b.dueAll)}</span>{b.kdDue > 0 && <span className="muted sm">{dueBreak(b)}</span>}</span>}
     </button>
   )} />;
 
