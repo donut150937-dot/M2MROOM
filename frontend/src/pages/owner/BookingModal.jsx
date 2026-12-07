@@ -58,6 +58,112 @@ function CheckinForm({ b, onDone, busy, onView }) {
   );
 }
 
+// แก้ไขข้อมูลลูกค้า (+ บัตรผู้เข้าพัก ถ้ากรอกตอนเช็คอินแล้ว)
+function GuestForm({ b, busy, onSave, onCancel }) {
+  const sp = String(b.name || '').trim().split(/\s+/);
+  const [f, setF] = useState({
+    fname: sp[0] || '', lname: sp.slice(1).join(' '), phone: b.phone || '', email: b.email || '', guests: b.guests, note: b.note || '',
+    ...(b.idcard ? { idType: b.idType || 'thai', idcard: b.idcard, idname: b.idname || '', nation: b.nation || 'ไทย' } : {}),
+  });
+  const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
+  const idWarn = b.idcard && f.idType === 'thai' && f.idcard.replace(/\D/g, '').length === 13 && !thaiIdOk(f.idcard);
+  return (
+    <form className="box" onSubmit={(e) => { e.preventDefault(); onSave(f); }}>
+      <b>แก้ไขข้อมูลลูกค้า</b>
+      <div className="grid">
+        <Field label="ชื่อ" value={f.fname} onChange={set('fname')} required autoComplete="off" autoFocus />
+        <Field label="นามสกุล" value={f.lname} onChange={set('lname')} autoComplete="off" />
+        <Field label="เบอร์โทร" type="tel" value={f.phone} onChange={set('phone')} required maxLength={30} autoComplete="off" />
+        <Field label="อีเมล (ไม่บังคับ)" type="email" value={f.email} onChange={set('email')} maxLength={120} autoComplete="off" />
+        <Field label="ผู้เข้าพัก (ท่าน)" type="number" min={1} value={f.guests} onChange={set('guests')} required />
+      </div>
+      <Field label="คำขอพิเศษ (ไม่บังคับ)" value={f.note} onChange={set('note')} maxLength={1000} />
+      {b.idcard && <>
+        <span className="lbl">บัตรผู้เข้าพัก</span>
+        <Radios name="gidType" value={f.idType} onChange={set('idType')} options={[['thai', 'บัตรประชาชน'], ['passport', 'พาสปอร์ต']]} />
+        <div className="grid">
+          <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={f.idcard} onChange={set('idcard')} required autoComplete="off" maxLength={17} />
+          <Field label="ชื่อ-นามสกุลตามบัตร" value={f.idname} onChange={set('idname')} />
+          <Field label="สัญชาติ" value={f.nation} onChange={set('nation')} />
+        </div>
+        {idWarn && <span className="sm" style={{ color: 'var(--danger)' }}>เลขบัตรประชาชนไม่ผ่านการตรวจหลักสุดท้าย</span>}
+      </>}
+      <div className="row" style={{ gap: 6 }}><button className="btn" disabled={busy}>บันทึกข้อมูลลูกค้า</button><button type="button" className="btn ghost" onClick={onCancel}>ยกเลิก</button></div>
+    </form>
+  );
+}
+
+// ห้องในการจอง: พนักงานจัดห้องให้รายการที่ยังไม่มีห้องได้
+// เปลี่ยนเลขห้อง / หมวดห้อง = เฉพาะ Admin · เลือกได้เฉพาะห้องที่ว่างตลอดช่วง · ต้องระบุเหตุผล
+function RoomsBox({ b, busy, run }) {
+  const { user } = useAuth();
+  const open = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status);
+  const staff = open && can(user, 'bookings_manage'), admin = staff && can(user, 'admin');
+  const init = () => b.items.map((i) => ({ typeId: i.typeId, roomId: i.roomId || '' }));
+  const [picks, setPicks] = useState(init);
+  const [mv, setMv] = useState({ reason: '', reprice: true });
+  const typeOf = (id) => (b.typeOpts || []).find((x) => x.id === id) || { rooms: [], price: 0 };
+  const set = (k, v) => setPicks(picks.map((p, j) => (j === k ? { ...p, ...v } : p)));
+  const ch = picks.map((p, k) => p.roomId !== (b.items[k].roomId || '') || p.typeId !== b.items[k].typeId);
+  const moved = picks.some((p, k) => ch[k] && (b.items[k].roomId || p.typeId !== b.items[k].typeId));
+  const typeMoved = picks.some((p, k) => p.typeId !== b.items[k].typeId);
+  // ราคาใหม่: ราคาเดิม − ราคาหมวดเดิม + ราคาหมวดใหม่ (ช่วงคืนที่ย้าย) · ส่วนลดคิดใหม่ตามยอด
+  const newTot = picks.map((p, k) => { const it = b.items[k]; return p.typeId === it.typeId || !mv.reprice ? it.total : Math.max(0, it.total - typeOf(it.typeId).price + typeOf(p.typeId).price); });
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const sub = sum(newTot), diff = sub - sum(b.items.map((i) => i.total)), dc = b.discount;
+  const nd = !dc ? 0 : dc.type === 'pct' ? Math.min(sub, Math.round((sub * dc.value) / 100)) : Math.min(sub, dc.value * b.nights * b.items.length);
+  const total = diff ? Math.max(0, b.total + diff - (nd - (dc?.amount || 0))) : b.total;
+  const ids = picks.map((p) => p.roomId).filter(Boolean);
+  const dup = ids.some((x, i) => ids.indexOf(x) !== i);
+  const missing = picks.some((p, k) => p.typeId !== b.items[k].typeId && !p.roomId);
+  const dirty = ch.some(Boolean);
+  const sel = { minHeight: 36, width: 'auto', maxWidth: '100%' };
+  const submit = (e) => {
+    e.preventDefault();
+    if (moved && !window.confirm(`ยืนยันเปลี่ยนห้อง ${b.code} ?`)) return;
+    run(() => ownerApi.assignRooms(b.id, { items: picks.map((p) => ({ typeId: p.typeId, roomId: p.roomId || null })), reason: mv.reason, reprice: mv.reprice }));
+  };
+  return (
+    <form className="stack-sm" style={{ background: 'var(--tint)', padding: 12, borderRadius: 10 }} onSubmit={submit}>
+      <b>ห้องในการจองนี้ ({b.items.length} ห้อง)</b>
+      {admin && <span className="muted sm">Admin เปลี่ยนหมวด/เลขห้องได้ · แสดงเฉพาะห้องที่ว่างตลอด {th(b.moveFrom)} – {th(b.checkout)}</span>}
+      <div className="tblw"><table className="tbl" style={{ background: 'transparent' }}><tbody>{b.items.map((it, k) => {
+        const p = picks[k];
+        return (
+          <tr key={it.id}>
+            <td>{admin ? (
+              <select aria-label={'หมวดห้อง รายการที่ ' + (k + 1)} style={sel} value={p.typeId} onChange={(e) => set(k, { typeId: e.target.value, roomId: e.target.value === it.typeId ? it.roomId || '' : '' })}>
+                {(b.typeOpts || []).map((x) => <option key={x.id} value={x.id} disabled={x.id !== it.typeId && !x.rooms.length}>{x.name}{x.id === it.typeId ? ' (เดิม)' : x.rooms.length ? ` · ว่าง ${x.rooms.length}` : ' · เต็ม'}</option>)}
+              </select>
+            ) : <b>{it.typeName}</b>}</td>
+            <td>{admin || (staff && !it.roomId) ? (
+              <select aria-label={'เลขห้อง รายการที่ ' + (k + 1)} style={sel} value={p.roomId} onChange={(e) => set(k, { roomId: e.target.value })}>
+                {!p.roomId && <option value="">— {p.typeId === it.typeId ? 'ยังไม่จัดห้อง' : 'เลือกเลขห้อง'} —</option>}
+                {it.roomId && p.typeId === it.typeId && <option value={it.roomId}>ห้อง {it.roomNo} (ปัจจุบัน)</option>}
+                {(admin ? typeOf(p.typeId).rooms : it.options).filter((n) => n.id !== it.roomId).map((n) => <option key={n.id} value={n.id}>ห้อง {n.number}{n.floor && ' · ' + floorTxt(n.floor)}</option>)}
+              </select>
+            ) : <span className="rno">{it.roomNo}</span>}</td>
+            <td style={{ textAlign: 'right' }}>{newTot[k] !== it.total ? <><s className="muted sm">{money(it.total)}</s> <b>{money(newTot[k])}</b></> : money(it.total)}</td>
+          </tr>
+        );
+      })}</tbody></table></div>
+      {staff && !admin && b.items.some((i) => i.roomId) && <span className="muted sm">เปลี่ยนเลขห้อง / หมวดห้องได้เฉพาะ Admin</span>}
+      {dup && <span className="sm" style={{ color: 'var(--danger)' }}>เลือกห้องซ้ำกัน</span>}
+      {moved && <>
+        {typeMoved && <Check label={'คิดราคาตามหมวดใหม่' + (b.status === 'checked_in' ? ` (เฉพาะคืนที่เหลือ ตั้งแต่ ${th(b.moveFrom)})` : '')} checked={mv.reprice} onChange={(e) => setMv({ ...mv, reprice: e.target.checked })} />}
+        {typeMoved && <span className="sm">{!mv.reprice ? <>คงราคาเดิม <b>{money(b.total)}</b></> : total !== b.total
+          ? <>ยอดรวมใหม่ <b>{money(total)}</b> (เดิม {money(b.total)} · {total > b.total ? 'เพิ่ม' : 'ลด'} {money(Math.abs(total - b.total))})</> : 'ราคาเท่าเดิม'}</span>}
+        {typeMoved && mv.reprice && b.paid > total && <span className="sm" style={{ color: '#A35A00' }}>ลูกค้าชำระแล้ว {money(b.paid)} เกินยอดใหม่ {money(b.paid - total)} — คืนส่วนเกินให้ลูกค้าเอง</span>}
+        <Field label="เหตุผลที่เปลี่ยนห้อง" value={mv.reason} onChange={(e) => setMv({ ...mv, reason: e.target.value })} required maxLength={300} placeholder="เช่น แอร์เสีย / ลูกค้าขออัปเกรด / จองผิดหมวด" />
+      </>}
+      {dirty && <div className="row" style={{ gap: 6 }}>
+        <button className="btn sec sm" disabled={busy || dup || missing}>{moved ? 'บันทึกการเปลี่ยนห้อง' : 'บันทึกห้อง'}</button>
+        <button type="button" className="btn ghost sm" onClick={() => { setPicks(init()); setMv({ reason: '', reprice: true }); }}>ยกเลิก</button>
+      </div>}
+    </form>
+  );
+}
+
 function CheckoutForm({ b, onDone, busy }) {
   const { user } = useAuth();
   const kd = b.keyDep || {};
@@ -138,7 +244,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const { data: b, error, setData } = useLoad(() => ownerApi.booking(id), [id]);
   const [tab, setTab] = useState('info');
   const [busy, setBusy] = useState(false);
-  const [rooms, setRooms] = useState(null);
+  const [ge, setGe] = useState(false); // ฟอร์มแก้ไขข้อมูลลูกค้า
   const [pay, setPay] = useState({ amount: '', method: 'cash', slip: null });
   const [newSlip, setNewSlip] = useState(null);
   const [view, setView] = useState(null);
@@ -149,7 +255,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
 
   const run = async (fn, nextTab) => {
     setBusy(true);
-    try { const r = await fn(); toast(r.message); setData(r.booking); setRooms(null); if (nextTab) setTab(nextTab); onChanged(); return true; } catch (x) { toast(x.message, true); return false; } finally { setBusy(false); }
+    try { const r = await fn(); toast(r.message); setData(r.booking); if (nextTab) setTab(nextTab); onChanged(); return true; } catch (x) { toast(x.message, true); return false; } finally { setBusy(false); }
   };
   if (error) return <Modal title="การจอง" onClose={onClose}><ErrorBox error={error} /></Modal>;
   if (!b) return <Modal title="การจอง" onClose={onClose}><Loading /></Modal>;
@@ -160,9 +266,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
     ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)} · ${th(p.at)}` })),
     kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)}` },
   ].filter(Boolean);
-  const canAssign = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage');
   const op = (o, confirmMsg) => () => { if (confirmMsg && !window.confirm(confirmMsg)) return; run(() => ownerApi.bookingOp(b.id, o)); };
-  const picks = rooms || b.items.map((i) => i.roomId || '');
   const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
   const manage = can(user, 'bookings_manage');
 
@@ -198,6 +302,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
+            {manage && b.status !== 'cancelled' && !ge && <button type="button" className="btn sec sm" style={{ marginTop: 8 }} disabled={busy} onClick={() => setGe(true)}>แก้ไขข้อมูลลูกค้า</button>}
           </div>
           <div style={{ flex: '1 1 180px' }} className="stack-sm"><span className="lbl">สลิป{slips.length > 1 ? ` (${slips.length})` : ''}</span>
             {slips.length ? <div className="slipset">{slips.map((x, k) => (
@@ -210,21 +315,8 @@ export default function BookingModal({ id, onClose, onChanged }) {
             </>}
           </div>
         </div>
-        <form className="stack-sm" style={{ background: 'var(--tint)', padding: 12, borderRadius: 10 }} onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.assignRooms(b.id, picks.map((x) => x || null))); }}>
-          <b>ห้องในการจองนี้ ({b.items.length} ห้อง)</b>
-          <div className="tblw"><table className="tbl" style={{ background: 'transparent' }}><tbody>{b.items.map((it, k) => (
-            <tr key={it.id}><td><b>{it.typeName}</b></td>
-              <td>{canAssign ? (
-                <select aria-label={'เลขห้อง ' + it.typeName} style={{ minHeight: 36, width: 'auto' }} value={picks[k]} onChange={(e) => { const p = [...picks]; p[k] = e.target.value; setRooms(p); }}>
-                  {!it.roomId && <option value="">— ยังไม่จัดห้อง —</option>}
-                  {it.roomId && <option value={it.roomId}>ห้อง {it.roomNo} (ปัจจุบัน)</option>}
-                  {it.options.filter((n) => n.id !== it.roomId).map((n) => <option key={n.id} value={n.id}>ห้อง {n.number}{n.floor && ' · ' + floorTxt(n.floor)}</option>)}
-                </select>
-              ) : <span className="rno">{it.roomNo}</span>}</td>
-              <td style={{ textAlign: 'right' }}>{money(it.total)}</td></tr>
-          ))}</tbody></table></div>
-          {canAssign && rooms && <button className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกการเปลี่ยนห้อง</button>}
-        </form>
+        {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => run(() => ownerApi.editGuest(b.id, f)).then((ok) => ok && setGe(false))} />}
+        <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
         {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => run(() => ownerApi.checkin(b.id, f))} />}
         {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
         <div className="row">

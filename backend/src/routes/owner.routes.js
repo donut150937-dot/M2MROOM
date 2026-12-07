@@ -9,7 +9,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, isWeekend } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
@@ -298,7 +298,20 @@ async function detail(req, b) {
   out.invoiceVat = settingsOf(req.tenant).invoice.vat;
   out.idPhotos = await listIdPhotos(prisma, b.id); // รูปบัตร/พาสปอร์ต (เฉพาะหน้ารายละเอียด)
   out.idPhotoMax = ID_PHOTO_MAX;
+  // เปลี่ยนห้อง/หมวด (Admin): ห้องว่างของแต่ละหมวด + ราคาช่วงที่เหลือ (ใช้คิดส่วนต่าง)
+  const from = moveFrom(b);
+  out.moveFrom = from;
+  out.typeOpts = ctx.roomTypes.filter((x) => x.active || b.items.some((i) => i.typeId === x.id)).map((x) => ({
+    id: x.id, name: x.name, price: priceRange(ctx, x, from, b.checkout),
+    rooms: freeRooms(ctx, x.id, from, b.checkout, b.id).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
+  }));
   return out;
+}
+// คืนแรกที่ใช้ตรวจห้องว่าง/คิดส่วนต่างตอนเปลี่ยนห้อง: ยังไม่เข้าพัก = ทั้งช่วง · เข้าพักอยู่ = ตั้งแต่คืนนี้ถึงวันออก
+function moveFrom(b) {
+  if (b.status !== 'checked_in') return b.checkin;
+  const d = today();
+  return d <= b.checkin ? b.checkin : d < b.checkout ? d : addDays(b.checkout, -1);
 }
 const save = (b, data) => prisma.booking.update({ where: { id: b.id }, data, include: { items: { orderBy: { sort: 'asc' } } } });
 
@@ -341,20 +354,85 @@ r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
   res.json({ message: msg + (sent.length ? ' · แจ้งลูกค้าทาง ' + channelsText(sent) : ''), booking: await detail(req, upd) });
 }));
 
-// จัด/เปลี่ยนห้อง: { roomIds: [roomId|null, ...] } ตามลำดับรายการ
-r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
-  const b = await getBooking(req);
-  if (!['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status)) throw bad('เปลี่ยนห้องไม่ได้ในสถานะนี้');
-  const pick = b.items.map((_, k) => (req.body?.roomIds || [])[k] || null);
-  if (pick.filter(Boolean).some((x, i, a) => a.indexOf(x) !== i)) throw bad('เลือกห้องซ้ำกัน');
-  const ctx = await loadCtx(prisma, req.tenant.id);
-  for (const [k, it] of b.items.entries()) {
-    if (pick[k] && pick[k] !== it.roomId && !freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).some((n) => n.id === pick[k])) throw bad('ห้องที่เลือกไม่ว่าง');
+// แก้ไขข้อมูลลูกค้า: ชื่อ-นามสกุล เบอร์ อีเมล จำนวนผู้เข้าพัก คำขอพิเศษ (+ บัตรผู้เข้าพัก ถ้ากรอกตอนเช็คอินแล้ว)
+r.put('/bookings/:id/guest', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (b.status === 'cancelled') throw bad('แก้ไขการจองที่ยกเลิกแล้วไม่ได้');
+  const gn = guestName(d);
+  if (gn.err) throw bad(gn.err);
+  const phone = str(d.phone, 30), email = str(d.email, 120);
+  if (!gn.name || !phone) throw bad('กรอกชื่อและเบอร์โทรของแขก');
+  if (email && !/^\S+@\S+\.\S+$/.test(email)) throw bad('อีเมลไม่ถูกต้อง');
+  const data = { name: gn.name, phone, email, guests: Math.max(1, int(d.guests, b.guests)), note: str(d.note, 1000) };
+  if (b.idcard && d.idcard !== undefined) {
+    const idType = d.idType === 'passport' ? 'passport' : 'thai';
+    const e = idCheck(idType, d.idcard);
+    if (e) throw bad(e);
+    Object.assign(data, { idType, idcard: idType === 'thai' ? String(d.idcard).replace(/\D/g, '') : str(d.idcard, 20).toUpperCase(), idname: str(d.idname, 120) || gn.name, nation: str(d.nation, 60) || 'ไทย' });
   }
-  await prisma.$transaction(b.items.map((it, k) => prisma.bookingItem.update({ where: { id: it.id }, data: { roomId: pick[k] } })));
-  const txt = pick.map((id) => roomNo(ctx, id)).join(', ');
-  const upd = await save(b, { hist: histAdd(b, req.user, 'จัดห้อง: ' + txt) });
-  res.json({ message: 'บันทึกห้อง: ' + txt, booking: await detail(req, upd) });
+  const L = { name: 'ชื่อ', phone: 'เบอร์', email: 'อีเมล', guests: 'ผู้เข้าพัก', note: 'คำขอพิเศษ', idType: 'ประเภทบัตร', idcard: 'เลขบัตร', idname: 'ชื่อตามบัตร', nation: 'สัญชาติ' };
+  const diff = Object.keys(data).filter((k) => String(data[k]) !== String(b[k] ?? ''));
+  if (!diff.length) throw bad('ข้อมูลไม่มีการเปลี่ยนแปลง');
+  // ประวัติ: บอกค่าเดิม → ค่าใหม่ (ยกเว้นคำขอพิเศษ/เลขบัตร บอกแค่ว่าแก้)
+  const txt = diff.map((k) => (['note', 'idcard', 'idType'].includes(k) ? 'แก้' + L[k] : `${L[k]} ${b[k] || '-'} → ${data[k] || '-'}`)).join(' · ');
+  if (diff.includes('email')) data.notify = { ...(b.notify || {}), email: !!email };
+  const upd = await save(b, { ...data, hist: histAdd(b, req.user, 'แก้ไขข้อมูลลูกค้า: ' + txt) });
+  res.json({ message: 'บันทึกข้อมูลลูกค้าแล้ว', booking: await detail(req, upd) });
+}));
+
+// จัด/เปลี่ยนห้อง: { items: [{ typeId, roomId }], reason, reprice } ตามลำดับรายการ (รองรับ { roomIds } แบบเดิม)
+// จัดห้องให้รายการที่ยังไม่มีห้อง (หมวดเดิม) = พนักงานทำได้
+// เปลี่ยนห้องที่จัดแล้ว / เปลี่ยนหมวดห้อง = เฉพาะ Admin และต้องระบุเหตุผล · ตรวจห้องว่างทุกครั้ง
+// reprice = คิดส่วนต่างราคาตามหมวดใหม่ (เข้าพักอยู่ = เฉพาะคืนที่เหลือ) · false = คงราคาเดิม
+r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  if (!['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status)) throw bad('เปลี่ยนห้องไม่ได้ในสถานะนี้');
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  const want = b.items.map((it, k) => {
+    const x = (Array.isArray(d.items) ? d.items[k] : { roomId: (d.roomIds || [])[k] }) || {};
+    const typeId = x.typeId ? String(x.typeId) : it.typeId;
+    const roomId = x.roomId ? String(x.roomId) : typeId === it.typeId ? it.roomId : null;
+    return { it, typeId, roomId };
+  });
+  for (const w of want) {
+    if (!ctx.typeById.get(w.typeId)) throw bad('ไม่พบหมวดห้องที่เลือก');
+    if (w.typeId !== w.it.typeId && !w.roomId) throw bad('เลือกเลขห้องในหมวด ' + ctx.typeById.get(w.typeId).name);
+    if (w.roomId && (ctx.roomById.get(w.roomId) || {}).typeId !== w.typeId) throw bad('ห้องที่เลือกไม่อยู่ในหมวดนี้');
+  }
+  const ids = want.map((w) => w.roomId).filter(Boolean);
+  if (ids.some((x, i) => ids.indexOf(x) !== i)) throw bad('เลือกห้องซ้ำกัน');
+  const changed = want.filter((w) => w.roomId !== w.it.roomId || w.typeId !== w.it.typeId);
+  if (!changed.length) throw bad('ห้องไม่มีการเปลี่ยนแปลง');
+  const moved = changed.filter((w) => w.it.roomId || w.typeId !== w.it.typeId);
+  const reason = str(d.reason, 300);
+  if (moved.length && !can(req.user, 'admin')) throw forbidden('เปลี่ยนห้อง / เปลี่ยนหมวดห้อง ได้เฉพาะ Admin');
+  if (moved.length && !reason) throw bad('ระบุเหตุผลที่เปลี่ยนห้อง');
+  const from = moveFrom(b);
+  for (const w of changed) {
+    if (!freeRooms(ctx, w.typeId, from, b.checkout, b.id).some((n) => n.id === w.roomId)) throw bad(`ห้อง ${roomNo(ctx, w.roomId)} ไม่ว่างช่วง ${th(from)} – ${th(b.checkout)}`);
+  }
+  // ราคา: เปลี่ยนหมวด = ราคาเดิม − ราคาหมวดเดิม + ราคาหมวดใหม่ (ช่วงคืนที่ย้าย)
+  const reprice = d.reprice !== false;
+  const totals = want.map((w) => (w.typeId === w.it.typeId || !reprice ? w.it.total
+    : Math.max(0, w.it.total - priceRange(ctx, ctx.typeById.get(w.it.typeId), from, b.checkout) + priceRange(ctx, ctx.typeById.get(w.typeId), from, b.checkout))));
+  const oldSub = b.items.reduce((a, i) => a + i.total, 0), sub = totals.reduce((a, v) => a + v, 0);
+  const data = {};
+  if (sub !== oldSub) {
+    const nd = b.discount ? calcDiscount(b.discount, sub, diffDays(b.checkin, b.checkout), b.items.length) : null;
+    data.total = Math.max(0, b.total + (sub - oldSub) - ((nd?.amount || 0) - (b.discount?.amount || 0)));
+    if (nd) data.discount = nd;
+  }
+  await prisma.$transaction(want.map((w, k) => prisma.bookingItem.update({ where: { id: w.it.id }, data: { typeId: w.typeId, roomId: w.roomId, total: totals[k] } })));
+  const tn = (id) => typeName(ctx, id);
+  const desc = changed.map((w) => (w.typeId !== w.it.typeId
+    ? `${roomNo(ctx, w.it.roomId)} (${tn(w.it.typeId)}) → ${roomNo(ctx, w.roomId)} (${tn(w.typeId)})`
+    : `${w.it.roomId ? roomNo(ctx, w.it.roomId) : 'ยังไม่จัด'} → ${roomNo(ctx, w.roomId)}`)).join(', ');
+  const dt = data.total != null ? data.total - b.total : 0;
+  const msg = (moved.length ? 'เปลี่ยนห้อง: ' : 'จัดห้อง: ') + desc
+    + (dt ? ` · ยอดรวม ${money(b.total)} → ${money(data.total)} (${dt > 0 ? '+' : '-'}${money(Math.abs(dt))})` : moved.some((w) => w.typeId !== w.it.typeId) ? ' · คงราคาเดิม' : '')
+    + (reason ? ` · เหตุผล: ${reason}` : '');
+  const upd = await save(b, { ...data, hist: histAdd(b, req.user, msg) });
+  res.json({ message: msg, booking: await detail(req, upd) });
 }));
 
 async function autoAssign(ctx, b) {

@@ -49,10 +49,11 @@
 | GET | `/rooms/:id/blocks?month=YYYY-MM` | calendar_block | ปฏิทินรายเดือนของห้องเดียว: วันที่ปิด (หมายเหตุ) / วันที่มีแขก |
 | PUT | `/rooms/:id/blocks` | calendar_block | ปิด/เปิดห้องเดียวเฉพาะวันที่ `{dates[], closed, note}` · ปิดไม่ได้ถ้าห้องนี้มีแขกจอง หรือห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง · ห้องที่ปิดไม่ขายบนเว็บ/ไม่ถูกจัดให้แขก |
 | GET | `/bookings?f&view&d&m&q&p` | bookings_view | รายการ + ตัวนับสถานะ + แบ่งหน้า (20/หน้า) |
-| GET | `/bookings/:id` | bookings_view | รายละเอียด + ห้องที่เปลี่ยนได้ + ข้อความที่ส่ง |
+| GET | `/bookings/:id` | bookings_view | รายละเอียด + ห้องที่เปลี่ยนได้ (`items[].options`) + `typeOpts` (ห้องว่าง+ราคาช่วงที่เหลือของทุกหมวด) + `moveFrom` + ข้อความที่ส่ง |
 | POST | `/bookings` | bookings_manage | จองหน้าเคาน์เตอร์ (Walk-in) · `kdPay:true` = รับเงินประกันพร้อมกัน (สลิปโอนเก็บกับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง) |
 | POST | `/bookings/:id/op` | bookings_manage / bookings_cancel | `{op: confirm | badslip | cancel, reason?}` · cancel ได้ถึงสถานะยืนยันแล้ว · รายการที่เช็คเอาท์แล้วยกเลิกได้เฉพาะ Admin และต้องมี reason (ไม่แจ้งลูกค้า) · การจองที่ยกเลิก `paid` = 0 (ยอดเดิมอยู่ใน `paidBefore`) |\| badslip \| cancel}` |
-| PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{roomIds:[]}` |
+| PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{items:[{typeId,roomId}], reason, reprice}` (รองรับ `{roomIds:[]}` แบบเดิม) · จัดห้องให้รายการที่ยังไม่มีห้อง = พนักงานได้ · เปลี่ยนห้องที่จัดแล้ว/เปลี่ยนหมวด = **admin** + ต้องมี `reason` · ตรวจห้องว่างช่วง `moveFrom`–วันออก · `reprice` (ค่าเริ่ม true) = ราคาเดิม − ราคาหมวดเดิม + ราคาหมวดใหม่ แล้วคิดส่วนลดใหม่ · false = คงราคาเดิม |
+| PUT | `/bookings/:id/guest` | bookings_manage | แก้ไขข้อมูลลูกค้า `{fname,lname,phone,email,guests,note}` (+ `idType,idcard,idname,nation` ถ้าเช็คอินแล้ว) · บันทึกค่าเดิม→ใหม่ในประวัติ · การจองที่ยกเลิกแก้ไม่ได้ |
 | POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm,idPhotos?:[dataUrl]}` (รูปบัตร ไม่บังคับ สูงสุด 4) |
 | POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` |
 | POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
