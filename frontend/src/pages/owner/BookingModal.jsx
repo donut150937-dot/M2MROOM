@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText, dueBreak } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
@@ -97,6 +97,7 @@ function GuestForm({ b, busy, onSave, onCancel }) {
 // เปลี่ยนเลขห้อง / หมวดห้อง = เฉพาะ Admin · เลือกได้เฉพาะห้องที่ว่างตลอดช่วง · ต้องระบุเหตุผล
 function RoomsBox({ b, busy, run }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const open = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status);
   const staff = open && can(user, 'bookings_manage'), admin = staff && can(user, 'admin');
   const init = () => b.items.map((i) => ({ typeId: i.typeId, roomId: i.roomId || '' }));
@@ -118,9 +119,9 @@ function RoomsBox({ b, busy, run }) {
   const missing = picks.some((p, k) => p.typeId !== b.items[k].typeId && !p.roomId);
   const dirty = ch.some(Boolean);
   const sel = { minHeight: 36, width: 'auto', maxWidth: '100%' };
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
-    if (moved && !window.confirm(`ยืนยันเปลี่ยนห้อง ${b.code} ?`)) return;
+    if (moved && !(await confirm(`ยืนยันเปลี่ยนห้อง ${b.code} ?`, { ok: 'เปลี่ยนห้อง' }))) return;
     run(() => ownerApi.assignRooms(b.id, { items: picks.map((p) => ({ typeId: p.typeId, roomId: p.roomId || null })), reason: mv.reason, reprice: mv.reprice }));
   };
   return (
@@ -166,12 +167,21 @@ function RoomsBox({ b, busy, run }) {
 
 function CheckoutForm({ b, onDone, busy }) {
   const { user } = useAuth();
+  const confirm = useConfirm();
   const kd = b.keyDep || {};
+  // เช็คเอาท์ก่อนวันออก: ปุ่มสีแดง · ห้องว่างทันที (ขายคืนนี้ได้) · ค่าห้องไม่เปลี่ยน
+  const early = b.today && b.today < b.checkout;
   const [f, setF] = useState({ payDue: b.due > 0, pm: 'cash', refund: kd.status === 'held', deduct: 0, reason: '', refundMethod: 'cash' });
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
   return (
-    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(f); }}>
-      <b>เช็คเอาท์</b>
+    <form className="box" style={early ? { borderColor: 'var(--danger)' } : undefined} onSubmit={async (e) => {
+      e.preventDefault();
+      if (early && !(await confirm(`ลูกค้าเช็คเอาท์ก่อนกำหนด (${th(b.checkout)})
+ห้อง ${b.items.map((i) => i.roomNo).join(', ')} จะว่างทันที ขายคืนนี้ได้เลย`, { title: 'เช็คเอาท์ก่อนเวลา', danger: true, ok: 'เช็คเอาท์ก่อนเวลา' }))) return;
+      onDone(f);
+    }}>
+      <b>{early ? 'เช็คเอาท์ก่อนเวลา' : 'เช็คเอาท์'}</b>
+      {early && <span className="sm" style={{ color: '#7A1F14' }}>กำหนดออก {th(b.checkout)} — เช็คเอาท์วันนี้ ({th(b.today)}) แล้วห้องจะว่างทันที · ยอดค่าห้อง {money(b.total)} ไม่เปลี่ยน (ถ้าจะคืนเงินบางส่วน ทำแยกเอง)</span>}
       {b.due > 0 && can(user, 'payments') && <><Check label={`รับชำระยอดค้าง ${money(b.due)}`} checked={f.payDue} onChange={set('payDue')} />{f.payDue && <Radios name="pm2" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}{f.payDue && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}</>}
       {kd.status === 'held' && can(user, 'deposit') && <>
         <Check label={`คืน${kd.label} ตอนนี้`} checked={f.refund} onChange={set('refund')} />
@@ -182,7 +192,7 @@ function CheckoutForm({ b, onDone, busy }) {
         {f.refund && <Radios name="rm" value={f.refundMethod} onChange={set('refundMethod')} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
         {f.refund && f.refundMethod === 'transfer' && <div className="sm">โอนคืนเข้า: {kd.refundAcc ? accText(kd.refundAcc) : <span className="muted">ยังไม่มีบัญชี — เพิ่มได้ที่แท็บ{kd.label}</span>}</div>}
       </>}
-      <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ยืนยันเช็คเอาท์</button>
+      <button className={'btn' + (early ? ' danger fill' : '')} style={{ justifySelf: 'start' }} disabled={busy}>{early ? 'เช็คเอาท์ก่อนเวลา' : 'ยืนยันเช็คเอาท์'}</button>
     </form>
   );
 }
@@ -240,7 +250,7 @@ function DocsTab({ b, busy, run }) {
 
 export default function BookingModal({ id, onClose, onChanged }) {
   const { user } = useAuth();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data: b, error, setData } = useLoad(() => ownerApi.booking(id), [id]);
   const [tab, setTab] = useState('info');
   const [busy, setBusy] = useState(false);
@@ -266,7 +276,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
     ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)} · ${th(p.at)}` })),
     kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)}` },
   ].filter(Boolean);
-  const op = (o, confirmMsg) => () => { if (confirmMsg && !window.confirm(confirmMsg)) return; run(() => ownerApi.bookingOp(b.id, o)); };
+  const op = (o, confirmMsg) => async () => { if (confirmMsg && !(await confirm(confirmMsg))) return; run(() => ownerApi.bookingOp(b.id, o)); };
   const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
   const manage = can(user, 'bookings_manage');
 
@@ -292,12 +302,12 @@ export default function BookingModal({ id, onClose, onChanged }) {
             {(b.idPhotos.length > 0 || (manage && b.status !== 'cancelled')) && <KV k={'รูปบัตร' + (b.idPhotos.length ? ` (${b.idPhotos.length})` : '')}>
               <div className="stack-sm" style={{ justifyItems: 'end' }}>
                 {b.idPhotos.length ? <IdThumbs items={b.idPhotos.map((p) => ({ key: p.id, src: p.src }))} onOpen={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} disabled={busy}
-                  onDel={manage ? (pid) => { if (window.confirm('ลบรูปบัตรนี้?')) run(() => ownerApi.delIdPhoto(b.id, pid)); } : null} /> : <span className="muted">ยังไม่มี</span>}
+                  onDel={manage ? async (pid) => { if (await confirm('ลบรูปบัตรนี้?', { danger: true, ok: 'ลบ' })) run(() => ownerApi.delIdPhoto(b.id, pid)); } : null} /> : <span className="muted">ยังไม่มี</span>}
                 {manage && <IdPhotoAdd left={b.idPhotoMax - b.idPhotos.length} disabled={busy} label="+ เพิ่มรูปบัตร"
                   onAdd={async (v) => { for (const p of v) if (!(await run(() => ownerApi.addIdPhoto(b.id, p)))) break; }} />}
               </div>
             </KV>}
-            <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
+            <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน{b.earlyOut && <span className="sm" style={{ color: '#7A1F14' }}> (เช็คเอาท์ก่อนเวลา · กำหนดเดิม {th(b.earlyOut)})</span>}</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
             {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}{b.paidBefore > 0 && <span className="muted sm"> (เดิม {money(b.paidBefore)} · ยกเลิก ถือว่าคืนทั้งหมด)</span>}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
@@ -324,7 +334,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm')}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip')}>สลิปไม่ถูกต้อง</button></>}
           {!cx && ((can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) || (can(user, 'admin') && b.status === 'checked_out')) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '' })}>{b.status === 'checked_out' ? 'ยกเลิกรายการ (Admin)' : 'ยกเลิกการจอง'}</button>}
         </div>
-        {cx && <form className="box" style={{ borderColor: 'var(--danger)' }} onSubmit={(e) => { e.preventDefault(); if (window.confirm(`ยืนยันยกเลิก ${b.code} ?`)) run(() => ownerApi.bookingOp(b.id, 'cancel', { reason: cx.reason })).then((ok) => ok && setCx(null)); }}>
+        {cx && <form className="box" style={{ borderColor: 'var(--danger)' }} onSubmit={async (e) => { e.preventDefault(); if (await confirm(`ยืนยันยกเลิก ${b.code} ?`, { danger: true, ok: 'ยืนยันยกเลิก', cancel: 'ไม่ยกเลิก' })) run(() => ownerApi.bookingOp(b.id, 'cancel', { reason: cx.reason })).then((ok) => ok && setCx(null)); }}>
           <b>ยกเลิก {b.code} ({b.items.length} ห้อง)</b>
           {b.status === 'checked_out' && <span className="sm" style={{ color: '#7A1F14' }}>รายการนี้เช็คเอาท์แล้ว — ยกเลิกแล้วยอดที่ชำระ {money(b.paid)} จะเป็น ฿0 และไม่นับในรายได้ / รับเงินจริง / เงินประกัน (ถือว่าคืนเงินทั้งหมด) · ไม่ส่งแจ้งเตือนลูกค้า</span>}
           <Field label={'เหตุผลที่ยกเลิก' + (b.status === 'checked_out' ? '' : ' (ไม่บังคับ)')} value={cx.reason} onChange={(e) => setCx({ reason: e.target.value })} required={b.status === 'checked_out'} maxLength={300} placeholder="เช่น พนักงานจองผิด / ลูกค้าขอยกเลิก" autoFocus />

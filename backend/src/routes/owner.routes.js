@@ -301,6 +301,7 @@ async function detail(req, b) {
   // เปลี่ยนห้อง/หมวด (Admin): ห้องว่างของแต่ละหมวด + ราคาช่วงที่เหลือ (ใช้คิดส่วนต่าง)
   const from = moveFrom(b);
   out.moveFrom = from;
+  out.today = today();
   out.typeOpts = ctx.roomTypes.filter((x) => x.active || b.items.some((i) => i.typeId === x.id)).map((x) => ({
     id: x.id, name: x.name, price: priceRange(ctx, x, from, b.checkout),
     rooms: freeRooms(ctx, x.id, from, b.checkout, b.id).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
@@ -494,8 +495,12 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
     keyDep = { ...keyDep, status: 'refunded', refund: { amount: keyDep.amount - deduct, deduct, reason: str(d.reason), method: PM[d.refundMethod] ? d.refundMethod : 'cash', at: today(), by: req.user.name } };
     extra = ` · คืน${keyDep.label} ${money(keyDep.refund.amount)}`;
   }
-  const upd = await save(b, { status: 'checked_out', pays, keyDep, hist: histAdd(b, req.user, 'เช็คเอาท์' + extra) });
-  res.json({ message: 'เช็คเอาท์แล้ว' + extra + (needRefund(upd) ? ` · ยังถือ${keyDep.label}ไว้` : '') + (balanceDue(upd) ? ' · ยังค้างชำระ ' + money(balanceDue(upd)) : ''), booking: await detail(req, upd) });
+  // เช็คเอาท์ก่อนวันออก: ย้ายวันออกเป็นวันนี้ → ห้องว่างทันที (ขายคืนนี้ได้) · ค่าห้องไม่เปลี่ยน · เก็บวันออกเดิมไว้ในประวัติ
+  const d0 = today(), early = d0 < b.checkout;
+  const hist = histAdd(b, req.user, (early ? `เช็คเอาท์ก่อนเวลา (กำหนดออกเดิม ${th(b.checkout)}) · ห้องว่างตั้งแต่วันนี้` : 'เช็คเอาท์') + extra);
+  if (early) hist[0] = { ...hist[0], early: b.checkout };
+  const upd = await save(b, { status: 'checked_out', pays, keyDep, hist, ...(early ? { checkout: d0 > b.checkin ? d0 : b.checkin } : {}) });
+  res.json({ message: (early ? 'เช็คเอาท์ก่อนเวลาแล้ว · ห้องว่างทันที' : 'เช็คเอาท์แล้ว') + extra + (needRefund(upd) ? ` · ยังถือ${keyDep.label}ไว้` : '') + (balanceDue(upd) ? ' · ยังค้างชำระ ' + money(balanceDue(upd)) : ''), booking: await detail(req, upd) });
 }));
 
 // รูปบัตร/พาสปอร์ต: เพิ่ม / ลบ ภายหลัง

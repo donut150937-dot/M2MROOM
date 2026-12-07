@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { ownerApi } from '../../api/endpoints.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios, SlipInput, Check } from '../../components/ui.jsx';
 import { RefundAccFields, EMPTY_ACC } from '../../components/RefundAcc.jsx';
 import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../../utils/format.js';
@@ -13,7 +13,7 @@ import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../..
 const PCTS = [0, 30, 50, 100];
 
 export default function WalkInModal({ onClose, onCreated }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const ctx = useOutletContext() || {};
   const defPct = ctx.ov?.tenant?.depositPct ?? 100;
   const { user } = useAuth();
@@ -59,7 +59,7 @@ export default function WalkInModal({ onClose, onCreated }) {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (recv > 0 && f.pm === 'transfer' && !f.slip && !window.confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)')) return;
+    if (recv > 0 && f.pm === 'transfer' && !f.slip && !(await confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)', { ok: 'สร้างการจองต่อ' }))) return;
     setBusy(true);
     try {
       const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });

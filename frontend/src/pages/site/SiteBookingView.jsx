@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyText } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, kdBreak, discText } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
@@ -20,7 +20,7 @@ function downloadIcs(site, b) {
 const KD_GUEST = { held: 'ที่พักถือไว้ · คืนหลังเช็คเอาท์', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
 
 export function ReservationCard({ site, b, actions, onChange }) {
-  const s = site.settings, st = b.status, toast = useToast();
+  const s = site.settings, st = b.status, toast = useToast(), confirm = useConfirm();
   const [slip, setSlip] = useState(null);
   const [tax, setTax] = useState({ name: '', taxId: '', phone: b.phone, branch: 'สำนักงานใหญ่', address: '' });
   const [busy, setBusy] = useState(false);
@@ -90,7 +90,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
         <button className="btn sec sm" onClick={() => copyText(b.code, toast)}><Icon name="copy" /> คัดลอกรหัส</button>
         <button className="btn sec sm" onClick={() => downloadIcs(site, b)}>เพิ่มลงปฏิทิน</button>
         <button className="btn sec sm" onClick={() => window.print()}>พิมพ์ / บันทึก PDF</button>
-        {actions && b.canCancel && <button className="btn danger sm" disabled={busy} onClick={() => window.confirm(`ยืนยันยกเลิกการจอง ${b.code} (${b.items.length} ห้อง) ?`) && run(() => publicApi.cancel(site.slug, b.token), 'ยกเลิกการจองแล้ว')}>ยกเลิกการจอง</button>}
+        {actions && b.canCancel && <button className="btn danger sm" disabled={busy} onClick={async () => (await confirm(`ยืนยันยกเลิกการจอง ${b.code} (${b.items.length} ห้อง) ?`, { danger: true, ok: 'ยกเลิกการจอง', cancel: 'ไม่ยกเลิก' })) && run(() => publicApi.cancel(site.slug, b.token), 'ยกเลิกการจองแล้ว')}>ยกเลิกการจอง</button>}
       </div>
     </div>
   );

@@ -55,7 +55,7 @@
 | PUT | `/bookings/:id/rooms` | bookings_manage | จัด/เปลี่ยนห้อง `{items:[{typeId,roomId}], reason, reprice}` (รองรับ `{roomIds:[]}` แบบเดิม) · จัดห้องให้รายการที่ยังไม่มีห้อง = พนักงานได้ · เปลี่ยนห้องที่จัดแล้ว/เปลี่ยนหมวด = **admin** + ต้องมี `reason` · ตรวจห้องว่างช่วง `moveFrom`–วันออก · `reprice` (ค่าเริ่ม true) = ราคาเดิม − ราคาหมวดเดิม + ราคาหมวดใหม่ แล้วคิดส่วนลดใหม่ · false = คงราคาเดิม |
 | PUT | `/bookings/:id/guest` | bookings_manage | แก้ไขข้อมูลลูกค้า `{fname,lname,phone,email,guests,note}` (+ `idType,idcard,idname,nation` ถ้าเช็คอินแล้ว) · บันทึกค่าเดิม→ใหม่ในประวัติ · การจองที่ยกเลิกแก้ไม่ได้ |
 | POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm,idPhotos?:[dataUrl]}` (รูปบัตร ไม่บังคับ สูงสุด 4) |
-| POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` |
+| POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` · ถ้าวันนี้ก่อนวันออก = **เช็คเอาท์ก่อนเวลา**: ย้าย `checkout` เป็นวันนี้ (ห้องว่างทันที) ค่าห้องไม่เปลี่ยน · วันออกเดิมเก็บในประวัติ (`hist[].early`) และส่งเป็น `earlyOut` |
 | POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
 | POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
 | POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |

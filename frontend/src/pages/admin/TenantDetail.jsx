@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, Field, Loading, ErrorBox } from '../../components/ui.jsx';
 import { th, money, PY } from '../../utils/format.js';
 
@@ -32,6 +32,7 @@ function LineCard({ tenantId }) {
 }
 
 export default function TenantDetail() {
+  const confirm = useConfirm();
   const { id } = useParams();
   const nav = useNavigate();
   const toast = useToast();
@@ -56,7 +57,7 @@ export default function TenantDetail() {
           <KV k="แพ็กเกจ">{t.plan}</KV><KV k="หมดอายุ">{th(t.expiresAt)} ({t.daysLeft < 0 ? `เกิน ${-t.daysLeft} วัน` : `เหลือ ${t.daysLeft} วัน`})</KV>
           <KV k="ห้อง / การจอง">{t.rooms} ห้อง · {t.bookings} การจอง</KV>
           <KV k="ผู้ใช้">{t.users.map((u) => u.email).join(', ')}</KV>
-          <button className={'btn sm ' + (t.enabled ? 'danger' : '')} style={{ justifySelf: 'start' }} onClick={() => window.confirm(t.enabled ? 'ระงับบัญชีนี้? เว็บจองจะปิดรับจองทันที' : 'เปิดใช้งานบัญชีนี้?') && act(() => adminApi.updateTenant(t.id, { enabled: !t.enabled }))}>{t.enabled ? 'ระงับบัญชี' : 'เปิดใช้งานบัญชี'}</button>
+          <button className={'btn sm ' + (t.enabled ? 'danger' : '')} style={{ justifySelf: 'start' }} onClick={async () => (await confirm(t.enabled ? 'ระงับบัญชีนี้? เว็บจองจะปิดรับจองทันที' : 'เปิดใช้งานบัญชีนี้?', { danger: t.enabled })) && act(() => adminApi.updateTenant(t.id, { enabled: !t.enabled }))}>{t.enabled ? 'ระงับบัญชี' : 'เปิดใช้งานบัญชี'}</button>
         </div>
         <form className="card stack-sm" onSubmit={(e) => { e.preventDefault(); act(() => adminApi.addDays(t.id, +days.n, days.reason)); }}><h3>เพิ่ม / ลดวันใช้งาน</h3>
           <div className="chips">{[7, 15, 30, -7].map((n) => <button type="button" key={n} className={'chip' + (+days.n === n ? ' on' : '')} onClick={() => setDays({ ...days, n })}>{n > 0 ? '+' : ''}{n} วัน</button>)}</div>

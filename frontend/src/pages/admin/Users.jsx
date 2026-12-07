@@ -5,7 +5,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox, Pager, Modal, copyText } from '../../components/ui.jsx';
 import { downloadCsv } from '../../utils/csv.js';
 
@@ -16,7 +16,7 @@ const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : 
 export default function AdminUsers() {
   const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { impersonate } = useAuth();
   const role = sp.get('role') || 'all', q = sp.get('q') || '';
   const [search, setSearch] = useState(q);
@@ -28,7 +28,7 @@ export default function AdminUsers() {
   const asUser = async (u) => { try { impersonate(await adminApi.impersonateUser(u.id)); nav('/app'); } catch (x) { toast(x.message, true); } };
   const toggle = async (u) => { try { toast((await adminApi.updateUser(u.id, { active: !u.active })).message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   const reset = async (u) => {
-    if (!window.confirm(`รีเซ็ตรหัสผ่านของ ${u.name || u.email}?\nรหัสเดิมจะใช้ไม่ได้ทันที`)) return;
+    if (!(await confirm(`รีเซ็ตรหัสผ่านของ ${u.name || u.email}?\nรหัสเดิมจะใช้ไม่ได้ทันที`, { danger: true, ok: 'รีเซ็ต' }))) return;
     try { setPw(await adminApi.resetPassword(u.id)); } catch (x) { toast(x.message, true); }
   };
   const list = data?.items || [];

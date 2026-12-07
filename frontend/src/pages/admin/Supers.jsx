@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox, Modal, Field, copyText } from '../../components/ui.jsx';
 import ChangePasswordModal from '../../components/ChangePasswordModal.jsx';
 import { th } from '../../utils/format.js';
@@ -29,7 +29,7 @@ function AddForm({ onDone }) {
 }
 
 export default function AdminSupers() {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => adminApi.supers(), []);
   const [adding, setAdding] = useState(false);
   const [pw, setPw] = useState(null);
@@ -38,7 +38,7 @@ export default function AdminSupers() {
   if (!data) return <Loading />;
 
   const act = async (fn, confirmText) => {
-    if (confirmText && !window.confirm(confirmText)) return;
+    if (confirmText && !(await confirm(confirmText, { danger: true }))) return;
     try { const r = await fn(); if (r.password) setPw(r); else toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); }
   };
   return (

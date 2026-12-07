@@ -2,7 +2,7 @@
 import { useId, useState } from 'react';
 import { photoUrl } from '../api/client.js';
 import { ownerApi } from '../api/endpoints.js';
-import { useToast } from '../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../context/ToastContext.jsx';
 
 // ย่อรูปโลโก้เป็น PNG (คงพื้นโปร่งใส) ด้านยาวไม่เกิน max px
 function resizeLogo(file, max = 512) {
@@ -26,7 +26,7 @@ function resizeLogo(file, max = 512) {
 
 export default function LogoUpload({ logo, onChanged, kind = 'logo', label = 'โลโก้ที่พัก', hint = 'แนะนำ PNG พื้นโปร่งใส สี่เหลี่ยมจัตุรัส · แสดงบนเว็บจอง อีเมล และใบเสร็จ (ถ้าไม่ได้ตั้งตราบนใบเสร็จแยก)' }) {
   const id = useId();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [busy, setBusy] = useState(false);
   const pick = async (e) => {
     const f = e.target.files?.[0]; e.target.value = '';
@@ -35,7 +35,7 @@ export default function LogoUpload({ logo, onChanged, kind = 'logo', label = '�
     try { const r = await ownerApi.uploadLogo(await resizeLogo(f), kind); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   const remove = async () => {
-    if (!window.confirm('ลบ' + label + '?')) return;
+    if (!(await confirm('ลบ' + label + '?', { danger: true, ok: 'ลบ' }))) return;
     try { toast((await ownerApi.deleteLogo(kind)).message); onChanged(); } catch (x) { toast(x.message, true); }
   };
   return (

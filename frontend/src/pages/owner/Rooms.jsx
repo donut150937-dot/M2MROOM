@@ -4,14 +4,14 @@ import { useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Area, Loading, ErrorBox } from '../../components/ui.jsx';
 import { resizeImage } from '../../utils/images.js';
 import { RoomForm, CatTab, RoomsTab, PriceTab, PHOTO_MAX } from './RoomTabs.jsx';
 
 // จัดการรูปห้อง: อัปโหลด (ย่อเป็น 1600px ก่อนส่ง) · ตั้งรูปปก · เลื่อนลำดับ · ลบ
 function PhotoManager({ type, onClose, onChanged }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const inputId = useId();
   const [photos, setPhotos] = useState(type.photos.map((p, i) => ({ ...p, id: p.id || 'seed' + i })));
   const [busy, setBusy] = useState('');
@@ -38,7 +38,7 @@ function PhotoManager({ type, onClose, onChanged }) {
   };
   const move = (i, d) => { const n = [...photos]; [n[i], n[i + d]] = [n[i + d], n[i]]; save(n, 'บันทึกลำดับรูปแล้ว'); };
   const cover = (i) => { const n = [...photos]; n.unshift(n.splice(i, 1)[0]); save(n, 'ตั้งเป็นรูปปกแล้ว'); };
-  const del = (i) => window.confirm('ลบรูปนี้?') && save(photos.filter((_, k) => k !== i), 'ลบรูปแล้ว');
+  const del = async (i) => (await confirm('ลบรูปนี้?', { danger: true, ok: 'ลบ' })) && save(photos.filter((_, k) => k !== i), 'ลบรูปแล้ว');
 
   return (
     <Modal title={'รูปห้อง · ' + type.name} onClose={onClose} wide>
@@ -101,7 +101,7 @@ function TypeForm({ type, onClose, onSaved }) {
 const TABS = [['cat', 'หมวดหมู่ห้อง'], ['rooms', 'ห้อง (เลขห้อง)'], ['price', 'ราคารายวัน']];
 
 export default function Rooms() {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [sp, setSp] = useSearchParams();
   const tab = TABS.some(([k]) => k === sp.get('tab')) ? sp.get('tab') : 'cat';
   const { data, error, reload } = useLoad(() => ownerApi.roomTypes(), []);
@@ -111,7 +111,7 @@ export default function Rooms() {
   const [priceKey, setPriceKey] = useState(0);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  const act = async (fn, confirmMsg) => { if (confirmMsg && !window.confirm(confirmMsg)) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const act = async (fn, confirmMsg) => { if (confirmMsg && !(await confirm(confirmMsg, { danger: true }))) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   const nav = (patch) => setSp({ ...Object.fromEntries(sp), ...patch });
 
   let body;
