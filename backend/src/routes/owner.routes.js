@@ -309,9 +309,14 @@ r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
   const op = str(req.body?.op, 20);
   if (!can(req.user, op === 'cancel' ? 'bookings_cancel' : 'bookings_manage')) throw forbidden();
   const t = req.tenant, s = settingsOf(t), b = await getBooking(req);
-  const allowed = { confirm: ['pending_payment', 'paid_review'], badslip: ['paid_review'], cancel: ['pending_payment', 'paid_review', 'confirmed'] }[op];
+  // ยกเลิกรายการที่เช็คเอาท์แล้วได้เฉพาะ Admin (เช่น พนักงานจองผิด) และต้องระบุเหตุผล
+  const late = op === 'cancel' && b.status === 'checked_out';
+  const allowed = { confirm: ['pending_payment', 'paid_review'], badslip: ['paid_review'], cancel: ['pending_payment', 'paid_review', 'confirmed', 'checked_out'] }[op];
   if (!allowed) throw bad('คำสั่งไม่ถูกต้อง');
   if (!allowed.includes(b.status)) throw bad(`ทำรายการนี้ไม่ได้ในสถานะ "${BK[b.status]}"`);
+  const reason = str(req.body?.reason, 300);
+  if (late && !can(req.user, 'admin')) throw forbidden('ยกเลิกรายการที่เช็คเอาท์แล้วได้เฉพาะ Admin');
+  if (late && !reason) throw bad('ระบุเหตุผลที่ยกเลิก');
   const data = {};
   let ev = null, msg = '';
   if (op === 'confirm') {
@@ -325,8 +330,9 @@ r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
     Object.assign(data, { status: 'pending_payment', slip: null, holdUntil: new Date(Date.now() + (s.holdMinutes || 30) * 60000) });
     msg = 'แจ้งแขกว่าสลิปไม่ถูกต้อง';
   } else {
-    Object.assign(data, { status: 'cancelled', cancelReason: 'ยกเลิกโดยที่พัก', holdUntil: null });
-    ev = 'cancelled'; msg = 'ยกเลิกการจองแล้ว';
+    Object.assign(data, { status: 'cancelled', cancelReason: reason || 'ยกเลิกโดยที่พัก', holdUntil: null });
+    // เช็คเอาท์ไปแล้ว ไม่ต้องแจ้งลูกค้า · ยอดที่ชำระถือว่าคืนทั้งหมด (แสดงเป็น 0 ไม่นับในยอดสรุป)
+    ev = late ? null : 'cancelled'; msg = (late ? 'ยกเลิกรายการที่เช็คเอาท์แล้ว' : 'ยกเลิกการจองแล้ว') + (reason ? ` · เหตุผล: ${reason}` : '');
   }
   data.hist = histAdd(b, req.user, msg);
   const upd = await save(b, data);

@@ -145,6 +145,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const [refund, setRefund] = useState({ forfeit: false, deduct: 0, reason: '', note: '', method: 'cash' });
   const [accEdit, setAccEdit] = useState(false);
   const [accDraft, setAccDraft] = useState(null);
+  const [cx, setCx] = useState(null); // ฟอร์มยกเลิก { reason }
 
   const run = async (fn, nextTab) => {
     setBusy(true);
@@ -193,7 +194,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
               </div>
             </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
-            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{b.status === 'cancelled' ? <><s className="muted">{money(b.paid)}</s> <span className="muted sm">ยกเลิก · ไม่นับยอด</span></> : money(b.paid)}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
+            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}{b.paidBefore > 0 && <span className="muted sm"> (เดิม {money(b.paidBefore)} · ยกเลิก ถือว่าคืนทั้งหมด)</span>}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
@@ -229,8 +230,14 @@ export default function BookingModal({ id, onClose, onChanged }) {
         <div className="row">
           {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm')}>ยืนยันได้รับเงินแล้ว</button>}
           {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm')}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip')}>สลิปไม่ถูกต้อง</button></>}
-          {can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && <button className="btn danger" disabled={busy} onClick={op('cancel', `ยืนยันยกเลิกการจอง ${b.code} (${b.items.length} ห้อง) ?`)}>ยกเลิกการจอง</button>}
+          {!cx && ((can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) || (can(user, 'admin') && b.status === 'checked_out')) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '' })}>{b.status === 'checked_out' ? 'ยกเลิกรายการ (Admin)' : 'ยกเลิกการจอง'}</button>}
         </div>
+        {cx && <form className="box" style={{ borderColor: 'var(--danger)' }} onSubmit={(e) => { e.preventDefault(); if (window.confirm(`ยืนยันยกเลิก ${b.code} ?`)) run(() => ownerApi.bookingOp(b.id, 'cancel', { reason: cx.reason })).then((ok) => ok && setCx(null)); }}>
+          <b>ยกเลิก {b.code} ({b.items.length} ห้อง)</b>
+          {b.status === 'checked_out' && <span className="sm" style={{ color: '#7A1F14' }}>รายการนี้เช็คเอาท์แล้ว — ยกเลิกแล้วยอดที่ชำระ {money(b.paid)} จะเป็น ฿0 และไม่นับในรายได้ / รับเงินจริง / เงินประกัน (ถือว่าคืนเงินทั้งหมด) · ไม่ส่งแจ้งเตือนลูกค้า</span>}
+          <Field label={'เหตุผลที่ยกเลิก' + (b.status === 'checked_out' ? '' : ' (ไม่บังคับ)')} value={cx.reason} onChange={(e) => setCx({ reason: e.target.value })} required={b.status === 'checked_out'} maxLength={300} placeholder="เช่น พนักงานจองผิด / ลูกค้าขอยกเลิก" autoFocus />
+          <div className="row" style={{ gap: 6 }}><button className="btn danger" disabled={busy}>ยืนยันยกเลิก</button><button type="button" className="btn ghost" onClick={() => setCx(null)}>ไม่ยกเลิก</button></div>
+        </form>}
         <details className="box"><summary style={{ cursor: 'pointer', fontWeight: 600 }}>ประวัติการทำรายการ ({(b.hist || []).length})</summary>
           {(b.hist || []).length ? b.hist.map((x, i) => <div key={i} className="kv"><span>{x.text}</span><span className="muted sm">{th(x.at)} {x.time} · {x.by}</span></div>) : <p className="muted sm">ยังไม่มีประวัติ</p>}
         </details>

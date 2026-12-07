@@ -92,7 +92,8 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   const out = {
     id: b.id, code: b.code, status: b.status, checkin: b.checkin, checkout: b.checkout,
     nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
-    total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: paidSum(b), due: balanceDue(b),
+    total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: b.status === 'cancelled' ? 0 : paidSum(b), due: balanceDue(b),
+    ...(b.status === 'cancelled' && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
     keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
