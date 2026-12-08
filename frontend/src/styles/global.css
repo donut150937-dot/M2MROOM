@@ -306,3 +306,9 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .dbar button:hover .bb{background:var(--brand)}
 @media (max-width:520px){.dbar .bl{font-size:8px}}
 .revtbl tr.today td{background:#FDF1DA}
+/* ช่องทางชำระเงิน (พร้อมเพย์ / บัญชีธนาคาร) */
+.paym{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.paym-box{border:1px solid var(--line2);border-radius:12px;padding:14px 12px;display:grid;gap:6px;justify-items:center;text-align:center;background:#fff}
+.paym-h{font-weight:700;color:var(--brand)}
+.payset{border:1px solid var(--line2);border-radius:12px;padding:12px 14px;display:grid;gap:12px}
+.payset.on{border-color:var(--brand);background:#F5FAF9}

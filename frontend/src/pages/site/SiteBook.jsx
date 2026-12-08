@@ -7,6 +7,7 @@ import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LinePr
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
 import { RefundAccFields } from '../../components/RefundAcc.jsx';
+import PayMethods, { hasPay } from '../../components/PayMethods.jsx';
 import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
 
 let releaseTimer = null, keepHold = false;
@@ -164,18 +165,13 @@ export default function SiteBook() {
           </details>
 
           <div className="card stack"><h2 style={{ fontSize: 20 }}>ชำระเงิน{s.depositPct < 100 && ` (มัดจำ ${s.depositPct}%)`}</h2>
-            {s.promptpay || s.bankAcc ? (
-              <div className="row" style={{ gap: 24, alignItems: 'center' }}>
-                {s.promptpay && <QR promptpay={s.promptpay} amount={quote.payNow} />}
-                <div className="stack-sm" style={{ flex: '1 1 220px' }}>
-                  <span className="muted">ยอดที่ต้องชำระ (ยอดเดียวทุกห้อง)</span><b style={{ fontSize: 30 }}>{money(quote.payNow)}</b>
-                  {kd.online > 0 && <span className="sm muted">ค่าห้อง {money(quote.roomDep)} + {kd.label} {money(kd.online)}</span>}
-                  {s.promptpay && <span>พร้อมเพย์: <b>{s.promptpay}</b></span>}
-                  {s.bankAcc && <span>{s.bank} <b>{s.bankAcc}</b></span>}
-                  <span className="muted sm">ชื่อบัญชี {s.accName || site.name}</span>
-                </div>
+            {hasPay(s) ? <>
+              <div className="stack-sm">
+                <span className="muted">ยอดที่ต้องชำระ (ยอดเดียวทุกห้อง)</span><b style={{ fontSize: 30 }}>{money(quote.payNow)}</b>
+                {kd.online > 0 && <span className="sm muted">ค่าห้อง {money(quote.roomDep)} + {kd.label} {money(kd.online)}</span>}
               </div>
-            ) : <p className="muted">ที่พักจะติดต่อกลับเพื่อแจ้งช่องทางชำระ</p>}
+              <PayMethods s={s} amount={quote.payNow} name={site.name} />
+            </> : <p className="muted">ที่พักจะติดต่อกลับเพื่อแจ้งช่องทางชำระ</p>}
             <SlipInput value={slip} onChange={setSlip} demo={{ amount: quote.payNow, from: [f.fname, f.lname].filter(Boolean).join(' ') || 'ผู้จอง', to: site.name }} />
             {kd.amount > 0 && <div className="banner" style={{ background: '#FBF3E4', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}><b>{kd.label} รวม {money(kd.amount)}</b> ({kdBreak(kd.items, quote.lines.length)}) {kd.online ? <b>รวมอยู่ในยอดที่ต้องโอนตอนนี้แล้ว</b> : 'ชำระที่เคาน์เตอร์ตอนเช็คอิน'} และได้รับคืนหลังเช็คเอาท์</div>}
             <p className="muted sm">ยังไม่สะดวกแนบตอนนี้? กดจองได้ แล้วแนบสลิปผ่านลิงก์ที่ส่งให้ ภายในเวลาที่ล็อกห้องไว้</p>

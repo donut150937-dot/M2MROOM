@@ -7,6 +7,7 @@ import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyText } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, kdBreak, discText } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
+import PayMethods from '../../components/PayMethods.jsx';
 
 function downloadIcs(site, b) {
   const f = (d) => d.replace(/-/g, '');
@@ -41,7 +42,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
 
       {st === 'pending_payment' && actions && (
         <div className="stack"><b>แนบสลิปการชำระ {money(b.payNow)}</b>
-          {s.promptpay && <div className="row"><QR promptpay={s.promptpay} amount={b.payNow} size={130} /><span>พร้อมเพย์ <b>{s.promptpay}</b></span></div>}
+          <PayMethods s={s} amount={b.payNow} name={site.name} qrSize={140} />
           <SlipInput value={slip} onChange={setSlip} demo={{ amount: b.payNow, from: b.name, to: site.name }} />
           <button className="btn" disabled={busy || !slip} onClick={() => run(() => publicApi.sendSlip(site.slug, b.token, slip), 'ส่งสลิปแล้ว รอที่พักตรวจสอบ')}>ส่งสลิป</button>
         </div>

@@ -1,10 +1,11 @@
 // ตั้งค่าระบบจอง: ข้อมูลที่พัก/หน้าเว็บ · การชำระเงิน+เงินประกัน · นโยบาย · แจ้งเตือน · เอกสาร
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
-import { Field, Select, Area, Check, Radios, Loading, ErrorBox } from '../../components/ui.jsx';
+import { Field, Select, Area, Check, Radios, Loading, ErrorBox, QR } from '../../components/ui.jsx';
+import { promptpayTarget } from '../../utils/promptpay.js';
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import MailSettingsFields from '../../components/MailSettingsFields.jsx';
 import LogoUpload from '../../components/LogoUpload.jsx';
@@ -21,7 +22,9 @@ export default function Settings() {
   const { data, error, reload } = useLoad(() => ownerApi.settings(), []);
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (data) setF({ name: data.name, type: data.type, ...data.settings }); }, [data]);
+  const keepForm = useRef(false); // อัปโหลดรูปแล้วโหลดใหม่: ไม่ล้างค่าที่กรอกไว้แต่ยังไม่กดบันทึก
+  const imgChanged = (also) => () => { keepForm.current = true; reload({ silent: true }); also?.(); };
+  useEffect(() => { if (keepForm.current) { keepForm.current = false; return; } if (data) { const s = data.settings; setF({ name: data.name, type: data.type, ...s, payPromptpay: s.payPromptpay ?? !!s.promptpay, payBank: s.payBank ?? !!s.bankAcc }); } }, [data]);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data || !f) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
@@ -32,7 +35,7 @@ export default function Settings() {
     e.preventDefault(); setBusy(true);
     const pick = {
       info: ['name', 'type', 'color', 'welcome', 'address', 'phone', 'checkin', 'checkout'],
-      payment: ['promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
+      payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
       policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms'],
       notify: ['notify', 'mail'], docs: ['invoice'],
     }[tab];
@@ -46,7 +49,7 @@ export default function Settings() {
       <form className="card stack" onSubmit={save} style={{ maxWidth: 760 }}>
         {tab === 'info' && <>
           <div className="grid"><Field label="ชื่อที่พัก" value={f.name} onChange={set('name')} required /><Select label="ประเภท" value={f.type} onChange={set('type')} options={data.propertyTypes} /></div>
-          <LogoUpload logo={data.settings.logo} onChanged={() => { reload({ silent: true }); reloadOverview(); }} />
+          <LogoUpload logo={data.settings.logo} onChanged={imgChanged(reloadOverview)} />
           <div className="fld"><span className="lbl">สีหลักของเว็บจอง</span>
             <div className="swatches">{data.colors.map(([c, n]) => <label key={c} title={n}><input type="radio" name="color" checked={f.color === c} onChange={() => setF({ ...f, color: c })} /><span style={{ background: c }} /></label>)}</div>
           </div>
@@ -57,8 +60,24 @@ export default function Settings() {
           <p className="muted sm">ลิงก์เว็บจอง: <a href={bookingUrl(data.slug)} target="_blank" rel="noreferrer">{bookingShort(data.slug)}</a> (เปลี่ยนลิงก์ไม่ได้ · QR สำหรับดาวน์โหลดอยู่ที่หน้าภาพรวม)</p>
         </>}
         {tab === 'payment' && <>
-          <h3>บัญชีรับเงินจากแขก</h3>
-          <div className="grid"><Field label="พร้อมเพย์ (เบอร์/เลขบัตร)" value={f.promptpay} onChange={set('promptpay')} /><Field label="ธนาคาร" value={f.bank} onChange={set('bank')} /><Field label="เลขบัญชี" value={f.bankAcc} onChange={set('bankAcc')} /><Field label="ชื่อบัญชี" value={f.accName} onChange={set('accName')} /></div>
+          <h3>ช่องทางรับเงินจากแขก</h3>
+          <p className="muted sm" style={{ marginTop: -8 }}>เลือกใช้พร้อมเพย์ เลขบัญชี หรือทั้งสองอย่าง · ลูกค้าจะเห็นเฉพาะช่องทางที่เปิดใช้</p>
+          <Field label="ชื่อบัญชีผู้รับเงิน" value={f.accName} onChange={set('accName')} placeholder={f.name} />
+          <div className={'payset' + (f.payPromptpay ? ' on' : '')}>
+            <Check label={<b>พร้อมเพย์</b>} checked={f.payPromptpay} onChange={set('payPromptpay')} />
+            {f.payPromptpay && <div className="row" style={{ gap: 18, alignItems: 'center' }}>
+              <div style={{ flex: '1 1 240px' }}><Field label="เบอร์มือถือ 10 หลัก หรือเลข 13 หลัก" value={f.promptpay} onChange={set('promptpay')} inputMode="numeric" required /></div>
+              {promptpayTarget(f.promptpay) && <div className="stack-sm" style={{ justifyItems: 'center' }}><QR promptpay={f.promptpay} size={96} /><span className="muted sm">ลูกค้าเห็น QR พร้อมยอดเงิน</span></div>}
+            </div>}
+          </div>
+          <div className={'payset' + (f.payBank ? ' on' : '')}>
+            <Check label={<b>เลขบัญชีธนาคาร</b>} checked={f.payBank} onChange={set('payBank')} />
+            {f.payBank && <>
+              <div className="grid"><Field label="ธนาคาร" value={f.bank} onChange={set('bank')} required placeholder="เช่น กสิกรไทย" /><Field label="เลขบัญชี" value={f.bankAcc} onChange={set('bankAcc')} required inputMode="numeric" /></div>
+              <LogoUpload kind="bank-qr" label="รูป QR ของบัญชี (ไม่บังคับ)" logo={data.settings.bankQr} max={900} size={110} onChanged={imgChanged()}
+                hint="เช่น QR รับเงินจากแอปธนาคาร · ถ้าไม่ใส่ ลูกค้าจะเห็นแค่เลขบัญชี · อัปโหลดแล้วบันทึกทันที" />
+            </>}
+          </div>
           <div className="grid"><Field label="มัดจำตอนจอง (% ของค่าห้อง)" type="number" min={0} max={100} value={f.depositPct} onChange={set('depositPct')} /><Field label="ล็อกห้องรอชำระ (นาที)" type="number" min={5} max={1440} value={f.holdMinutes} onChange={set('holdMinutes')} /></div>
           <h3>เงินประกัน (คืนหลังเช็คเอาท์)</h3>
           <Check label="เก็บเงินประกัน" checked={f.keyDeposit.enabled} onChange={setIn('keyDeposit', 'enabled')} />
@@ -95,7 +114,7 @@ export default function Settings() {
         </>}
         {tab === 'docs' && <>
           <div className="row" style={{ gap: 28, alignItems: 'flex-start' }}>
-            <LogoUpload kind="doc-logo" label="ตรา / โลโก้บนใบเสร็จ (ไม่บังคับ)" logo={data.settings.invoice?.logo} onChanged={() => reload({ silent: true })}
+            <LogoUpload kind="doc-logo" label="ตรา / โลโก้บนใบเสร็จ (ไม่บังคับ)" logo={data.settings.invoice?.logo} onChanged={imgChanged()}
               hint="ใช้เมื่อตราบนใบเสร็จต่างจากโลโก้ที่พัก · ใบเสร็จแสดงโลโก้เดียว: ถ้ามีตรานี้ใช้ตรานี้ ถ้าไม่มีใช้โลโก้ที่พัก" />
             <div className="fld"><span className="lbl">ใบเสร็จจะแสดง</span>
               <div className="row" style={{ gap: 10 }}>

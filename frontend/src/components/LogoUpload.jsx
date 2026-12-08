@@ -24,7 +24,7 @@ function resizeLogo(file, max = 512) {
   });
 }
 
-export default function LogoUpload({ logo, onChanged, kind = 'logo', label = 'โลโก้ที่พัก', hint = 'แนะนำ PNG พื้นโปร่งใส สี่เหลี่ยมจัตุรัส · แสดงบนเว็บจอง อีเมล และใบเสร็จ (ถ้าไม่ได้ตั้งตราบนใบเสร็จแยก)' }) {
+export default function LogoUpload({ logo, onChanged, kind = 'logo', max = 512, size = 88, label = 'โลโก้ที่พัก', hint = 'แนะนำ PNG พื้นโปร่งใส สี่เหลี่ยมจัตุรัส · แสดงบนเว็บจอง อีเมล และใบเสร็จ (ถ้าไม่ได้ตั้งตราบนใบเสร็จแยก)' }) {
   const id = useId();
   const toast = useToast(), confirm = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -32,7 +32,7 @@ export default function LogoUpload({ logo, onChanged, kind = 'logo', label = '�
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
     setBusy(true);
-    try { const r = await ownerApi.uploadLogo(await resizeLogo(f), kind); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+    try { const r = await ownerApi.uploadLogo(await resizeLogo(f, max), kind); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   const remove = async () => {
     if (!(await confirm('ลบ' + label + '?', { danger: true, ok: 'ลบ' }))) return;
@@ -41,7 +41,7 @@ export default function LogoUpload({ logo, onChanged, kind = 'logo', label = '�
   return (
     <div className="fld"><span className="lbl">{label}</span>
       <div className="row" style={{ gap: 14 }}>
-        <div style={{ width: 88, height: 88, borderRadius: 12, border: '1px dashed var(--field)', background: 'var(--soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
+        <div style={{ width: size, height: size, flex: 'none', borderRadius: 12, border: '1px dashed var(--field)', background: 'var(--soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
           {logo?.id ? <img src={photoUrl(logo)} alt={label} style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} /> : <span className="muted sm">ยังไม่มี</span>}
         </div>
         <div className="stack-sm">

@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money } from '../lib/dates.js';
-import { settingsOf, mergeDeep, COLORS } from '../lib/defaults.js';
+import { settingsOf, mergeDeep, COLORS, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
@@ -65,7 +65,7 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
     refundCount: refund.length, refundAmount: refund.reduce((a, b) => a + b.keyDep.amount, 0),
     todo: [
       { done: ctx.roomTypes.length > 0 && ctx.rooms.length > 0, text: 'สร้างหมวดหมู่ห้อง เพิ่มเลขห้อง และตั้งราคา', to: '/app/rooms' },
-      { done: !!(s.promptpay || s.bankAcc), text: 'ตั้งค่าบัญชีรับเงินจากแขก', to: '/app/settings?tab=payment' },
+      { done: !!(payOf(s).promptpay || payOf(s).bankAcc), text: 'ตั้งค่าบัญชีรับเงินจากแขก', to: '/app/settings?tab=payment' },
       { done: !!(s.phone && s.address), text: 'กรอกที่อยู่และเบอร์ติดต่อ', to: '/app/settings' },
       { done: all.length > 0, text: 'แชร์ลิงก์เว็บจองและรับการจองแรก', to: '/h/' + t.slug },
     ],
@@ -919,6 +919,7 @@ r.post('/settings/mail/test', requireActive, admin, ah(async (req, res) => {
 const LOGO_KINDS = {
   logo: { get: (s) => s.logo, set: (s, v) => ({ ...s, logo: v }), name: 'โลโก้' },
   'doc-logo': { get: (s) => s.invoice?.logo, set: (s, v) => ({ ...s, invoice: { ...s.invoice, logo: v } }), name: 'ตราบนใบเสร็จ' },
+  'bank-qr': { get: (s) => s.bankQr, set: (s, v) => ({ ...s, bankQr: v }), name: 'รูป QR บัญชีธนาคาร' }, // แสดงให้ลูกค้าเมื่อเปิดใช้เลขบัญชี
 };
 for (const [path, k] of Object.entries(LOGO_KINDS)) {
   r.post('/settings/' + path, requireActive, admin, ah(async (req, res) => {
@@ -949,6 +950,14 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
   for (const k of TEXT_FIELDS) if (d[k] !== undefined) patch[k] = str(d[k], 1000);
   for (const [k, [lo, hi]] of Object.entries(NUM_FIELDS)) if (d[k] !== undefined) patch[k] = Math.min(hi, Math.max(lo, int(d[k])));
   if (patch.color && !/^#[0-9A-Fa-f]{6}$/.test(patch.color)) throw bad('รหัสสีไม่ถูกต้อง');
+  // ช่องทางรับเงิน: เลือกพร้อมเพย์ / เลขบัญชี / ทั้งสองอย่าง (อย่างน้อย 1) · ช่องที่เปิดต้องกรอกครบ
+  if (d.payPromptpay !== undefined || d.payBank !== undefined) {
+    const pp = !!d.payPromptpay, bk = !!d.payBank, v = { ...cur, ...patch };
+    if (!pp && !bk) throw bad('เลือกช่องทางรับเงินอย่างน้อย 1 ช่องทาง (พร้อมเพย์ หรือ เลขบัญชี)');
+    if (pp) { const n = String(v.promptpay || '').replace(/\D/g, ''); if (!/^(0\d{9}|\d{13})$/.test(n)) throw bad('เลขพร้อมเพย์ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลข 13 หลัก'); }
+    if (bk && !(v.bank && v.bankAcc && v.accName)) throw bad('กรอกธนาคาร เลขบัญชี และชื่อบัญชีให้ครบ');
+    patch.payPromptpay = pp; patch.payBank = bk;
+  }
   if (d.keyDeposit) {
     const k = d.keyDeposit;
     patch.keyDeposit = {

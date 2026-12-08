@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, str, int } from '../lib/http.js';
 import { today, diffDays, isDate, nightsList } from '../lib/dates.js';
-import { settingsOf } from '../lib/defaults.js';
+import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
@@ -42,9 +42,10 @@ const requireOpen = (req) => { if (!req.siteStatus.canUse) throw bad('ที่�
 
 // ข้อมูลที่ส่งให้ลูกค้า (เฉพาะส่วนสาธารณะของการตั้งค่า)
 function publicSettings(s) {
-  const { color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
+  const { color, welcome, address, phone, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
   return {
-    color, welcome, address, phone, checkin, checkout, promptpay, bank, bankAcc, accName, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
+    color, welcome, address, phone, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
+    ...payOf(s), // เฉพาะช่องทางรับเงินที่เปิดใช้
     keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
     invoiceVat: s.invoice.vat,
     logo: s.logo || null,

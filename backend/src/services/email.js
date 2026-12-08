@@ -114,7 +114,7 @@ export function bookingEmailHtml(d) {
   const pay = d.payInfo ? `
     <div style="margin-top:14px;background:#FBF3E4;border:1px solid #EBD3A6;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.6">
       <b style="font-size:16px">ชำระตอนนี้ ${money(d.payInfo.amount)}</b>${d.payInfo.note ? `<br><span style="color:#55625F">${esc(d.payInfo.note)}</span>` : ''}
-      ${d.payInfo.promptpay ? `<br>พร้อมเพย์: <b>${esc(d.payInfo.promptpay)}</b>` : ''}${d.payInfo.bank ? `<br>${esc(d.payInfo.bank)}` : ''}
+      ${d.payInfo.promptpay ? `<br>พร้อมเพย์: <b>${esc(d.payInfo.promptpay)}</b>` : ''}${d.payInfo.bank ? `<br>${esc(d.payInfo.bank)}` : ''}${d.payInfo.bankQr ? `<br><img src="${esc(d.payInfo.bankQr)}" alt="QR บัญชีธนาคาร" width="180" style="margin-top:8px;border:1px solid #EBD3A6;border-radius:8px;background:#fff">` : ''}
       ${d.payInfo.deadline ? `<br><span style="color:#9B2C1F">แนบสลิปภายใน ${esc(d.payInfo.deadline)} มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ</span>` : ''}
     </div>` : '';
   const doc = d.doc ? row('เอกสาร', `${esc(d.doc.title)}<br><b>${esc(d.doc.no)}</b>`) : '';

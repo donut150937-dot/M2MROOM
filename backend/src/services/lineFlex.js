@@ -81,6 +81,7 @@ export function bookingFlex(d) {
       ...(d.payInfo.note ? [txt(d.payInfo.note, { size: 'xs', color: GRAY })] : []),
       ...(d.payInfo.promptpay ? [{ type: 'text', wrap: true, size: 'sm', color: INK, contents: [span('พร้อมเพย์: '), span(d.payInfo.promptpay, { weight: 'bold' })] }] : []),
       ...(d.payInfo.bank ? [txt(d.payInfo.bank)] : []),
+      ...(/^https:\/\//.test(d.payInfo.bankQr || '') ? [{ type: 'image', url: d.payInfo.bankQr, size: 'lg', aspectMode: 'fit', aspectRatio: '1:1', margin: 'sm' }] : []),
       ...(d.payInfo.deadline ? [txt(`แนบสลิปภายใน ${d.payInfo.deadline} มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ`, { size: 'xs', color: RED })] : []),
     ],
   }] : [];

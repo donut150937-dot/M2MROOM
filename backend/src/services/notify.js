@@ -7,7 +7,7 @@
 // ถ้ายังไม่ได้ตั้งค่า ข้อความจะมีสถานะ "simulated" (บันทึกไว้ดูได้ในหลังบ้าน แต่ไม่ได้ส่งออกไป)
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
-import { settingsOf } from '../lib/defaults.js';
+import { settingsOf, payOf } from '../lib/defaults.js';
 import { payNow, onlineKd, paidSummary, discText } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
@@ -79,8 +79,9 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     ...(b.discount ? [`ค่าห้อง: ${money(b.discount.sub)}`, `ส่วนลด (${discText(b.discount)}): -${money(b.discount.amount)}`] : []), `ยอดรวม: ${money(b.total)}`];
   if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev)) {
     lines.push(`ชำระตอนนี้: ${money(payNow(b))}${onlineKd(b) ? ` (รวม${b.keyDep.label} ${money(onlineKd(b))} ได้คืนหลังเช็คเอาท์)` : ''}`);
-    if (s.promptpay) lines.push('พร้อมเพย์: ' + s.promptpay);
-    if (s.bankAcc) lines.push(`${s.bank} ${s.bankAcc}`);
+    const pm = payOf(s);
+    if (pm.promptpay) lines.push('พร้อมเพย์: ' + pm.promptpay);
+    if (pm.bankAcc) lines.push(`${pm.bank} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}`);
   }
   // ยอดที่จ่ายแล้ว (รวมเงินประกัน) และคงเหลือ — สำหรับการจองที่ไม่ได้รอชำระ
   const ps = paidSummary(b);
@@ -99,7 +100,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
   const rooms = b.items.map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total }));
   const payInfo = b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev) ? {
     amount: payNow(b), note: onlineKd(b) ? `รวม${b.keyDep.label} ${money(onlineKd(b))} (ได้คืนหลังเช็คเอาท์)` : '',
-    promptpay: s.promptpay, bank: s.bankAcc ? `${s.bank} ${s.bankAcc}${s.accName ? ' · ' + s.accName : ''}` : '',
+    ...(() => { const pm = payOf(s); return { promptpay: pm.promptpay, bank: pm.bankAcc ? `${pm.bank} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}` : '', bankQr: pm.bankQr ? `${config.apiUrl}/api/public/photos/${pm.bankQr.id}` : '' }; })(),
     deadline: b.holdUntil ? hhmm(b.holdUntil) + ' น.' : '',
   } : null;
   const emailFrom = (tenantSmtp(s) || platformSmtp() || {}).user || config.emailFrom || 'no-reply@' + config.domain;

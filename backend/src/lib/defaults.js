@@ -9,6 +9,8 @@ export function defaultSettings() {
     color: '#0F6B63', welcome: 'จองตรงกับเรา ได้ราคาดีที่สุด', address: '', phone: '',
     checkin: '14:00', checkout: '12:00',
     promptpay: '', bank: '', bankAcc: '', accName: '',
+    // ช่องทางรับเงินที่เปิดใช้ (null = อัตโนมัติ: เปิดถ้ากรอกข้อมูลไว้) · bankQr = รูป QR ของบัญชีธนาคาร (ไม่บังคับ)
+    payPromptpay: null, payBank: null, bankQr: null,
     depositPct: 100, cancelDays: 3, minNights: 1, maxAdvance: 365, terms: '', holdMinutes: 30,
     keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
     logo: null, // { id } รูปในตาราง Photo
@@ -32,6 +34,13 @@ export function mergeDeep(base, over) {
   const out = { ...base };
   for (const k of Object.keys(over || {})) out[k] = mergeDeep(base[k], over[k]);
   return out;
+}
+
+// ช่องทางรับเงินที่แสดงให้ลูกค้า: เฉพาะที่เปิดใช้และกรอกข้อมูลครบ
+export function payOf(s) {
+  const pp = (s.payPromptpay ?? !!s.promptpay) && s.promptpay ? s.promptpay : '';
+  const bk = !!((s.payBank ?? !!s.bankAcc) && s.bankAcc);
+  return { promptpay: pp, bank: bk ? s.bank : '', bankAcc: bk ? s.bankAcc : '', accName: s.accName, bankQr: bk && s.bankQr?.id ? { id: s.bankQr.id } : null };
 }
 
 export function settingsOf(tenant) { return mergeDeep(defaultSettings(), tenant.settings || {}); }
