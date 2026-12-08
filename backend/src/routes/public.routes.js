@@ -72,10 +72,10 @@ r.get('/line/callback', ah(async (req, res) => {
     const t = await prisma.tenant.findUnique({ where: { slug: st.slug } });
     const n = settingsOf(t).notify;
     const u = await exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret);
-    payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic };
+    payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic, slug: st.slug, ret: st.ret };
   } catch (e) {
     console.error('[line login]', e.message);
-    payload = { error: true };
+    payload = { error: true, ...(st ? { slug: st.slug, ret: st.ret } : {}) };
   }
   res.set('Content-Type', 'text/html; charset=utf-8').send(callbackPage(payload));
 }));
@@ -98,7 +98,7 @@ r.get('/sites/:slug', ah(async (req, res) => {
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
-  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId));
+  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret));
 }));
 
 // ค้นหาห้องว่าง: ?ci=&co=&holdKey=

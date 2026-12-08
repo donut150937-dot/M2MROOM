@@ -13,6 +13,7 @@ import SiteHome from './pages/site/SiteHome.jsx';
 import SiteBook from './pages/site/SiteBook.jsx';
 import SiteBookingView from './pages/site/SiteBookingView.jsx';
 import SiteCheck from './pages/site/SiteCheck.jsx';
+import LineDone from './pages/site/LineDone.jsx';
 import DocPage from './pages/DocPage.jsx';
 import OwnerLayout from './pages/owner/OwnerLayout.jsx';
 import Dashboard from './pages/owner/Dashboard.jsx';
@@ -45,6 +46,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<Landing />} />
       <Route path="/login" element={<Login />} />
+      <Route path="/line-done" element={<LineDone />} />
 
       <Route path="/h/:slug/doc/:token/:no" element={<DocPage guest />} />
       <Route path="/doc/:id/:no" element={<RequireRole roles={['owner', 'operator']}><DocPage /></RequireRole>} />

@@ -7,8 +7,9 @@ import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LinePr
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
 import { RefundAccFields } from '../../components/RefundAcc.jsx';
+import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
 
-let releaseTimer = null;
+let releaseTimer = null, keepHold = false;
 import { th, thShort, money, WD, parse, kdBreak } from '../../utils/format.js';
 
 export default function SiteBook() {
@@ -25,7 +26,31 @@ export default function SiteBook() {
   const [expired, setExpired] = useState(false);
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState(null);
-  const [f, setF] = useState({ fname: '', lname: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } });
+  const path = window.location.pathname + window.location.search;
+  // กลับมาจากหน้า LINE: ดึงข้อมูลที่กรอกไว้ + ห้องที่ล็อกไว้ (holdKey) คืน ก่อนล็อกห้อง
+  const [f, setF] = useState(() => {
+    const base = { fname: '', lname: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: 'สำนักงานใหญ่', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } };
+    const d = takeDraft(slug, path), lr = lineResult(slug);
+    const x = d ? { ...base, ...d.f } : base;
+    return lr && !lr.error && lr.token ? { ...x, viaLine: true, lineName: lr.name, linePic: lr.pic, lineToken: lr.token } : x;
+  });
+  const [lw, setLw] = useState(false); // Alert รอเชื่อมต่อ LINE
+  // ผลจากหน้าต่าง LINE (แท็บ/หน้าต่างอื่น) → อัปเดตทันที
+  useEffect(() => {
+    const on = (e) => {
+      if (e.key !== LINE_RESULT) return;
+      const r = lineResult(slug);
+      if (!r) return;
+      setLw(false);
+      if (r.error || !r.token) toast('เชื่อมต่อ LINE ไม่สำเร็จ ลองใหม่อีกครั้ง', true);
+      else { setF((x) => ({ ...x, viaLine: true, lineName: r.name, linePic: r.pic, lineToken: r.token })); toast('เชื่อมต่อ LINE แล้ว: ' + r.name); }
+    };
+    window.addEventListener('storage', on);
+    // เพิ่งกลับมาจากหน้า LINE ในหน้านี้: แจ้งผล
+    const r = firstNotice(slug);
+    if (r) toast(r.error || !r.token ? 'เชื่อมต่อ LINE ไม่สำเร็จ ลองใหม่อีกครั้ง' : 'เชื่อมต่อ LINE แล้ว: ' + r.name, !!(r.error || !r.token));
+    return () => window.removeEventListener('storage', on);
+  }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
@@ -45,7 +70,7 @@ export default function SiteBook() {
   // (สลับไปแอปธนาคารเพื่อโอนเงินไม่นับว่าออก ห้องยังล็อกอยู่)
   useEffect(() => {
     if (!ids.length) return undefined;
-    const onHide = () => releaseHold(slug);
+    const onHide = () => { if (!keepHold) releaseHold(slug); }; // ไปหน้า LINE ในหน้าเดิม = ยังล็อกห้องไว้
     const onShow = (e) => { if (e.persisted) hold(); };
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onShow);
@@ -64,20 +89,15 @@ export default function SiteBook() {
     );
   }
 
-  // LINE Login จริง: เปิด popup → backend คุยกับ LINE → ส่ง lineToken กลับมาด้วย postMessage
+  // LINE Login จริง: บันทึกข้อมูลที่กรอกไว้ → เปิดหน้าต่าง LINE + Alert รอจนเสร็จ
+  // เสร็จแล้วหน้า /line-done ส่งผลกลับมา (ดู utils/lineConnect.js) · การจองไม่หาย แม้มือถือเปิด LINE เป็นแท็บใหม่
   function lineLogin() {
     if (!nt.lineLogin) { setF((x) => ({ ...x, viaLine: true, lineName: x.name || 'ผู้เข้าพัก' })); return; } // โหมดจำลอง
-    const url = apiUrl(publicApi.lineLoginPath(slug));
-    const apiOrigin = new URL(url, window.location.href).origin;
-    const w = window.open(url, 'line-login', 'width=480,height=680');
-    if (!w) { toast('เบราว์เซอร์บล็อกหน้าต่าง LINE — อนุญาต popup แล้วลองใหม่', true); return; }
-    const onMsg = (e) => {
-      if (e.origin !== apiOrigin || e.data?.type !== 'hotelhub-line') return;
-      window.removeEventListener('message', onMsg);
-      if (e.data.error) toast('เชื่อมต่อ LINE ไม่สำเร็จ', true);
-      else setF((x) => ({ ...x, viaLine: true, lineName: e.data.name, linePic: e.data.pic || '', lineToken: e.data.token }));
-    };
-    window.addEventListener('message', onMsg);
+    saveDraft(slug, path, f);
+    const url = apiUrl(publicApi.lineLoginPath(slug)) + '?ret=' + encodeURIComponent(path);
+    const w = window.open(url, 'line-login', 'width=480,height=720');
+    if (!w) { keepHold = true; window.location.href = url; return; } // เปิดหน้าต่างใหม่ไม่ได้ → ไปหน้า LINE ในหน้านี้ แล้วกลับมาพร้อมข้อมูลเดิม
+    setLw(true);
   }
 
   const removeRoom = (id) => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${ids.filter((x) => x !== id).join(',')}`);
@@ -85,6 +105,7 @@ export default function SiteBook() {
     e.preventDefault(); setBusy(true);
     try {
       const r = await publicApi.book(slug, { holdKey: getHoldKey(), ci, co, guests: g, ...f, slip });
+      clearLineState();
       toast('จองสำเร็จ' + (r.sent ? ' · ส่งรายละเอียดทาง ' + r.sent : ''));
       nav(`/h/${slug}/done/${r.token}`);
     } catch (x) {
@@ -182,6 +203,18 @@ export default function SiteBook() {
           <button className="btn block" style={{ minHeight: 50 }} disabled={busy}>ยืนยันการจอง {quote.lines.length} ห้อง</button>
         </aside>
       </form>
+      {lw && <div className="ov alert-ov">
+        <div className="alertbox" role="alertdialog" aria-modal="true" aria-label="กำลังเชื่อมต่อ LINE">
+          <span className="alert-ic" style={{ background: '#06C755' }} aria-hidden="true">L</span>
+          <b className="alert-tt">กำลังเชื่อมต่อ LINE…</b>
+          <p className="alert-tx">เข้าสู่ระบบ LINE และเพิ่มเพื่อนในหน้าต่าง LINE ให้เสร็จ แล้วระบบจะพากลับมาที่การจองนี้เอง</p>
+          <p className="muted sm" style={{ margin: 0 }}>ข้อมูลที่กรอกไว้และห้อง {nums} ที่ล็อกไว้จะไม่หาย</p>
+          <div className="alert-bt">
+            <button type="button" className="btn ghost" onClick={() => setLw(false)}>ยกเลิก</button>
+            <button type="button" className="btn" style={{ background: '#06C755', borderColor: '#06C755' }} onClick={lineLogin}>เปิดหน้า LINE อีกครั้ง</button>
+          </div>
+        </div>
+      </div>}
     </div>
   );
 }
