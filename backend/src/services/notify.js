@@ -12,6 +12,7 @@ import { payNow, onlineKd, paidSummary, discText } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
+import { bookingFlex } from './lineFlex.js';
 export { emailReady, smtpReady } from './email.js';
 
 export const EV = {
@@ -25,16 +26,27 @@ export const lineOffered = (n) => lineLoginReady(n) || !!(n.line && n.lineConnec
 export { lineReady, lineLoginReady };
 
 
-async function sendLine(token, userId, msg, linkUrl) {
+// ส่ง LINE เป็นการ์ด (Flex) หน้าตาเหมือนอีเมล · ถ้า LINE ไม่รับการ์ด (400) ส่งเป็นข้อความธรรมดาแทน
+async function sendLine(token, userId, msg, linkUrl, flex) {
   if (!token || !userId) return { status: 'simulated' };
-  const text = (msg.lines.join('\n') + '\n\n' + linkUrl).slice(0, 4900);
-  const r = await fetch('https://api.line.me/v2/bot/message/push', {
+  const push = (message) => fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ to: userId, messages: [{ type: 'text', text }] }),
+    body: JSON.stringify({ to: userId, messages: [message] }),
   });
+  const text = { type: 'text', text: (msg.lines.join('\n') + '\n\n' + linkUrl).slice(0, 4900) };
+  let note = '';
+  if (flex) {
+    const r = await push(flex);
+    if (r.ok) return { status: 'sent' };
+    const err = `LINE ${r.status}: ${(await r.text()).slice(0, 200)}`;
+    if (r.status !== 400) return { status: 'failed', error: err };
+    note = 'การ์ดไม่ผ่าน ส่งเป็นข้อความแทน · ' + err;
+    console.error('[notify] line flex', err);
+  }
+  const r = await push(text);
   if (!r.ok) return { status: 'failed', error: `LINE ${r.status}: ${(await r.text()).slice(0, 200)}` };
-  return { status: 'sent' };
+  return { status: 'sent', ...(note ? { error: note.slice(0, 300) } : {}) };
 }
 
 /** ส่งแจ้งเตือนตามช่องทางที่ลูกค้าเลือกและที่พักเปิดไว้ · คืนรายการข้อความที่ส่ง */
@@ -99,14 +111,12 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
       to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
       subject: `[${tenant.name}] ${EV[ev] || ev} · ${b.code}`,
     };
+    const card = { tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc };
     let result;
     try {
       result = chn === 'email'
-        ? await sendMail(s, {
-          to: msg.to, subject: msg.subject, fromName: tenant.name, text: lines.join('\n') + '\n\n' + linkUrl,
-          html: bookingEmailHtml({ tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc }),
-        })
-        : await sendLine(lineReady(n) ? await lineAccessToken(n) : '', pref.lineUserId, msg, linkUrl);
+        ? await sendMail(s, { to: msg.to, subject: msg.subject, fromName: tenant.name, text: lines.join('\n') + '\n\n' + linkUrl, html: bookingEmailHtml(card) })
+        : await sendLine(lineReady(n) ? await lineAccessToken(n) : '', pref.lineUserId, msg, linkUrl, bookingFlex(card));
     } catch (e) { result = { status: 'failed', error: e.message }; }
     if (result.status === 'failed') console.error('[notify]', chn, result.error);
     const row = await prisma.outboxMessage.create({

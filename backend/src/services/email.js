@@ -94,7 +94,7 @@ export async function sendMail(s, mail) {
 }
 
 // ---------- หน้าตาอีเมล ----------
-const STATUS_COLOR = {
+export const STATUS_COLOR = {
   pending_payment: ['#FBE7C2', '#5b3a00'], paid_review: ['#E6DDF5', '#3B2270'], confirmed: ['#D6EBE6', '#0B4A44'],
   checked_in: ['#DCE9F7', '#173F6E'], checked_out: ['#EFEBE0', '#3d4644'], cancelled: ['#F6D9D4', '#7A1F14'],
 };
