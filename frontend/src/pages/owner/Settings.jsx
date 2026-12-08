@@ -9,6 +9,7 @@ import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import MailSettingsFields from '../../components/MailSettingsFields.jsx';
 import LogoUpload from '../../components/LogoUpload.jsx';
 import { photoUrl } from '../../api/client.js';
+import { bookingUrl, bookingShort } from '../../components/PlatformHeader.jsx';
 
 const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี']];
 
@@ -53,7 +54,7 @@ export default function Settings() {
           <div className="grid"><Field label="เบอร์โทรติดต่อ" type="tel" value={f.phone} onChange={set('phone')} /><Field label="เวลาเช็คอิน" type="time" value={f.checkin} onChange={set('checkin')} /><Field label="เวลาเช็คเอาท์" type="time" value={f.checkout} onChange={set('checkout')} /></div>
           <Area label="ที่อยู่" value={f.address} onChange={set('address')} placeholder="เลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" />
           <p className="muted sm" style={{ marginTop: -8 }}>กรอกเฉพาะที่อยู่ · เลขประจำตัวผู้เสียภาษี / ทะเบียนการค้า และชื่อนิติบุคคล กรอกแยกที่แท็บ “ใบเสร็จ / ใบกำกับภาษี” แล้วจะแสดงบนใบเสร็จเป็นบรรทัดของตัวเอง</p>
-          <p className="muted sm">ลิงก์เว็บจอง: /h/{data.slug} (เปลี่ยนลิงก์ไม่ได้)</p>
+          <p className="muted sm">ลิงก์เว็บจอง: <a href={bookingUrl(data.slug)} target="_blank" rel="noreferrer">{bookingShort(data.slug)}</a> (เปลี่ยนลิงก์ไม่ได้ · QR สำหรับดาวน์โหลดอยู่ที่หน้าภาพรวม)</p>
         </>}
         {tab === 'payment' && <>
           <h3>บัญชีรับเงินจากแขก</h3>

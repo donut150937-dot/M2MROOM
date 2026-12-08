@@ -5,7 +5,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { Icon, Loading, LockCard, ErrorBox } from '../../components/ui.jsx';
 import { th } from '../../utils/format.js';
-import { DOMAIN, PLATFORM } from '../../components/PlatformHeader.jsx';
+import { bookingShort, PLATFORM } from '../../components/PlatformHeader.jsx';
 
 const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', rooms: 'admin', guests: 'guests', settings: 'admin', users: 'admin', billing: 'admin' };
 const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : 'Operator');
@@ -53,7 +53,7 @@ export default function OwnerLayout() {
   return (
     <div className="shell" style={{ minHeight: '100vh' }}>
       <aside className="side">
-        <span className="brand">{t.name}</span><span className="sub">{t.slug}.{DOMAIN}</span>
+        <span className="brand">{t.name}</span><span className="sub">{bookingShort(t.slug)}</span>
         <div className="who"><b>{user.name || user.email}</b><span className={'pill ' + (user.role === 'owner' ? 'st-active' : 'st-trial')}>{roleName(user)}</span></div>
         <nav>
           {menu.map(([k, label, badge]) => (

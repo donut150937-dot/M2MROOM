@@ -3,6 +3,11 @@ import { useAuth } from '../context/AuthContext.jsx';
 
 export const PLATFORM = 'HotelHub';
 export const DOMAIN = 'hotelhub.app';
+// ลิงก์เว็บจองจริงของที่พัก = โดเมนที่เปิดเว็บอยู่ + /h/<slug> (ตั้ง VITE_SITE_URL ได้ถ้าจะใช้โดเมนอื่น)
+const SITE = (import.meta.env.VITE_SITE_URL || window.location.origin).replace(/\/$/, '');
+export const SITE_HOST = SITE.replace(/^https?:\/\//, '');
+export const bookingUrl = (slug) => `${SITE}/h/${slug}`;
+export const bookingShort = (slug) => `${SITE_HOST}/h/${slug}`;
 // ลิงก์ "ตัวอย่างเว็บจอง" บนเมนู: ตั้ง VITE_DEMO_SLUG (เช่น m2mroom) เมื่อมีที่พักตัวอย่างให้ลูกค้าดู · ไม่ตั้ง = ไม่แสดงลิงก์
 export const DEMO_SLUG = import.meta.env.VITE_DEMO_SLUG || '';
 

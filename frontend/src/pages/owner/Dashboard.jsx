@@ -7,7 +7,8 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { BkPill, Icon, Loading, ErrorBox, Pager, copyText } from '../../components/ui.jsx';
 import { th, thShort, money, dueBreak } from '../../utils/format.js';
-import { DOMAIN } from '../../components/PlatformHeader.jsx';
+import { bookingUrl } from '../../components/PlatformHeader.jsx';
+import BookingQR from '../../components/BookingQR.jsx';
 import BookingModal from './BookingModal.jsx';
 import WalkInModal from './WalkInModal.jsx';
 import RevenueCard from './RevenueCard.jsx';
@@ -44,7 +45,7 @@ export default function Dashboard() {
   const [walkIn, setWalkIn] = useState(false);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!d) return <Loading />;
-  const t = ov.tenant, link = `https://${t.slug}.${DOMAIN}`;
+  const t = ov.tenant, link = bookingUrl(t.slug);
   const refresh = () => { reload({ silent: true }); reloadOverview(); };
   const dueIn = d.arrivals.filter((b) => b.dueAll > 0), dueOut = d.departures.filter((b) => b.dueAll > 0);
   const kdIn = sumBy(dueIn, (b) => b.kdDue || 0);
@@ -82,7 +83,8 @@ export default function Dashboard() {
       {d.revenue && <RevenueCard rv={d.revenue} month={month} today={d.today} view={sp.get('rv') === 'day' ? 'day' : 'month'} setView={(v) => setSp({ ...Object.fromEntries(sp), rv: v })} setMonth={(m) => { const n = { ...Object.fromEntries(sp), rm: m }; if (!m) delete n.rm; setSp(n); }} onOpenDay={(day) => navigate(`/app/bookings?view=day&d=${day}`)} />}
       <div className="grid">
         <div className="card stack-sm"><h3>ลิงก์เว็บจองของคุณ</h3>
-          <div className="row"><input readOnly value={link} aria-label="ลิงก์เว็บจอง" style={{ flex: '1 1 200px' }} /><button className="btn sec" onClick={() => copyText(link, toast)}><Icon name="copy" /> คัดลอก</button><a className="btn sec" href={'/h/' + t.slug} target="_blank" rel="noreferrer">เปิดดู</a></div>
+          <div className="row"><input readOnly value={link} aria-label="ลิงก์เว็บจอง" style={{ flex: '1 1 200px' }} /><button className="btn sec" onClick={() => copyText(link, toast)}><Icon name="copy" /> คัดลอก</button><a className="btn sec" href={link} target="_blank" rel="noreferrer">เปิดดู</a></div>
+          <BookingQR url={link} name={t.name} slug={t.slug} />
         </div>
         <div className="card stack-sm"><h3>ข้อความจากแพลตฟอร์ม</h3>
           {d.inbox.length ? d.inbox.map((m, i) => <div key={i} className="kv"><span style={m.bad ? { color: 'var(--danger)' } : undefined}>{m.text}</span><span className="muted sm" style={{ whiteSpace: 'nowrap' }}>{thShort(m.at)}</span></div>) : <p className="muted">ยังไม่มีข้อความ</p>}

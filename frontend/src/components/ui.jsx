@@ -42,6 +42,7 @@ export function Icon({ name, size = 18 }) {
     ext: <path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" />,
     copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" /></>,
     upload: <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />,
+    download: <path d="M12 4v12M7 11l5 5 5-5M4 20h16" />,
   }[name];
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{p}</svg>;
 }

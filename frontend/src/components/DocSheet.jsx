@@ -2,7 +2,7 @@
 // ไม่แสดงเงินประกัน (ค่าประกันกุญแจ) ในใบเสร็จ — เป็นเงินมัดจำที่คืนลูกค้า ไม่ใช่ค่าบริการ
 // ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
 import { th, fmt2, vatSplit, bahtText, PM, discText } from '../utils/format.js';
-import { PLATFORM, DOMAIN } from './PlatformHeader.jsx';
+import { PLATFORM, bookingShort } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
 export default function DocSheet({ view }) {
@@ -62,7 +62,7 @@ export default function DocSheet({ view }) {
         <div className="dsl"><span className="dslb">(</span><span className="dline" />)</div>
         <div className="dsl"><span className="dslb">วันที่</span><span className="dline short" /></div>
       </div>
-      <div className="dfoot">เอกสารนี้ออกโดยระบบ {PLATFORM} · {s.slug}.{DOMAIN}</div>
+      <div className="dfoot">เอกสารนี้ออกโดยระบบ {PLATFORM} · {bookingShort(s.slug)}</div>
     </div>
   );
 }

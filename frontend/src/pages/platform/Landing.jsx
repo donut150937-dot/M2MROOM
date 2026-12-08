@@ -1,7 +1,7 @@
 // หน้าแรกของแพลตฟอร์ม + ฟอร์มสมัครใช้งาน
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import PlatformHeader, { PLATFORM, DOMAIN } from '../../components/PlatformHeader.jsx';
+import PlatformHeader, { PLATFORM, SITE_HOST } from '../../components/PlatformHeader.jsx';
 import { Field, Select, Check, Icon } from '../../components/ui.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -38,7 +38,7 @@ export default function Landing() {
             <h1>เว็บจองห้องพักของคุณเอง<br />พร้อมใช้ใน 10 นาที</h1>
             <p style={{ fontSize: 18, color: '#E3F0EE' }}>สำหรับโรงแรม รีสอร์ท โฮมสเตย์ และห้องพักรายวัน รับจองตรง ไม่เสียค่าคอมมิชชั่น ทุกที่พักมีหลังบ้านและข้อมูลแยกเป็นของตัวเอง</p>
             <div className="stack-sm" style={{ fontSize: 16 }}>
-              <Ck>ลิงก์เว็บจองเฉพาะของคุณ เช่น <b>ชื่อที่พัก.{DOMAIN}</b></Ck>
+              <Ck>ลิงก์เว็บจองเฉพาะของคุณ เช่น <b>{SITE_HOST}/h/ชื่อที่พัก</b></Ck>
               <Ck>ปฏิทินห้องว่าง ราคา เปิด/ปิดห้องรายวัน ตั้งค่าเองได้</Ck>
               <Ck>รับชำระผ่านพร้อมเพย์ / โอน พร้อมระบบแนบสลิป</Ck>
             </div>
@@ -52,8 +52,8 @@ export default function Landing() {
             </div>
             <div className="fld"><label htmlFor="su-slug">ลิงก์เว็บจองของคุณ</label>
               <div style={{ display: 'flex', border: '1px solid var(--field)', borderRadius: 8, overflow: 'hidden', background: '#fff' }}>
-                <input id="su-slug" value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} required pattern="[a-z0-9\-]{3,30}" placeholder="ชื่อภาษาอังกฤษ" style={{ border: 0, borderRadius: 0, minWidth: 0 }} />
-                <span className="muted" style={{ padding: '0 12px', background: 'var(--soft)', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap' }}>.{DOMAIN}</span>
+                <span className="muted" style={{ padding: '0 0 0 12px', background: 'var(--soft)', display: 'flex', alignItems: 'center', whiteSpace: 'nowrap', fontSize: 14 }}>{SITE_HOST}/h/</span>
+                <input id="su-slug" value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value.toLowerCase() })} required pattern="[a-z0-9\-]{3,30}" placeholder="ชื่อภาษาอังกฤษ" style={{ border: 0, borderRadius: 0, minWidth: 0, flex: 1 }} />
               </div>
               <span className="sm muted">a-z, 0-9 และ - อย่างน้อย 3 ตัวอักษร</span>
             </div>
