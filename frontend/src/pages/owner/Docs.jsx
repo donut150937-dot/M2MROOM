@@ -1,0 +1,90 @@
+// ใบเสร็จ / เอกสารทั้งหมด: ดูรายการตามวันที่ออก (รายวัน · รายเดือน · ทั้งหมด) และดาวน์โหลดรวมเป็นไฟล์ PDF (A4 หน้าละ 1 ฉบับ)
+import { useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { flushSync } from 'react-dom';
+import { ownerApi } from '../../api/endpoints.js';
+import { useLoad } from '../../utils/useLoad.js';
+import { useToast } from '../../context/ToastContext.jsx';
+import { Loading, ErrorBox, Icon } from '../../components/ui.jsx';
+import DocSheet from '../../components/DocSheet.jsx';
+import { sheetsToPdf } from '../../utils/docsPdf.js';
+import { th, thMonth, money, todayIso, addDays, monthShift } from '../../utils/format.js';
+
+const VIEWS = [['day', 'รายวัน'], ['month', 'รายเดือน'], ['all', 'ทั้งหมด']];
+
+// รอรูป (โลโก้) ในแผ่นเอกสารโหลดเสร็จก่อนจับภาพ
+const imagesReady = (root) => Promise.all([...root.querySelectorAll('img')].map((im) => (im.complete ? null : new Promise((r) => { im.onload = r; im.onerror = r; }))));
+
+export default function Docs() {
+  const toast = useToast();
+  const [sp, setSp] = useSearchParams();
+  const view = VIEWS.some((v) => v[0] === sp.get('v')) ? sp.get('v') : 'month';
+  const d = sp.get('d') || todayIso(), m = sp.get('m') || todayIso().slice(0, 7);
+  const q = view === 'day' ? { view, d } : view === 'month' ? { view, m } : { view };
+  const { data, error, reload } = useLoad(() => ownerApi.docs(q), [view, d, m]);
+  const [pdf, setPdf] = useState(null); // { list, i, n } ระหว่างสร้างไฟล์
+  const stage = useRef(null);
+  const go = (p) => setSp({ v: view, ...(view === 'day' ? { d } : view === 'month' ? { m } : {}), ...p });
+
+  const label = view === 'day' ? th(d) : view === 'month' ? thMonth(m) : 'ทั้งหมด';
+  const file = `เอกสาร-${view === 'day' ? d : view === 'month' ? m : 'ทั้งหมด'}.pdf`;
+  const download = async () => {
+    const list = data?.list || [];
+    if (!list.length) return;
+    flushSync(() => setPdf({ list, i: 0, n: list.length })); // วาดแผ่นเอกสารทั้งหมดไว้นอกจอก่อน
+    try {
+      await imagesReady(stage.current);
+      await sheetsToPdf([...stage.current.querySelectorAll('.docsheet')], file, (i, n) => setPdf((p) => p && { ...p, i, n }));
+      toast(`ดาวน์โหลด PDF ${list.length} ฉบับแล้ว (${label})`);
+    } catch (x) { toast('สร้าง PDF ไม่สำเร็จ: ' + (x.message || x), true); } finally { setPdf(null); }
+  };
+
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  const list = data?.list || [];
+  const sum = list.reduce((a, x) => a + (x.booking.total || 0), 0);
+  return (
+    <>
+      <div className="row between" style={{ marginBottom: 14 }}>
+        <h1 className="ph1">ใบเสร็จ / ใบกำกับภาษี</h1>
+        <button className="btn" onClick={download} disabled={!list.length || !!pdf}>
+          <Icon name="download" /> {pdf ? `กำลังสร้าง PDF ${pdf.i}/${pdf.n}…` : `ดาวน์โหลด PDF${list.length ? ` (${list.length} ฉบับ)` : ''}`}
+        </button>
+      </div>
+      <div className="card stack">
+        <div className="row" style={{ gap: 10 }}>
+          <div className="seg" role="group" aria-label="ช่วงเวลา">{VIEWS.map(([k, l]) => <a key={k} href="#" className={view === k ? 'on' : ''} onClick={(e) => { e.preventDefault(); setSp({ v: k, ...(k === 'day' ? { d } : k === 'month' ? { m } : {}) }); }}>{l}</a>)}</div>
+          {view === 'day' && <div className="row" style={{ gap: 6 }}>
+            <button className="btn sec sm" aria-label="วันก่อน" onClick={() => go({ d: addDays(d, -1) })}>←</button>
+            <input type="date" value={d} onChange={(e) => e.target.value && go({ d: e.target.value })} aria-label="วันที่ออกเอกสาร" style={{ width: 170 }} />
+            <button className="btn sec sm" aria-label="วันถัดไป" onClick={() => go({ d: addDays(d, 1) })}>→</button>
+          </div>}
+          {view === 'month' && <div className="row" style={{ gap: 6 }}>
+            <button className="btn sec sm" aria-label="เดือนก่อน" onClick={() => go({ m: monthShift(m, -1) })}>←</button>
+            <input type="month" value={m} onChange={(e) => e.target.value && go({ m: e.target.value })} aria-label="เดือนที่ออกเอกสาร" style={{ width: 170 }} />
+            <button className="btn sec sm" aria-label="เดือนถัดไป" onClick={() => go({ m: monthShift(m, 1) })}>→</button>
+          </div>}
+        </div>
+        {!data ? <Loading /> : !list.length ? <p className="muted">ยังไม่มีเอกสารที่ออกใน{view === 'all' ? 'ระบบ' : ' ' + label}</p> : <>
+          <span className="muted sm">{label} · {list.length} ฉบับ · ยอดรวม {money(sum)} · PDF ได้หน้าละ 1 ฉบับ เรียงตามวันที่และเลขที่</span>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="tbl">
+              <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>ประเภท</th><th>ลูกค้า / ผู้ซื้อ</th><th>การจอง</th><th className="r">ยอด</th><th /></tr></thead>
+              <tbody>{list.map((x) => (
+                <tr key={x.doc.no}>
+                  <td><b>{x.doc.no}</b>{x.doc.edited && <div className="muted sm">แก้ไข {th(x.doc.edited.at)}</div>}</td>
+                  <td>{th(x.doc.at)}</td>
+                  <td className="sm">{x.doc.title}</td>
+                  <td>{x.doc.buyer?.name || x.booking.name}</td>
+                  <td>{x.booking.code}</td>
+                  <td className="r">{money(x.booking.total)}</td>
+                  <td><a className="btn sec sm" href={`/doc/${x.bookingId}/${encodeURIComponent(x.doc.no)}`} target="_blank" rel="noreferrer">เปิด</a></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>}
+      </div>
+      {pdf && <div className="pdfstage" ref={stage} aria-hidden="true">{pdf.list.map((x) => <DocSheet key={x.doc.no} view={x} pdf />)}</div>}
+    </>
+  );
+}

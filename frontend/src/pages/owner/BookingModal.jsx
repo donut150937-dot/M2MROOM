@@ -9,6 +9,7 @@ import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText, dueBrea
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
+import DocPreview from '../../components/DocPreview.jsx';
 
 // บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
 function AccLine({ acc, toast }) {
@@ -197,51 +198,97 @@ function CheckoutForm({ b, onDone, busy }) {
   );
 }
 
-// แท็บเอกสาร: ออกใบเสร็จ / ใบกำกับภาษีเต็มรูป · เปิดพิมพ์ · ส่งให้ลูกค้า
+// ฟอร์มข้อมูลผู้ซื้อ · tax = เอกสารเต็มรูป (ชื่อ/เลขผู้เสียภาษี/โทร/สาขา/ที่อยู่) · ไม่ใช่ = ใบเสร็จ (ชื่อ/โทร)
+function BuyerFields({ v, set, tax, idp }) {
+  if (!tax) return <div className="grid"><Field label="ชื่อในใบเสร็จ" value={v.name} onChange={set('name')} required /><Field label="เบอร์โทร" type="tel" value={v.phone} onChange={set('phone')} /></div>;
+  return (
+    <>
+      <div className="grid">
+        <Field label="ชื่อผู้ซื้อ / บริษัท" value={v.name} onChange={set('name')} required />
+        <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)" value={v.taxId} onChange={set('taxId')} inputMode="numeric" maxLength={13} required={v.vat} />
+        <Field label="เบอร์โทร" type="tel" value={v.phone} onChange={set('phone')} />
+        <Field label="สาขา" value={v.branch} onChange={set('branch')} />
+      </div>
+      <div className="fld"><label htmlFor={idp + '-addr'}>ที่อยู่</label><textarea id={idp + '-addr'} value={v.address} onChange={set('address')} required /></div>
+    </>
+  );
+}
+const buyerOf = (v) => ({ name: v.name, taxId: v.taxId, phone: v.phone, branch: v.branch, address: v.address });
+const setter = (v, setV) => (k) => (e) => setV({ ...v, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+
+// แท็บเอกสาร: ออกใบเสร็จ / ใบกำกับภาษีเต็มรูป · ทุกครั้งแสดงตัวอย่างก่อน กด "บันทึก" ถึงออกจริง · แก้เอกสารที่ออกแล้วได้ (เลขที่เดิม)
 function DocsTab({ b, busy, run }) {
   const { user } = useAuth();
   const toast = useToast();
   const tr = b.taxReq || {};
-  const [rcVat, setRcVat] = useState(b.invoiceVat);
+  const [rc, setRc] = useState({ vat: b.invoiceVat, name: b.name, phone: b.phone });
   const [tax, setTax] = useState({ vat: b.invoiceVat, name: tr.name || '', taxId: tr.taxId || '', phone: tr.phone || b.phone || '', branch: tr.branch || 'สำนักงานใหญ่', address: tr.address || '' });
-  const setT = (k) => (e) => setTax({ ...tax, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const [edit, setEdit] = useState(null); // เอกสารที่กำลังแก้ { no, type, vat, ...buyer }
+  const [pv, setPv] = useState(null); // ตัวอย่างที่เปิดอยู่ { view, title, changes, saveLabel, save }
+  const [pbusy, setPbusy] = useState(false);
+  const mayIssue = can(user, 'docs');
   const send = async (no) => { try { toast((await ownerApi.sendDoc(b.id, no)).message); } catch (x) { toast(x.message, true); } };
+
+  // ขอตัวอย่างจาก API (ยังไม่บันทึก) แล้วเปิดหน้าต่างตัวอย่าง · save = ส่งข้อมูลชุดเดิมแบบบันทึกจริง
+  const openPreview = async (call, meta) => {
+    setPbusy(true);
+    try {
+      const r = await call(true);
+      setPv({ ...meta, view: r.preview, changes: r.changes, save: async () => { if (await run(() => call(false))) { setPv(null); setEdit(null); } } });
+    } catch (x) { toast(x.message, true); } finally { setPbusy(false); }
+  };
+  const issueReceipt = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rc.vat, buyer: { name: rc.name, phone: rc.phone }, preview }),
+    { title: 'ตัวอย่างใบเสร็จรับเงิน' + (rc.vat ? ' / ใบกำกับภาษีอย่างย่อ' : ''), saveLabel: 'บันทึกและออกใบเสร็จ' });
+  const issueTax = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: buyerOf(tax), preview }),
+    { title: 'ตัวอย่างเอกสารเต็มรูป', saveLabel: 'บันทึกและออกเอกสาร' });
+  const saveEdit = () => openPreview((preview) => ownerApi.editDoc(b.id, edit.no, { vat: edit.vat, buyer: buyerOf(edit), preview }),
+    { title: 'ตัวอย่างหลังแก้ไข · ' + edit.no, saveLabel: 'บันทึกการแก้ไข' });
+  const startEdit = (d) => { const by = d.buyer || {}; setEdit({ no: d.no, type: d.type, vat: d.vat, name: by.name || b.name, taxId: by.taxId || '', phone: by.phone || '', branch: by.branch || 'สำนักงานใหญ่', address: by.address || '' }); };
+
   return (
     <>
+      {pv && <DocPreview view={pv.view} title={pv.title} changes={pv.changes} saveLabel={pv.saveLabel} busy={busy} onSave={pv.save} onBack={() => setPv(null)} />}
       {b.docs.length > 0 && (
         <div className="box"><b>เอกสารที่ออกแล้ว</b>
           {b.docs.map((d) => (
-            <div key={d.no} className="row between" style={{ borderTop: '1px solid var(--soft)', paddingTop: 8 }}>
-              <span><b>{d.no}</b> <span className="muted sm">{d.title} · {th(d.at)}{d.type === 'tax' && d.buyer ? ' · ' + d.buyer.name : ''}</span></span>
-              <span className="row" style={{ gap: 6 }}>
-                <a className="btn sec sm" href={`/doc/${b.id}/${encodeURIComponent(d.no)}`} target="_blank" rel="noreferrer">เปิด / พิมพ์</a>
-                {can(user, 'docs') && <button className="btn ghost sm" onClick={() => send(d.no)}>ส่งให้ลูกค้า</button>}
-              </span>
+            <div key={d.no} className="stack-sm" style={{ borderTop: '1px solid var(--soft)', paddingTop: 8 }}>
+              <div className="row between">
+                <span><b>{d.no}</b> <span className="muted sm">{d.title} · {th(d.at)}{d.buyer?.name ? ' · ' + d.buyer.name : ''}{d.edited ? ` · แก้ไขล่าสุด ${th(d.edited.at)}` : ''}</span></span>
+                <span className="row" style={{ gap: 6 }}>
+                  <a className="btn sec sm" href={`/doc/${b.id}/${encodeURIComponent(d.no)}`} target="_blank" rel="noreferrer">เปิด / พิมพ์</a>
+                  {mayIssue && <button className="btn ghost sm" onClick={() => (edit?.no === d.no ? setEdit(null) : startEdit(d))}>{edit?.no === d.no ? 'ปิดการแก้ไข' : 'แก้ไข'}</button>}
+                  {mayIssue && <button className="btn ghost sm" onClick={() => send(d.no)}>ส่งให้ลูกค้า</button>}
+                </span>
+              </div>
+              {edit?.no === d.no && (
+                <form className="box" style={{ background: '#FFFBF2' }} onSubmit={(e) => { e.preventDefault(); saveEdit(); }}>
+                  <b>แก้ไข {d.no}</b>
+                  <span className="muted sm">เลขที่และวันที่ออกคงเดิม · รายการห้อง ยอดเงิน และการชำระ ดึงจากข้อมูลการจองล่าสุด (แก้ที่การจองได้เลย)</span>
+                  <Check label={d.type === 'tax' ? 'มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน”' : 'แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)'} checked={edit.vat} onChange={setter(edit, setEdit)('vat')} />
+                  <BuyerFields v={edit} set={setter(edit, setEdit)} tax={d.type === 'tax'} idp={'ed-' + d.no} />
+                  <div className="row"><button className="btn" disabled={pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างก่อนบันทึก'}</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>ยกเลิก</button></div>
+                </form>
+              )}
             </div>
           ))}
         </div>
       )}
       {b.due > 0 && b.status !== 'cancelled' && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14 }}>ยังค้างชำระ {money(b.due)} — เอกสารจะแสดงยอดคงค้าง แนะนำให้รับชำระให้ครบก่อนออกเอกสาร</div>}
-      {!can(user, 'docs') ? <p className="muted sm">คุณดูเอกสารได้ แต่ไม่มีสิทธิ์ออกเอกสารใหม่</p>
-        : b.status === 'cancelled' ? <p className="muted">การจองถูกยกเลิก ไม่สามารถออกเอกสารได้</p> : <>
-          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rcVat })); }}>
-            <b>ใบเสร็จรับเงิน{rcVat && ' / ใบกำกับภาษีอย่างย่อ'}</b>
-            <span className="muted sm">ออกในนาม {b.name} · ยอด {money(b.total)}</span>
-            <Check label="แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)" checked={rcVat} onChange={(e) => setRcVat(e.target.checked)} />
-            <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy}>ออกใบเสร็จ</button>
+      {!mayIssue ? <p className="muted sm">คุณดูเอกสารได้ แต่ไม่มีสิทธิ์ออกหรือแก้ไขเอกสาร</p>
+        : b.status === 'cancelled' ? <p className="muted">การจองถูกยกเลิก ไม่สามารถออกเอกสารใหม่ได้</p> : <>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); issueReceipt(); }}>
+            <b>ใบเสร็จรับเงิน{rc.vat && ' / ใบกำกับภาษีอย่างย่อ'}</b>
+            <span className="muted sm">ยอด {money(b.total)} · ตรวจตัวอย่างก่อน แล้วกดบันทึกถึงจะออกเลขที่</span>
+            <BuyerFields v={rc} set={setter(rc, setRc)} idp="rc" />
+            <Check label="แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)" checked={rc.vat} onChange={setter(rc, setRc)('vat')} />
+            <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy || pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างใบเสร็จ'}</button>
           </form>
-          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: tax })); }}>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); issueTax(); }}>
             <b>เอกสารเต็มรูป (ระบุข้อมูลผู้ซื้อ)</b>
-            <Check label="มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน” · ไม่ติ๊ก → “ใบเสร็จรับเงิน (เต็มรูป)”" checked={tax.vat} onChange={setT('vat')} />
+            <Check label="มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน” · ไม่ติ๊ก → “ใบเสร็จรับเงิน (เต็มรูป)”" checked={tax.vat} onChange={setter(tax, setTax)('vat')} />
             {b.taxReq && <span className="pill st-trial" style={{ justifySelf: 'start' }}>ลูกค้าขอใบกำกับภาษีไว้ — กรอกข้อมูลให้แล้ว</span>}
-            <div className="grid">
-              <Field label="ชื่อผู้ซื้อ / บริษัท" value={tax.name} onChange={setT('name')} required />
-              <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)" value={tax.taxId} onChange={setT('taxId')} inputMode="numeric" maxLength={13} required={tax.vat} />
-              <Field label="เบอร์โทร" type="tel" value={tax.phone} onChange={setT('phone')} />
-              <Field label="สาขา" value={tax.branch} onChange={setT('branch')} />
-            </div>
-            <div className="fld"><label htmlFor="tax-addr">ที่อยู่</label><textarea id="tax-addr" value={tax.address} onChange={setT('address')} required /></div>
-            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ออกเอกสารเต็มรูป</button>
+            <BuyerFields v={tax} set={setter(tax, setTax)} tax idp="tax" />
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างเอกสารเต็มรูป'}</button>
           </form>
         </>}
     </>

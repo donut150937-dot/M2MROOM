@@ -14,7 +14,7 @@ import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, r
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
-import { issueDocument, docView, docTitle } from '../services/documents.js';
+import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
@@ -573,21 +573,64 @@ r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(asyn
 }));
 
 // ---------- ใบเสร็จ / ใบกำกับภาษี ----------
+// ข้อมูลผู้ซื้อจากฟอร์ม · ใบเสร็จ: ชื่อ/โทร (ค่าเริ่มต้น = ผู้จอง) · เต็มรูป: ต้องมีชื่อ+ที่อยู่ (+เลขผู้เสียภาษีถ้ามี VAT)
+function docInput(req, b, type, d) {
+  const vat = !!d.vat, by = d.buyer || {};
+  if (type !== 'tax') return { type, vat, buyer: { name: str(by.name, 200) || b.name, phone: str(by.phone, 30) || b.phone } };
+  const buyer = { name: str(by.name, 200), taxId: str(by.taxId, 13), phone: str(by.phone, 30), branch: str(by.branch, 60), address: str(by.address, 500) };
+  if (!buyer.name || !buyer.address) throw bad('กรอกชื่อและที่อยู่ผู้ซื้อ');
+  if ((vat || buyer.taxId) && !/^\d{13}$/.test(buyer.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก' + (vat ? ' (จำเป็นสำหรับใบกำกับภาษี)' : ''));
+  if (vat && !/^\d{13}$/.test(settingsOf(req.tenant).invoice.taxId || '')) throw bad('ตั้งค่าเลขประจำตัวผู้เสียภาษีของที่พักก่อน (ตั้งค่าระบบจอง → ใบเสร็จ / ใบกำกับภาษี)');
+  return { type, vat, buyer };
+}
+
+// ออกเอกสาร · preview:true = ส่งตัวอย่างกลับไปให้ตรวจ ยังไม่บันทึกและยังไม่ใช้เลขที่
 r.post('/bookings/:id/docs', requireActive, requirePerm('docs'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิก ไม่สามารถออกเอกสารได้');
-  const type = d.type === 'tax' ? 'tax' : 'receipt', vat = !!d.vat;
-  let buyer = null;
-  if (type === 'tax') {
-    const by = d.buyer || {};
-    buyer = { name: str(by.name, 200), taxId: str(by.taxId, 13), phone: str(by.phone, 30), branch: str(by.branch, 60), address: str(by.address, 500) };
-    if (!buyer.name || !buyer.address) throw bad('กรอกชื่อและที่อยู่ผู้ซื้อ');
-    if ((vat || buyer.taxId) && !/^\d{13}$/.test(buyer.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก' + (vat ? ' (จำเป็นสำหรับใบกำกับภาษี)' : ''));
-    if (vat && !/^\d{13}$/.test(settingsOf(req.tenant).invoice.taxId || '')) throw bad('ตั้งค่าเลขประจำตัวผู้เสียภาษีของที่พักก่อน (ตั้งค่าระบบจอง → ใบเสร็จ / ใบกำกับภาษี)');
+  const { type, vat, buyer } = docInput(req, b, d.type === 'tax' ? 'tax' : 'receipt', d);
+  if (d.preview) {
+    const doc = { no: peekDocNo(req.tenant, type), type, vat, at: today(), buyer, total: b.total };
+    return res.json({ preview: docViewOf(req.tenant, await loadCtx(prisma, req.tenant.id), b, doc) });
   }
   const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer });
-  const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}`), ...(buyer ? { taxReq: buyer } : {}) });
+  const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}`), ...(type === 'tax' ? { taxReq: buyer } : {}) });
   res.status(201).json({ message: `ออก${docTitle(type, vat)} เลขที่ ${doc.no}`, booking: await detail(req, upd) });
+}));
+
+// แก้เอกสารที่ออกแล้ว (เลขที่และวันที่เดิม · ประเภทเดิม) · preview:true = ดูตัวอย่างก่อนบันทึก
+r.put('/bookings/:id/docs/:no', requireActive, requirePerm('docs'), ah(async (req, res) => {
+  const b = await getBooking(req), d = req.body || {};
+  const old = (b.docs || []).find((x) => x.no === req.params.no);
+  if (!old) throw notFound('ไม่พบเอกสาร');
+  const input = docInput(req, b, old.type, d);
+  const { doc, changes } = editedDoc(old, input, req.user, b);
+  if (d.preview) return res.json({ preview: docViewOf(req.tenant, await loadCtx(prisma, req.tenant.id), b, doc), changes });
+  if (!changes.length && old.total === b.total) throw bad('ข้อมูลเหมือนเดิม ไม่มีอะไรเปลี่ยน');
+  const upd = await save(b, {
+    docs: (b.docs || []).map((x) => (x.no === old.no ? doc : x)),
+    hist: histAdd(b, req.user, `แก้ไขเอกสาร ${old.no}: ${changes.join(' · ') || 'อัปเดตยอดตามการจองล่าสุด'}`),
+    ...(old.type === 'tax' ? { taxReq: doc.buyer } : {}),
+  });
+  res.json({ message: `แก้ไขเอกสาร ${old.no} แล้ว`, booking: await detail(req, upd) });
+}));
+
+// เอกสารทั้งหมดของที่พัก ตามวันที่ออก · view=day&d= · view=month&m= · view=all (สำหรับดาวน์โหลดรวมเป็น PDF)
+r.get('/docs', requireActive, ah(async (req, res) => {
+  if (!can(req.user, 'docs') && !can(req.user, 'bookings_view')) throw forbidden();
+  const { view = 'month' } = req.query, d = String(req.query.d || ''), m = String(req.query.m || '');
+  if (view === 'day' && !isDate(d)) throw bad('เลือกวันที่');
+  if (view === 'month' && !isMonth(m)) throw bad('เลือกเดือน');
+  const hit = (x) => (view === 'day' ? x.at === d : view === 'month' ? String(x.at).startsWith(m) : true);
+  const heads = await prisma.booking.findMany({ where: { tenantId: req.tenant.id }, select: { id: true, docs: true } });
+  const ids = heads.filter((h) => Array.isArray(h.docs) && h.docs.some(hit)).map((h) => h.id);
+  const [rows, ctx] = await Promise.all([
+    prisma.booking.findMany({ where: { id: { in: ids } }, include: { items: { orderBy: { sort: 'asc' } } } }),
+    loadCtx(prisma, req.tenant.id),
+  ]);
+  const list = rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, ...docViewOf(req.tenant, ctx, b, x) })))
+    .sort((a, b) => (a.doc.at === b.doc.at ? a.doc.no.localeCompare(b.doc.no) : a.doc.at.localeCompare(b.doc.at)));
+  res.json({ view, d, m, today: today(), list });
 }));
 
 r.get('/bookings/:id/docs/:no', requireActive, ah(async (req, res) => {

@@ -57,6 +57,9 @@
 | POST | `/bookings/:id/checkin` | bookings_manage | `{idType,idcard,idname,nation,payNow,pm,kdm,idPhotos?:[dataUrl]}` (รูปบัตร ไม่บังคับ สูงสุด 4) |
 | POST | `/bookings/:id/checkout` | bookings_manage | `{payDue,pm,refund,deduct,reason,refundMethod}` · ถ้าวันนี้ก่อนวันออก = **เช็คเอาท์ก่อนเวลา**: ย้าย `checkout` เป็นวันนี้ (ห้องว่างทันที) ค่าห้องไม่เปลี่ยน · วันออกเดิมเก็บในประวัติ (`hist[].early`) และส่งเป็น `earlyOut` |
 | POST | `/bookings/:id/payments` | payments | รับชำระ `{amount,method,slip?}` (slip = รูปสลิป data URL ไม่บังคับ · ใช้ได้กับเช็คอิน/เช็คเอาท์/Walk-in ด้วย) |
+| POST | `/bookings/:id/docs` | docs | ออกใบเสร็จ/ใบกำกับภาษี `{type, vat, buyer, preview?}` (type = receipt หรือ tax) · `preview:true` = ส่งตัวอย่างกลับ `{preview}` (เลขที่ถัดไป) ยังไม่บันทึก/ไม่ใช้เลข |
+| PUT | `/bookings/:id/docs/:no` | docs | แก้เอกสารที่ออกแล้ว `{vat, buyer, preview?}` · เลขที่/วันที่/ประเภทคงเดิม · บันทึกประวัติสิ่งที่แก้ · `preview:true` คืน `{preview, changes}` |
+| GET | `/docs?view=day&d=` · `view=month&m=` · `view=all` | docs | เอกสารทั้งหมดตามวันที่ออก (ข้อมูลครบสำหรับรวมเป็น PDF) |
 | POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
 | POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
 | PUT | `/bookings/:id/refund-acc` | bookings_manage | เพิ่ม/แก้บัญชีโอนคืนเงินประกัน `{bank,no,name}` (ว่างทั้งหมด = ลบ) · Walk-in ส่ง `refundAcc` ได้ (ไม่บังคับ) |

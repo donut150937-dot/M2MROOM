@@ -51,6 +51,8 @@ export const ownerApi = {
   issueDoc: (id, body) => api.post(`/owner/bookings/${id}/docs`, body),
   doc: (id, no) => api.get(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`),
   sendDoc: (id, no) => api.post(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}/send`),
+  editDoc: (id, no, body) => api.put(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`, body), // body.preview = ดูตัวอย่างก่อนบันทึก
+  docs: (q) => api.get('/owner/docs?' + new URLSearchParams(q)),
   addPhoto: (typeId, body) => api.post(`/owner/room-types/${typeId}/photos`, body),
   setPhotos: (typeId, ids) => api.put(`/owner/room-types/${typeId}/photos`, { ids }),
   availability: (ci, co) => api.get('/owner/availability' + qs({ ci, co })),

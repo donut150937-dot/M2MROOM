@@ -1,34 +1,10 @@
 // หน้าเปิด/พิมพ์เอกสาร — หลังบ้าน: /doc/:id/:no · ลูกค้า: /h/:slug/doc/:token/:no
 // แผ่นเอกสารเป็นขนาด A4 แนวตั้งเสมอ (794 × 1123 px) · จอเล็กจะย่อการแสดงผลลงให้พอดีจอ (พิมพ์/PDF ยังเป็น A4 เต็ม)
-import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ownerApi, publicApi } from '../api/endpoints.js';
 import { useLoad } from '../utils/useLoad.js';
 import { Loading } from '../components/ui.jsx';
-import DocSheet from '../components/DocSheet.jsx';
-
-const A4_W = 794;
-
-function FitA4({ children }) {
-  const box = useRef(null), sheet = useRef(null);
-  const [fit, setFit] = useState({ scale: 1, h: 'auto' });
-  useLayoutEffect(() => {
-    const update = () => {
-      if (!box.current || !sheet.current) return;
-      const scale = Math.min(1, box.current.clientWidth / A4_W);
-      setFit({ scale, h: sheet.current.offsetHeight * scale });
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(box.current); ro.observe(sheet.current);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    <div ref={box} className="docfit" style={{ height: fit.h }}>
-      <div ref={sheet} className="docscale" style={{ width: A4_W, transform: `scale(${fit.scale})` }}>{children}</div>
-    </div>
-  );
-}
+import DocSheet, { FitA4 } from '../components/DocSheet.jsx';
 
 export default function DocPage({ guest }) {
   const { id, slug, token, no } = useParams();

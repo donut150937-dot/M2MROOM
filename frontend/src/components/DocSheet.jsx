@@ -1,18 +1,47 @@
 // แผ่นเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี (ขนาด A4 สำหรับพิมพ์หรือบันทึกเป็น PDF)
 // ไม่แสดงเงินประกัน (ค่าประกันกุญแจ) ในใบเสร็จ — เป็นเงินมัดจำที่คืนลูกค้า ไม่ใช่ค่าบริการ
 // ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
+import { useLayoutEffect, useRef, useState } from 'react';
 import { th, fmt2, vatSplit, bahtText, PM, discText } from '../utils/format.js';
 import { PLATFORM, bookingShort } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
-export default function DocSheet({ view }) {
+// แสดงแผ่น A4 ให้พอดีความกว้างจอ (พิมพ์/PDF ยังเป็น A4 เต็ม)
+export const A4_W = 794;
+
+export function FitA4({ children }) {
+  const box = useRef(null), sheet = useRef(null);
+  const [fit, setFit] = useState({ scale: 1, h: 'auto' });
+  useLayoutEffect(() => {
+    const update = () => {
+      if (!box.current || !sheet.current) return;
+      const scale = Math.min(1, box.current.clientWidth / A4_W);
+      setFit({ scale, h: sheet.current.offsetHeight * scale });
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(box.current); ro.observe(sheet.current);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="docfit" style={{ height: fit.h }}>
+      <div ref={sheet} className="docscale" style={{ width: A4_W, transform: `scale(${fit.scale})` }}>{children}</div>
+    </div>
+  );
+}
+
+export default function DocSheet({ view, draft, pdf }) {
   const { doc: d, seller: s, booking: b } = view;
   const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {};
   return (
     <div className="docsheet">
+      {draft && <div className="ddraft">ตัวอย่าง · ยังไม่บันทึก</div>}
       <div className="dh">
         <div className="dsellerbox">
-          {s.logo?.id && <img className="dlogo" src={photoUrl(s.logo)} alt="" />}
+          {s.logo?.id && (pdf
+            // ทำ PDF: ขอรูปแบบ CORS แยก URL จากรูปที่เบราว์เซอร์ cache ไว้ (ไม่งั้นโลโก้อาจหายจาก PDF)
+            ? <img className="dlogo" src={photoUrl(s.logo) + "?pdf=1"} crossOrigin="anonymous" alt="" />
+            : <img className="dlogo" src={photoUrl(s.logo)} alt="" />)}
           <div>
           <div className="dseller">{s.name}</div>
           {s.address && <div className="dsm">{s.address}</div>}

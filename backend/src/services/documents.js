@@ -36,10 +36,29 @@ export async function issueDocument(prisma, tenantId, booking, { type, vat, buye
   });
 }
 
+// เลขที่ที่จะได้ถ้าออกตอนนี้ (ใช้แสดงในตัวอย่าง ยังไม่จองเลข)
+export function peekDocNo(tenant, type) { return nextDocNo(settingsOf(tenant).invoice, type).no; }
+
+// แก้เอกสารที่ออกแล้ว (เลขที่เดิม) · คืน doc ใหม่ + ข้อความสรุปสิ่งที่เปลี่ยน
+const BUYER_LABEL = { name: 'ชื่อ', taxId: 'เลขผู้เสียภาษี', phone: 'โทร', branch: 'สาขา', address: 'ที่อยู่' };
+export function editedDoc(doc, { vat, buyer }, by, booking) {
+  const ch = [];
+  if (!!vat !== !!doc.vat) ch.push(`VAT ${doc.vat ? 'มี' : 'ไม่มี'} → ${vat ? 'มี' : 'ไม่มี'}`);
+  const ob = doc.buyer || {};
+  for (const [k, l] of Object.entries(BUYER_LABEL)) {
+    if (buyer[k] === undefined || (buyer[k] || '') === (ob[k] || '')) continue;
+    ch.push(k === 'address' ? 'แก้ที่อยู่' : `${l} ${ob[k] || '-'} → ${buyer[k] || '-'}`);
+  }
+  const next = { ...doc, vat: !!vat, buyer: { ...ob, ...buyer }, total: booking.total, edited: { at: today(), by: by?.name || by?.email || '', n: (doc.edited?.n || 0) + 1 } };
+  return { doc: next, changes: ch };
+}
+
 // ข้อมูลทั้งหมดที่ใช้แสดง/พิมพ์เอกสาร
 export function docView(tenant, ctx, b, no) {
   const doc = (b.docs || []).find((d) => d.no === no);
-  if (!doc) return null;
+  return doc ? docViewOf(tenant, ctx, b, doc) : null;
+}
+export function docViewOf(tenant, ctx, b, doc) {
   const s = settingsOf(tenant), inv = s.invoice;
   const nights = diffDays(b.checkin, b.checkout);
   return {
