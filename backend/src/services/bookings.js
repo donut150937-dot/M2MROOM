@@ -99,6 +99,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
     needRefund: needRefund(b), items, hasSlip: !!b.slip,
     earlyOut: (b.hist || []).find((h) => h.early)?.early || null, // เช็คเอาท์ก่อนเวลา: วันออกเดิม
+    lateIn: !!b.createdAt && b.createdAt > b.checkin, // จองหลังเที่ยงคืน (จองคืนของเมื่อวาน) → เข้าพักได้ทันที
   };
   if (guest) {
     out.token = b.token;

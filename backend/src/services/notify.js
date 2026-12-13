@@ -74,7 +74,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     resend: 'รายละเอียดการจองของคุณ',
     doc: doc ? `${doc.title} เลขที่ ${doc.no} ยอด ${money(doc.total)} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง` : '',
   }[ev] || '';
-  const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เช็คอิน: ${th(b.checkin)} ตั้งแต่ ${s.checkin} น.`, `เช็คเอาท์: ${th(b.checkout)} ก่อน ${s.checkout} น.`, `จำนวน: ${diffDays(b.checkin, b.checkout)} คืน · ${b.items.length} ห้อง · ${b.guests} ท่าน`,
+  const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เช็คอิน: ${th(b.checkin)} ${b.createdAt > b.checkin ? '· เข้าพักได้ทันที (จองหลังเที่ยงคืน)' : 'ตั้งแต่ ' + s.checkin + ' น.'}`, `เช็คเอาท์: ${th(b.checkout)} ก่อน ${s.checkout} น.`, `จำนวน: ${diffDays(b.checkin, b.checkout)} คืน · ${b.items.length} ห้อง · ${b.guests} ท่าน`,
     ...b.items.map((i) => `• ${typeName(ctx, i.typeId)} · ห้อง ${roomNo(ctx, i.roomId)}`),
     ...(b.discount ? [`ค่าห้อง: ${money(b.discount.sub)}`, `ส่วนลด (${discText(b.discount)}): -${money(b.discount.amount)}`] : []), `ยอดรวม: ${money(b.total)}`];
   if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev)) {

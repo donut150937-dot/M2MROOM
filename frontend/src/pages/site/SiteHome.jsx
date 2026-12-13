@@ -5,7 +5,7 @@ import { publicApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { Field, Select, Modal } from '../../components/ui.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
-import { addDays, money, thShort, floorTxt, todayIso } from '../../utils/format.js';
+import { addDays, money, th, thShort, floorTxt, todayIso } from '../../utils/format.js';
 
 function Gallery({ type, onClose }) {
   const [i, setI] = useState(0);
@@ -74,6 +74,11 @@ export default function SiteHome() {
       <section className="hero"><div className="wrap stack">
         <h1>{s.welcome}</h1>
         <p style={{ fontSize: 17, opacity: 0.9 }}>{site.name} · เห็นเลขห้องที่ว่างจริง เลือกได้หลายห้อง ยืนยันทันที</p>
+        {site.lateNight && (
+          <div className="banner" style={{ background: '#FBF3E4', color: '#4a3000', margin: 0, fontSize: 15, display: 'block' }}>
+            🌙 เลยเที่ยงคืนแล้ว แต่ยัง<b>จองคืนวันที่ {th(site.lateNight.date)}</b> ได้ถึง <b>{site.lateNight.until} น.</b> · เข้าพักได้ทันที เช็คเอาท์ {th(addDays(site.lateNight.date, 1))} ก่อน {s.checkout} น.
+          </div>
+        )}
         <form id="search" className="card search" onSubmit={search}>
           <Field label="วันเช็คอิน" type="date" value={form.ci} min={d} required onChange={(e) => setForm({ ...form, ci: e.target.value, co: form.co <= e.target.value ? addDays(e.target.value, 1) : form.co })} />
           <Field label="วันเช็คเอาท์" type="date" value={form.co} min={addDays(form.ci || d, 1)} required onChange={(e) => setForm({ ...form, co: e.target.value })} />

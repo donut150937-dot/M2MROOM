@@ -180,7 +180,7 @@ export default function SiteBook() {
 
         <aside className="card stack-sm" style={{ flex: '1 1 340px', minWidth: 0, position: 'sticky', top: 16 }}>
           <h3>สรุปการจอง · {quote.lines.length} ห้อง</h3>
-          <KV k="เช็คอิน">{th(ci)} · <b>ตั้งแต่ {s.checkin} น.</b></KV><KV k="เช็คเอาท์">{th(co)} · <b>ก่อน {s.checkout} น.</b></KV><KV k="ผู้เข้าพัก">{g} ท่าน</KV>
+          <KV k="เช็คอิน">{th(ci)} · <b>{site.lateNight?.date === ci ? "เข้าพักได้ทันที" : `ตั้งแต่ ${s.checkin} น.`}</b></KV><KV k="เช็คเอาท์">{th(co)} · <b>ก่อน {s.checkout} น.</b></KV><KV k="ผู้เข้าพัก">{g} ท่าน</KV>
           {quote.lines.map((l) => (
             <div key={l.roomId} style={{ border: '1px solid var(--line2)', borderRadius: 10, padding: '10px 12px' }}>
               <div className="row between"><b>ห้อง {l.number}</b><span>{money(l.total)}</span></div>

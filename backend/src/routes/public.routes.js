@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, str, int } from '../lib/http.js';
-import { today, diffDays, isDate, nightsList } from '../lib/dates.js';
+import { today, diffDays, isDate, nightsList, addDays, th, bookDay, lateWindow } from '../lib/dates.js';
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
@@ -18,10 +18,11 @@ export function isImageDataUrl(v, maxBytes = 5 * 1024 * 1024) {
   return typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif|svg\+xml)[;,]/.test(v) && v.length <= maxBytes * 1.37;
 }
 
+// วันเช็คอินแรกสุด = วันนี้ หรือเมื่อวานถ้ายังอยู่ในช่วงจองข้ามคืน (ตั้งค่า lateUntil)
 function searchErr(s, ci, co) {
-  const d = today();
+  const d = bookDay(s.lateUntil);
   if (!isDate(ci) || !isDate(co)) return 'กรุณาเลือกวันเช็คอินและเช็คเอาท์';
-  if (ci < d) return 'วันเช็คอินต้องไม่ก่อนวันนี้';
+  if (ci < d) return ci === addDays(d, -1) && s.lateUntil ? `เลยเวลารับจองคืนวันที่ ${th(ci)} แล้ว (รับถึง ${s.lateUntil} น.) · เลือกเช็คอินตั้งแต่ ${th(d)}` : 'วันเช็คอินต้องไม่ก่อนวันนี้';
   if (co <= ci) return 'วันเช็คเอาท์ต้องหลังวันเช็คอิน';
   if (diffDays(ci, co) < s.minNights) return `ต้องพักอย่างน้อย ${s.minNights} คืน`;
   if (diffDays(d, ci) > s.maxAdvance) return `จองล่วงหน้าได้ไม่เกิน ${s.maxAdvance} วัน`;
@@ -92,7 +93,7 @@ r.get('/sites/:slug', ah(async (req, res) => {
   const roomTypes = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => ({
     id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice, capacity: x.capacity, size: x.size, desc: x.desc, photos: x.photos || [], roomCount: rc(ctx, x),
   }));
-  res.json({ id: t.id, slug: t.slug, name: t.name, type: t.type, open: req.siteStatus.canUse, settings: publicSettings(s), roomTypes, today: today() });
+  res.json({ id: t.id, slug: t.slug, name: t.name, type: t.type, open: req.siteStatus.canUse, settings: publicSettings(s), roomTypes, today: bookDay(s.lateUntil), lateNight: lateWindow(s.lateUntil) });
 }));
 
 // เริ่ม LINE Login (หน้าจองเปิดเป็น popup)
@@ -216,7 +217,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
         holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
-        keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' }], taxReq, createdAt: today(),
+        keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') }], taxReq, createdAt: today(),
         items: { create: items },
       },
       include: { items: { orderBy: { sort: 'asc' } } },

@@ -36,7 +36,7 @@ export default function Settings() {
     const pick = {
       info: ['name', 'type', 'color', 'welcome', 'address', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
-      policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms'],
+      policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil'],
       notify: ['notify', 'mail'], docs: ['invoice'],
     }[tab];
     try { const r = await ownerApi.saveSettings(Object.fromEntries(pick.map((k) => [k, f[k]]))); toast(r.message); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
@@ -99,6 +99,13 @@ export default function Settings() {
             <Field label="ยกเลิกฟรีก่อนเข้าพัก (วัน) · 0 = ยกเลิกไม่ได้" type="number" min={0} value={f.cancelDays} onChange={set('cancelDays')} />
             <Field label="พักขั้นต่ำ (คืน)" type="number" min={1} value={f.minNights} onChange={set('minNights')} />
             <Field label="จองล่วงหน้าได้ไม่เกิน (วัน)" type="number" min={1} value={f.maxAdvance} onChange={set('maxAdvance')} />
+          </div>
+          <div className="payset" style={{ gap: 8 }}>
+            <Select label="รับจองข้ามคืน (ลูกค้าจองหลังเที่ยงคืน)" value={f.lateUntil || ''} onChange={set('lateUntil')}
+              options={[['', 'ไม่รับ · หลังเที่ยงคืนจองได้ตั้งแต่คืนวันใหม่'], ...['01:00', '02:00', '03:00', '04:00', '05:00', '06:00'].map((h) => [h, 'รับถึง ' + h + ' น.' + (h === '03:00' ? ' (แนะนำ)' : '')])]} />
+            <span className="muted sm">{f.lateUntil
+              ? `ตัวอย่าง: วันที่ 13 เวลา 00:00–${f.lateUntil} ลูกค้ายังจองคืนวันที่ 12 ได้ (เข้าพักได้ทันที เช็คเอาท์วันที่ 13 ก่อน ${f.checkout} น.) · หลัง ${f.lateUntil} จองได้ตั้งแต่คืนวันที่ 13`
+              : 'หลังเที่ยงคืน ลูกค้าจองได้ตั้งแต่คืนของวันใหม่เท่านั้น · ห้องคืนที่ผ่านไปแล้วขายหน้าเคาน์เตอร์ได้ (จองหน้าเคาน์เตอร์ → คืนเมื่อวาน)'}</span>
           </div>
           <Area label="เงื่อนไขเพิ่มเติม" value={f.terms} onChange={set('terms')} placeholder="เช่น ห้ามสูบบุหรี่ในห้องพัก" />
         </>}

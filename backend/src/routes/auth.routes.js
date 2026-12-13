@@ -33,7 +33,7 @@ r.post('/signup', ah(async (req, res) => {
       slug, name, contact, phone, email,
       type: ROOM_TYPES_OF_PROPERTY.includes(d.type) ? d.type : 'โรงแรม',
       createdAt: today(), expiresAt,
-      settings: { ...defaultSettings(), phone },
+      settings: { ...defaultSettings(), phone, lateUntil: '03:00' }, // ที่พักใหม่: รับจองข้ามคืนถึงตี 3
       log: [{ at: today(), text: `สมัครใช้งาน · เริ่มทดลองฟรี ${trialDays} วัน` }],
       inbox: [{ at: today(), text: `ยินดีต้อนรับสู่ ${config.platform}! ทดลองใช้ฟรีถึง ${th(expiresAt)}` }],
     },

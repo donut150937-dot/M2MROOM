@@ -3,8 +3,8 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
-import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money } from '../lib/dates.js';
-import { settingsOf, mergeDeep, COLORS, payOf } from '../lib/defaults.js';
+import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow } from '../lib/dates.js';
+import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
@@ -38,7 +38,7 @@ r.get('/overview', ah(async (req, res) => {
     prisma.booking.count({ where: { tenantId: t.id, status: 'paid_review' } }),
   ]);
   res.json({
-    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct },
+    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct, lateUntil: settingsOf(t).lateUntil },
     status: st, user: publicUser(req.user), reviewCount: review, perms: PERMS, today: today(),
   });
 }));
@@ -50,13 +50,15 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
   const ctx = await loadCtx(prisma, t.id);
   const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
   const ser = (b) => serializeBooking(ctx, b);
-  const arrivals = all.filter((b) => b.checkin === d && ['confirmed', 'paid_review', 'pending_payment'].includes(b.status));
+  // เช็คอินวันนี้ รวมแขกคืนเมื่อวานที่ยังไม่มาถึง ถ้า (1) ยังอยู่ในช่วงจองข้ามคืน หรือ (2) จองหลังเที่ยงคืน (จองคืนของเมื่อวานไว้)
+  const lw = lateWindow(s.lateUntil), yday = addDays(d, -1);
+  const arrivals = all.filter((b) => (b.checkin === d || (b.checkin === yday && (lw || b.createdAt > b.checkin))) && ['confirmed', 'paid_review', 'pending_payment'].includes(b.status));
   const departures = all.filter((b) => b.checkout === d && b.status === 'checked_in');
   const act = ctx.roomTypes.filter((x) => x.active);
   const roomsTotal = act.reduce((a, x) => a + rc(ctx, x), 0), occupied = act.reduce((a, x) => a + bookedOn(ctx, x.id, d), 0);
   const refund = all.filter(needRefund);
   const out = {
-    today: d,
+    today: d, lateNight: lw,
     arrivals: arrivals.map(ser), departures: departures.map(ser),
     inHouse: all.filter((b) => b.status === 'checked_in').length,
     occupied, roomsTotal,
@@ -993,6 +995,7 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
   for (const k of TEXT_FIELDS) if (d[k] !== undefined) patch[k] = str(d[k], 1000);
   for (const [k, [lo, hi]] of Object.entries(NUM_FIELDS)) if (d[k] !== undefined) patch[k] = Math.min(hi, Math.max(lo, int(d[k])));
   if (patch.color && !/^#[0-9A-Fa-f]{6}$/.test(patch.color)) throw bad('รหัสสีไม่ถูกต้อง');
+  if (d.lateUntil !== undefined) { if (!LATE_OPTIONS.includes(d.lateUntil)) throw bad('เวลาปิดรับจองข้ามคืนไม่ถูกต้อง'); patch.lateUntil = d.lateUntil; }
   // ช่องทางรับเงิน: เลือกพร้อมเพย์ / เลขบัญชี / ทั้งสองอย่าง (อย่างน้อย 1) · ช่องที่เปิดต้องกรอกครบ
   if (d.payPromptpay !== undefined || d.payBank !== undefined) {
     const pp = !!d.payPromptpay, bk = !!d.payBank, v = { ...cur, ...patch };

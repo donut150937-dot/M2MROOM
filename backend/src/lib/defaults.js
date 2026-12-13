@@ -12,6 +12,8 @@ export function defaultSettings() {
     // ช่องทางรับเงินที่เปิดใช้ (null = อัตโนมัติ: เปิดถ้ากรอกข้อมูลไว้) · bankQr = รูป QR ของบัญชีธนาคาร (ไม่บังคับ)
     payPromptpay: null, payBank: null, bankQr: null,
     depositPct: 100, cancelDays: 3, minNights: 1, maxAdvance: 365, terms: '', holdMinutes: 30,
+    // จองข้ามคืน: หลังเที่ยงคืนยังจองคืนของเมื่อวานได้ถึงเวลานี้ ('' = ไม่รับ · ที่พักสมัครใหม่ตั้ง 03:00 ให้)
+    lateUntil: '',
     keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
     logo: null, // { id } รูปในตาราง Photo
     // อีเมลผู้ส่งของที่พัก: platform = ใช้ระบบของแพลตฟอร์ม · smtp = ส่งจากอีเมลของที่พักเอง (เช่น Gmail + App Password)
@@ -42,5 +44,7 @@ export function payOf(s) {
   const bk = !!((s.payBank ?? !!s.bankAcc) && s.bankAcc);
   return { promptpay: pp, bank: bk ? s.bank : '', bankAcc: bk ? s.bankAcc : '', accName: s.accName, bankQr: bk && s.bankQr?.id ? { id: s.bankQr.id } : null };
 }
+
+export const LATE_OPTIONS = ['', '01:00', '02:00', '03:00', '04:00', '05:00', '06:00'];
 
 export function settingsOf(tenant) { return mergeDeep(defaultSettings(), tenant.settings || {}); }

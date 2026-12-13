@@ -54,7 +54,7 @@ export function bookingFlex(d) {
     ] },
     sep(),
     row('ผู้จอง', cut(b.name, 80)),
-    row('เช็คอิน', twoLine(th(b.checkin), `ตั้งแต่ ${s.checkin} น.`)),
+    row('เช็คอิน', twoLine(th(b.checkin), b.createdAt > b.checkin ? 'เข้าพักได้ทันที' : `ตั้งแต่ ${s.checkin} น.`)),
     row('เช็คเอาท์', twoLine(th(b.checkout), `ก่อน ${s.checkout} น.`)),
     row('จำนวน', `${nights} คืน · ${d.rooms.length} ห้อง · ${b.guests} ท่าน`),
     sep(),
