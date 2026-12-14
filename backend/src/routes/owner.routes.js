@@ -9,7 +9,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
@@ -917,17 +917,68 @@ r.patch('/rooms/:id', requireActive, admin, ah(async (req, res) => {
     if (n !== z.number && await prisma.room.count({ where: { tenantId: req.tenant.id, number: n } })) throw bad(`เลขห้อง ${n} ซ้ำ`);
     data.number = n;
   }
-  if (req.body?.typeId !== undefined && req.body.typeId !== z.typeId) {
-    const x = await prisma.roomType.findFirst({ where: { id: String(req.body.typeId), tenantId: req.tenant.id } });
-    if (!x) throw notFound('ไม่พบหมวดหมู่ห้อง');
-    if (await prisma.bookingItem.count({ where: { roomId: z.id, booking: { status: { in: ['pending_payment', 'paid_review', 'confirmed', 'checked_in'] } } } })) throw bad('ห้องนี้มีการจองที่ยังไม่จบ ย้ายหมวดไม่ได้');
-    data.typeId = x.id;
-  }
+  if (req.body?.typeId !== undefined && req.body.typeId !== z.typeId) throw bad('ย้ายหมวดใช้ปุ่ม "ย้ายหมวด" ของห้องนี้');
   if (typeof req.body?.active === 'boolean') data.active = req.body.active;
   if (req.body?.note !== undefined) data.note = str(req.body.note, 200);
   if (req.body?.floor !== undefined) data.floor = str(req.body.floor, 30);
   await prisma.room.update({ where: { id: z.id }, data });
   res.json({ message: `บันทึกห้อง ${z.number} แล้ว` });
+}));
+
+// ย้ายห้องไปหมวดอื่น { typeId, mode: 'shift' | 'keep', preview }
+// การจองที่ยังไม่จบของห้องนี้:
+//   shift (ค่าเริ่มต้น) = ย้ายแขกไปห้องว่างในหมวดเดิม (แขกได้หมวดที่จองไว้) · ไม่มีห้องว่าง → พักห้องเดิม
+//   keep = แขกพักห้องเดิม การจองเปลี่ยนเป็นหมวดใหม่ ราคาเดิม
+//   แขกที่เช็คอินอยู่ = พักห้องเดิมเสมอ
+const OPEN_ST = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'];
+r.post('/rooms/:id/move', requireActive, admin, ah(async (req, res) => {
+  const d = req.body || {}, mode = d.mode === 'keep' ? 'keep' : 'shift';
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  const z = ctx.roomById.get(req.params.id);
+  if (!z) throw notFound();
+  const from = ctx.typeById.get(z.typeId), to = ctx.typeById.get(String(d.typeId || ''));
+  if (!to) throw bad('เลือกหมวดที่จะย้ายไป');
+  if (to.id === z.typeId) throw bad(`ห้อง ${z.number} อยู่ในหมวด ${to.name} อยู่แล้ว`);
+  if (heldRoomIds(ctx, '0000-01-01', '9999-12-31').includes(z.id)) throw bad(`ห้อง ${z.number} มีลูกค้ากำลังจองอยู่ (ล็อกไว้) ลองใหม่อีกครั้งในไม่กี่นาที`);
+
+  const taken = []; // ห้องที่จัดให้แขกในรอบนี้แล้ว { roomId, ci, co }
+  const plans = [];
+  const affected = ctx.bookings.filter((b) => OPEN_ST.includes(b.status) && b.items.some((i) => i.roomId === z.id))
+    .sort((a, b) => a.checkin.localeCompare(b.checkin));
+  for (const b of affected) {
+    const it = b.items.find((i) => i.roomId === z.id);
+    let toRoom = null;
+    if (mode === 'shift' && b.status !== 'checked_in' && it.typeId === z.typeId) {
+      const mine = new Set(b.items.map((i) => i.roomId));
+      toRoom = freeRooms(ctx, z.typeId, b.checkin, b.checkout, b.id).find((n) => n.id !== z.id && !mine.has(n.id)
+        && !taken.some((t) => t.roomId === n.id && t.ci < b.checkout && b.checkin < t.co)) || null;
+      if (toRoom) taken.push({ roomId: toRoom.id, ci: b.checkin, co: b.checkout });
+    }
+    plans.push({
+      b, it, toRoom,
+      view: {
+        id: b.id, code: b.code, name: b.name, checkin: b.checkin, checkout: b.checkout, status: b.status, guests: b.guests,
+        action: toRoom ? 'shift' : 'keep', toRoom: toRoom?.number || null,
+        why: toRoom ? '' : b.status === 'checked_in' ? 'แขกเช็คอินอยู่' : mode === 'shift' ? `ไม่มีห้องว่างใน${typeName(ctx, it.typeId)}ช่วงนี้` : '',
+        overCap: !toRoom && to.capacity < b.guests,
+      },
+    });
+  }
+  const out = { room: z.number, from: from?.name || '', to: to.name, bookings: plans.map((p) => p.view) };
+  if (d.preview) return res.json(out);
+
+  const note = `ห้อง ${z.number} ย้ายจากหมวด ${from?.name || '-'} ไป ${to.name}`;
+  await prisma.$transaction([
+    prisma.room.update({ where: { id: z.id }, data: { typeId: to.id } }),
+    ...plans.flatMap(({ b, it, toRoom }) => [
+      prisma.bookingItem.update({ where: { id: it.id }, data: toRoom ? { roomId: toRoom.id } : { typeId: to.id } }),
+      prisma.booking.update({ where: { id: b.id }, data: { hist: histAdd(b, req.user, toRoom
+        ? `เปลี่ยนห้อง: ${z.number} → ${toRoom.number} (${typeName(ctx, it.typeId)} เหมือนเดิม) · ${note}`
+        : `${note} · แขกพักห้อง ${z.number} เหมือนเดิม การจองเปลี่ยนเป็นหมวด ${to.name} คงราคาเดิม`) } }),
+    ]),
+  ]);
+  const sh = plans.filter((p) => p.toRoom).length, kp = plans.length - sh;
+  res.json({ ...out, message: `ย้ายห้อง ${z.number} ไปหมวด ${to.name} แล้ว` + (sh ? ` · ย้ายแขก ${sh} การจองไปห้องอื่นในหมวดเดิม` : '') + (kp ? ` · ${kp} การจองพักห้องเดิม (เปลี่ยนเป็นหมวดใหม่)` : '') });
 }));
 
 r.delete('/rooms/:id', requireActive, admin, ah(async (req, res) => {

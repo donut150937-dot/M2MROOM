@@ -5,16 +5,16 @@ import { ownerApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
-import { Modal, Field, Select, Loading, ErrorBox } from '../../components/ui.jsx';
+import { Modal, Field, Select, Loading, ErrorBox, Radios } from '../../components/ui.jsx';
 import RoomCloseModal from './RoomCloseModal.jsx';
 import { money, floorTxt, th, thShort, thMonth, monthShift, addDays, parse, todayIso, WD } from '../../utils/format.js';
 
 export const PHOTO_MAX = 5;
 
-// เพิ่มห้องเข้าหมวดหมู่ หรือแก้ไขห้องเดียว (เลขห้อง ชั้น หมายเหตุ ย้ายหมวด)
+// เพิ่มห้องเข้าหมวดหมู่ หรือแก้ไขห้องเดียว (เลขห้อง ชั้น หมายเหตุ) · ย้ายหมวดใช้ MoveRoomModal
 export function RoomForm({ types, room, typeId, onClose, onSaved }) {
   const toast = useToast();
-  const [f, setF] = useState(room ? { number: room.number, floor: room.floor || '', note: room.note || '', typeId: room.typeId } : { numbers: '', typeId: typeId || types[0]?.id });
+  const [f, setF] = useState(room ? { number: room.number, floor: room.floor || '', note: room.note || '' } : { numbers: '', typeId: typeId || types[0]?.id });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
@@ -24,7 +24,9 @@ export function RoomForm({ types, room, typeId, onClose, onSaved }) {
   return (
     <Modal title={room ? 'แก้ไขห้อง ' + room.number : 'เพิ่มห้อง'} onClose={onClose}>
       <form className="stack" onSubmit={submit}>
-        <Select label="หมวดหมู่ห้อง" value={f.typeId} onChange={set('typeId')} options={types.map((x) => [x.id, x.name])} />
+        {room
+          ? <span className="muted sm">หมวด: <b>{types.find((x) => x.id === room.typeId)?.name}</b> · ย้ายหมวดใช้ปุ่ม “ย้ายหมวด” ที่การ์ดห้อง</span>
+          : <Select label="หมวดหมู่ห้อง" value={f.typeId} onChange={set('typeId')} options={types.map((x) => [x.id, x.name])} />}
         {room ? <>
           <div className="grid"><Field label="เลขห้อง" value={f.number} onChange={set('number')} required maxLength={20} /><Field label="ชั้น / อาคาร" value={f.floor} onChange={set('floor')} placeholder="เช่น 2 หรือ ตึก A" /></div>
           <Field label="หมายเหตุ (เห็นเฉพาะหลังบ้าน)" value={f.note} onChange={set('note')} placeholder="เช่น ใกล้ลิฟต์ · วิวสระ" />
@@ -34,6 +36,63 @@ export function RoomForm({ types, room, typeId, onClose, onSaved }) {
         </>}
         <button className="btn" disabled={busy}>บันทึก</button>
       </form>
+    </Modal>
+  );
+}
+
+// ย้ายห้องไปหมวดอื่น: ดูตัวอย่างผลกับการจองที่มีอยู่ก่อนยืนยัน
+const BKS = { pending_payment: 'รอชำระ', paid_review: 'รอตรวจสลิป', confirmed: 'ยืนยันแล้ว', checked_in: 'เช็คอินอยู่' };
+export function MoveRoomModal({ room, types, onClose, onSaved }) {
+  const toast = useToast();
+  const others = types.filter((x) => x.id !== room.typeId);
+  const [typeId, setTypeId] = useState(others[0]?.id || '');
+  const [mode, setMode] = useState('shift');
+  const [pv, setPv] = useState(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!typeId) return;
+    let off = false; setPv(null); setErr('');
+    ownerApi.moveRoom(room.id, { typeId, mode, preview: true }).then((r) => !off && setPv(r)).catch((x) => !off && setErr(x.message));
+    return () => { off = true; };
+  }, [typeId, mode, room.id]);
+  const save = async () => {
+    setBusy(true);
+    try { const r = await ownerApi.moveRoom(room.id, { typeId, mode }); toast(r.message); onSaved(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
+  };
+  const bks = pv?.bookings || [];
+  return (
+    <Modal title={'ย้ายห้อง ' + room.number + ' ไปหมวดอื่น'} onClose={onClose}>
+      <div className="stack">
+        {!others.length ? <p className="muted">ยังไม่มีหมวดอื่น · สร้างหมวดหมู่ใหม่ก่อน</p> : <>
+          <span className="muted sm">ตอนนี้อยู่หมวด <b>{types.find((x) => x.id === room.typeId)?.name}</b> · ห้องจะใช้ราคาและรูปของหมวดใหม่ทันที</span>
+          <Select label="ย้ายไปหมวด" value={typeId} onChange={(e) => setTypeId(e.target.value)} options={others.map((x) => [x.id, x.name + ' · ' + money(x.price) + '/คืน · ' + x.capacity + ' ท่าน'])} />
+          {err && <ErrorBox error={{ message: err }} />}
+          {!pv && !err && <Loading />}
+          {pv && !bks.length && <p className="muted sm">ห้องนี้ไม่มีการจองที่ยังไม่จบ ย้ายได้เลย</p>}
+          {pv && bks.length > 0 && <>
+            <div className="stack-sm">
+              <b>ห้องนี้มีการจองที่ยังไม่จบ {bks.length} รายการ</b>
+              <Radios name="mvmode" value={mode} onChange={setMode} options={[
+                ['shift', 'ย้ายแขกไปห้องว่างอื่นในหมวดเดิม (แขกได้ห้องตามที่จอง) · ถ้าไม่มีห้องว่างจะพักห้องเดิม'],
+                ['keep', 'ให้แขกพักห้อง ' + room.number + ' เหมือนเดิม · การจองเปลี่ยนเป็นหมวดใหม่ ราคาเดิม'],
+              ]} />
+            </div>
+            <div className="card flat tblw"><table className="tbl">
+              <thead><tr><th>การจอง</th><th>เข้าพัก</th><th>ผลหลังย้าย</th></tr></thead>
+              <tbody>{bks.map((b) => (
+                <tr key={b.id}>
+                  <td><b>{b.name}</b><div className="muted sm">{b.code} · {BKS[b.status] || b.status}</div></td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{thShort(b.checkin)} – {thShort(b.checkout)}</td>
+                  <td>{b.action === 'shift'
+                    ? <>ย้ายไป <b>ห้อง {b.toRoom}</b> <span className="muted sm">(หมวด{pv.from}เหมือนเดิม)</span></>
+                    : <>พักห้อง {room.number} เดิม · เป็นหมวด <b>{pv.to}</b> ราคาเดิม{b.why && <div className="muted sm">{b.why}</div>}{b.overCap && <div className="sm" style={{ color: 'var(--danger)' }}>หมวดใหม่รับได้น้อยกว่าจำนวนแขก ({b.guests} ท่าน)</div>}</>}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+            <span className="muted sm">ทุกการจองที่ถูกเปลี่ยนจะบันทึกไว้ในประวัติการจอง · ยอดเงินของแขกไม่เปลี่ยน</span>
+          </>}
+          <button className="btn" disabled={busy || !pv} onClick={save}>ย้ายห้อง {room.number} ไปหมวด {pv?.to || '…'}</button>
+        </>}
+      </div>
     </Modal>
   );
 }
@@ -73,9 +132,10 @@ export function CatTab({ data, act, setEdit, setPhotosFor, setRoomForm, goPrice 
 
 // แท็บห้อง (เลขห้อง): การ์ดแต่ละห้อง + สถานะวันนี้
 export function RoomsTab({ data, act, setRoomForm, onChanged }) {
-  const [closeFor, setCloseFor] = useState(null);
+  const [closeFor, setCloseFor] = useState(null), [moveFor, setMoveFor] = useState(null);
   return (
-    <div className="stack">{closeFor && <RoomCloseModal room={closeFor} onClose={() => setCloseFor(null)} onChanged={onChanged} />}{data.map((x) => (
+    <div className="stack">{closeFor && <RoomCloseModal room={closeFor} onClose={() => setCloseFor(null)} onChanged={onChanged} />}
+      {moveFor && <MoveRoomModal room={moveFor} types={data} onClose={() => setMoveFor(null)} onSaved={() => { setMoveFor(null); onChanged(); }} />}{data.map((x) => (
       <section key={x.id} className="card stack-sm">
         <div className="row between">
           <div><h3>{x.name}</h3><span className="muted sm">{x.rooms.filter((n) => n.active).length} ห้องเปิดใช้งาน · {money(x.price)}/คืน</span></div>
@@ -97,6 +157,7 @@ export function RoomsTab({ data, act, setRoomForm, onChanged }) {
                   {cl.length > 0 && <span className="sm rclose" title={cl.map((c) => thShort(c.date) + (c.note ? ' ' + c.note : '')).join(', ')}>ปิด {cl.length} วัน: {cl.slice(0, 3).map((c) => thShort(c.date)).join(', ')}{cl.length > 3 ? ' …' : ''}{cl[0].note ? ` (${cl[0].note})` : ''}</span>}
                   <div className="row" style={{ gap: 2 }}>
                     <button className="btn sec sm" style={{ padding: '0 10px' }} onClick={() => setRoomForm({ room: n })}>แก้ไข</button>
+                    {data.length > 1 && <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => setMoveFor({ ...n, typeId: x.id })} title="ย้ายห้องนี้ไปหมวดอื่น">ย้ายหมวด</button>}
                     {n.active && <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => setCloseFor(n)} title="ปิดห้องนี้เฉพาะวันที่เลือก">ปิดบางวัน</button>}
                     <button className="btn ghost sm" style={{ padding: '0 8px' }} onClick={() => act(() => ownerApi.updateRoom(n.id, { active: !n.active }), n.active ? `ปิดใช้งานห้อง ${n.number} ถาวร (ทุกวัน)?\nถ้าต้องการปิดแค่บางวัน ให้กด "ปิดบางวัน"` : null)} title={n.active ? 'ปิดใช้งานห้องนี้ทุกวัน' : ''}>{n.active ? 'ปิดใช้' : 'เปิดใช้'}</button>
                     <button className="btn ghost sm" style={{ color: 'var(--danger)', padding: '0 8px' }} onClick={() => act(() => ownerApi.deleteRoom(n.id), `ลบห้อง ${n.number}?`)} aria-label={'ลบห้อง ' + n.number}>ลบ</button>

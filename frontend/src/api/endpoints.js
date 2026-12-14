@@ -63,6 +63,7 @@ export const ownerApi = {
   toggleRoomType: (id) => api.patch(`/owner/room-types/${id}/active`),
   deleteRoomType: (id) => api.del('/owner/room-types/' + id),
   updateRoom: (id, body) => api.patch('/owner/rooms/' + id, body),
+  moveRoom: (id, body) => api.post(`/owner/rooms/${id}/move`, body),
   addRooms: (typeId, numbers) => api.post(`/owner/room-types/${typeId}/rooms`, { numbers }),
   roomBlocks: (id, month) => api.get(`/owner/rooms/${id}/blocks` + qs({ month })),
   setRoomBlocks: (id, dates, closed, note) => api.put(`/owner/rooms/${id}/blocks`, { dates, closed, note }),

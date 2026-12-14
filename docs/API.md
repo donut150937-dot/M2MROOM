@@ -70,7 +70,8 @@
 | PUT/DELETE | `/room-types/:id` | admin | แก้ไข / ลบ |
 | PATCH | `/room-types/:id/active` | admin | เปิด/ปิดขายหมวด |
 | POST | `/room-types/:id/rooms` | admin | เพิ่มเลขห้อง `{numbers:"101-105"}` |
-| PATCH/DELETE | `/rooms/:id` | admin | แก้ไข (`number,floor,note,active,typeId`) / ลบเลขห้อง |
+| PATCH/DELETE | `/rooms/:id` | admin | แก้ไข (`number,floor,note,active`) / ลบเลขห้อง · ย้ายหมวดใช้ `/rooms/:id/move` |
+| POST | `/rooms/:id/move` | admin | ย้ายห้องไปหมวดอื่น `{typeId, mode, preview}` · การจองที่ยังไม่จบของห้องนี้: `shift` (ค่าเริ่มต้น) ย้ายแขกไปห้องว่างในหมวดเดิม ไม่มีห้องว่าง = พักห้องเดิม · `keep` แขกพักห้องเดิม การจองเปลี่ยนเป็นหมวดใหม่ ราคาเดิม · แขกเช็คอินอยู่พักห้องเดิมเสมอ · `preview:true` ดูผลก่อน (ไม่บันทึก) · ห้องที่ลูกค้ากำลังล็อกอยู่ย้ายไม่ได้ |
 | GET | `/prices?typeId&month` | admin | ราคารายวันของเดือน |
 | PUT | `/prices` | admin | ตั้งราคาพิเศษ `{typeId,dates:[],price}` · `price:null` = กลับเป็นราคาปกติ |
 | GET | `/guests?tab=stays&view&d&m&q` | guests | รายการเข้าพัก รายวัน/รายเดือน/ทั้งหมด + สรุป (รวมชื่อ/รูป LINE) |
