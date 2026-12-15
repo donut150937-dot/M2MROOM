@@ -1,11 +1,11 @@
 // หน้ากรอกข้อมูลและชำระเงิน: ล็อกห้องไว้ N นาที ระหว่างลูกค้ากรอก/โอน
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { apiUrl } from '../../api/client.js';
 import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LineProfile } from '../../components/ui.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
-import { getHoldKey, releaseHold } from './SiteLayout.jsx';
+import { getHoldKey, releaseHold, parkHold } from './SiteLayout.jsx';
 import { RefundAccFields } from '../../components/RefundAcc.jsx';
 import PayMethods, { hasPay } from '../../components/PayMethods.jsx';
 import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
@@ -98,6 +98,21 @@ export default function SiteBook() {
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onShow);
     return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
+  }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  // มือถือปิดแท็บ/ปัดปิดแอปโดยไม่แจ้งเว็บ → ใช้ "ออกจากหน้าจอ" แทน: ปล่อยห้องทันที
+  // กลับมาที่หน้านี้ (เช่น ไปโอนเงินแล้วกลับมา) = ล็อกห้องเดิมคืน เวลาเดิม · ห้องถูกจองไประหว่างนั้น = แจ้งให้เลือกห้องใหม่
+  const untilRef = useRef(null);
+  untilRef.current = quote?.until || null;
+  useEffect(() => {
+    if (!ids.length) return undefined;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') { if (!keepHold && untilRef.current) parkHold(slug); return; }
+      if (!untilRef.current) return;
+      if (new Date(untilRef.current) <= new Date()) setExpired(true); // หมดเวลาแล้ว ไม่ต่อเวลาให้
+      else hold();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ci || !co || !ids.length) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>ยังไม่ได้เลือกห้อง</h1><Link className="btn" to={`/h/${slug}`}>เลือกห้อง</Link></div>;

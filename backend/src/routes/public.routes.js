@@ -191,6 +191,15 @@ r.post('/sites/:slug/holds/:key/release', ah(async (req, res) => {
   res.json({ released: count > 0 });
 }));
 
+// หน้าจองออกจากหน้าจอ (ปิดแท็บ/ปิดแอป/สลับแอป/ล็อกจอ) = ปล่อยห้องทันที แต่จำไว้ว่าเป็นห้องไหน
+// มือถือปิดแท็บโดยไม่แจ้งเว็บ สัญญาณเดียวที่ส่งได้แน่นอนคือ "ออกจากหน้าจอ" · กลับมา = POST /holds ห้องเดิม → ล็อกคืน เวลาเดิม (ถ้ายังว่าง)
+// ไม่มี body เพื่อให้เรียกด้วย navigator.sendBeacon ได้
+r.post('/sites/:slug/holds/:key/park', ah(async (req, res) => {
+  const key = str(req.params.key, 64);
+  if (key) await park(req.site.id, key);
+  res.json({ ok: true });
+}));
+
 // ข้อมูลที่กรอกไว้ + ผลเชื่อม LINE ของการล็อกห้องนี้ (holdKey = ค่าสุ่มของผู้เข้าชม ใช้เป็นรหัสลับ)
 // ใช้ตอนไปหน้า LINE: มือถืออาจพากลับมาเป็นหน้าใหม่ที่ไม่มีข้อมูลเดิม → ดึงคืนจากเซิร์ฟเวอร์ · ลบไปพร้อมการล็อก (จองเสร็จ/หมดเวลา)
 const DRAFT_KEYS = ['fname', 'lname', 'phone', 'email', 'note', 'viaEmail', 'viaLine', 'lineName', 'wantTax', 'tax', 'accept', 'refundAcc'];
