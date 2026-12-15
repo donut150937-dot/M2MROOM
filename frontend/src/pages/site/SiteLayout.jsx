@@ -22,13 +22,6 @@ export function releaseHold(slug) {
   fetch(url, { method: 'POST', keepalive: true, mode: 'no-cors' }).catch(() => {});
 }
 
-// หน้าจองออกจากหน้าจอ: ปล่อยห้องทันที (ยังจำห้องไว้ กลับมาแล้วล็อกคืนได้ เวลาเดิม)
-export function parkHold(slug) {
-  const url = apiUrl(`/public/sites/${encodeURIComponent(slug)}/holds/${encodeURIComponent(getHoldKey())}/park`);
-  try { if (navigator.sendBeacon && navigator.sendBeacon(url)) return; } catch { /* ใช้ fetch แทน */ }
-  fetch(url, { method: 'POST', keepalive: true, mode: 'no-cors' }).catch(() => {});
-}
-
 export default function SiteLayout() {
   const { slug } = useParams();
   const loc = useLocation();

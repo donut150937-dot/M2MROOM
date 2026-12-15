@@ -1,6 +1,5 @@
 // ห้องว่าง ราคา และการล็อกห้อง — ย้ายตรรกะมาจากต้นแบบ index.11
 // โหลดข้อมูลของที่พักครั้งเดียวเป็น ctx แล้วคำนวณด้วยฟังก์ชันล้วน (ไม่ยิงฐานข้อมูลซ้ำ)
-import { Prisma } from '@prisma/client';
 import { addDays, nightsList, parse } from '../lib/dates.js';
 
 const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'checked_in', 'checked_out'];
@@ -99,17 +98,11 @@ export function availOn(ctx, x, date, except) {
 export const roomNo = (ctx, id) => (ctx.roomById.get(id) || {}).number || '-';
 export const typeName = (ctx, id) => (ctx.typeById.get(id) || {}).name || '(ลบแล้ว)';
 
-export const lineWithoutPark = (ln) => { if (!ln) return Prisma.DbNull; const { park, ...x } = ln; return Object.keys(x).length ? x : Prisma.DbNull; }; // eslint-disable-line no-unused-vars
-
 // ล็อกห้องให้ผู้เข้าชม (holdKey) เป็นเวลา N นาที — คืนค่า hold ล่าสุด
 export async function holdRooms(prisma, tenantId, key, roomIds, ci, co, minutes) {
   const existing = await prisma.hold.findUnique({ where: { key } });
   if (existing && existing.tenantId === tenantId && existing.until > new Date()
     && existing.rooms.join() === roomIds.join() && existing.ci === ci && existing.co === co) return existing;
-  // ห้องที่ปล่อยไว้ตอนไปหน้า LINE (line.park): ล็อกคืนห้องเดิม = เวลาเดิม ไม่ต่อเวลาให้
-  const parked = existing && existing.tenantId === tenantId && existing.until > new Date() && existing.ci === ci && existing.co === co
-    && (existing.line?.park || []).join() === roomIds.join();
-  if (parked) return prisma.hold.update({ where: { key }, data: { rooms: roomIds, line: lineWithoutPark(existing.line) } });
   const until = new Date(Date.now() + (minutes || 30) * 60000);
   return prisma.hold.upsert({
     where: { key },

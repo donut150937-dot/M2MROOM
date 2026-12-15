@@ -6,7 +6,7 @@ import { today, diffDays, isDate, nightsList, addDays, th, bookDay, lateWindow }
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms, lineWithoutPark } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
@@ -65,25 +65,6 @@ r.get('/photos/:id', ah(async (req, res) => {
   res.send(Buffer.from(p.data));
 }));
 
-// ไปหน้า LINE จากมือถือ: ปล่อยห้องทันที (ลูกค้าปิดทิ้งที่หน้า LINE = ห้องว่างให้คนอื่นจองเลย)
-// เก็บเลขห้องไว้ที่ line.park พร้อมข้อมูลที่กรอก · เชื่อม LINE สำเร็จ = ล็อกห้องเดิมคืน (ถ้ายังว่าง) เวลาเดิม
-async function park(tenantId, key) {
-  const h = await prisma.hold.findUnique({ where: { key } });
-  if (!h || h.tenantId !== tenantId || h.until <= new Date() || !h.rooms?.length) return;
-  await prisma.hold.update({ where: { key }, data: { rooms: [], line: { ...(h.line || {}), park: h.rooms } } });
-}
-async function unpark(t, key) {
-  const h = await prisma.hold.findUnique({ where: { key } });
-  if (!h || h.tenantId !== t.id || h.until <= new Date()) return false;
-  const ids = h.line?.park;
-  if (!ids?.length) return true;
-  const ctx = await loadCtx(prisma, t.id, { from: h.ci, to: h.co });
-  const free = ids.every((id) => { const z = ctx.roomById.get(id); return z && guestFree(ctx, ctx.typeById.get(z.typeId), h.ci, h.co, key).some((f) => f.id === id); });
-  if (!free) return false;
-  await prisma.hold.update({ where: { key }, data: { rooms: ids, line: lineWithoutPark(h.line) } });
-  return true;
-}
-
 // LINE Login callback (ไม่อยู่ใต้ /sites เพราะต้องลงทะเบียน URL เดียวใน LINE Developers)
 r.get('/line/callback', ah(async (req, res) => {
   const st = readState(req.query.state);
@@ -98,7 +79,6 @@ r.get('/line/callback', ah(async (req, res) => {
     const hk = st.h ? openHold(st.h) : '';
     if (hk) {
       payload.hk = hk;
-      if (!(await unpark(t, hk))) payload.gone = true; // ระหว่างเชื่อม LINE มีคนจองห้องไป → หน้าจองแจ้งให้เลือกห้องใหม่
       await prisma.hold.updateMany({ where: { key: hk, tenantId: t.id, until: { gt: new Date() } }, data: { line: { token: payload.token, name: u.name, pic: u.pic || '', at: Date.now() } } });
     }
   } catch (e) {
@@ -126,9 +106,7 @@ r.get('/sites/:slug', ah(async (req, res) => {
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
-  const hk = str(req.query.hk, 64);
-  if (hk && req.query.park === '1') await park(req.site.id, hk); // มือถือ (ออกจากหน้าจอง) · คอมพิวเตอร์ (หน้าต่างเล็ก) ยังล็อกไว้
-  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, hk));
+  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, str(req.query.hk, 64)));
 }));
 
 // ค้นหาห้องว่าง: ?ci=&co=&holdKey=
@@ -189,15 +167,6 @@ r.post('/sites/:slug/holds/:key/release', ah(async (req, res) => {
   const key = str(req.params.key, 64);
   const { count } = key ? await prisma.hold.deleteMany({ where: { key, tenantId: req.site.id } }) : { count: 0 };
   res.json({ released: count > 0 });
-}));
-
-// หน้าจองออกจากหน้าจอ (ปิดแท็บ/ปิดแอป/สลับแอป/ล็อกจอ) = ปล่อยห้องทันที แต่จำไว้ว่าเป็นห้องไหน
-// มือถือปิดแท็บโดยไม่แจ้งเว็บ สัญญาณเดียวที่ส่งได้แน่นอนคือ "ออกจากหน้าจอ" · กลับมา = POST /holds ห้องเดิม → ล็อกคืน เวลาเดิม (ถ้ายังว่าง)
-// ไม่มี body เพื่อให้เรียกด้วย navigator.sendBeacon ได้
-r.post('/sites/:slug/holds/:key/park', ah(async (req, res) => {
-  const key = str(req.params.key, 64);
-  if (key) await park(req.site.id, key);
-  res.json({ ok: true });
 }));
 
 // ข้อมูลที่กรอกไว้ + ผลเชื่อม LINE ของการล็อกห้องนี้ (holdKey = ค่าสุ่มของผู้เข้าชม ใช้เป็นรหัสลับ)
