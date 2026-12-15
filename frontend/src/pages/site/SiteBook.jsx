@@ -103,10 +103,14 @@ export default function SiteBook() {
   // กลับมาที่หน้านี้ (เช่น ไปโอนเงินแล้วกลับมา) = ล็อกห้องเดิมคืน เวลาเดิม · ห้องถูกจองไประหว่างนั้น = แจ้งให้เลือกห้องใหม่
   const untilRef = useRef(null);
   untilRef.current = quote?.until || null;
+  // เริ่มชำระเงินแล้ว (แตะส่วนชำระเงิน: บันทึก QR / คัดลอกเลขบัญชี / แนบสลิป) → สลับไปแอปธนาคาร ห้องยังล็อกไว้จนหมดเวลานับถอยหลัง
+  const payingRef = useRef(false);
   useEffect(() => {
     if (!ids.length) return undefined;
     const onVis = () => {
-      if (document.visibilityState === 'hidden') { if (!keepHold && untilRef.current) parkHold(slug); return; }
+      if (document.visibilityState === 'hidden') { if (!keepHold && !payingRef.current && untilRef.current) parkHold(slug); return; }
+      // กลับมาบนหน้าจอได้ = หน้านี้ไม่ได้ออกไปไหน (iPhone เปิด LINE แยกออกไป หน้าจองเดิมยังอยู่) → ทำงานปกติ ปิดเมื่อไรห้องว่าง
+      keepHold = false;
       if (!untilRef.current) return;
       if (new Date(untilRef.current) <= new Date()) setExpired(true); // หมดเวลาแล้ว ไม่ต่อเวลาให้
       else hold();
@@ -207,7 +211,7 @@ export default function SiteBook() {
             <Area label="ที่อยู่" value={f.tax.address} onChange={setTax('address')} />
           </details>
 
-          <div className="card stack"><h2 style={{ fontSize: 20 }}>ชำระเงิน{s.depositPct < 100 && ` (มัดจำ ${s.depositPct}%)`}</h2>
+          <div className="card stack" onPointerDownCapture={() => { payingRef.current = true; }}><h2 style={{ fontSize: 20 }}>ชำระเงิน{s.depositPct < 100 && ` (มัดจำ ${s.depositPct}%)`}</h2>
             {hasPay(s) ? <>
               <div className="stack-sm">
                 <span className="muted">ยอดที่ต้องชำระ (ยอดเดียวทุกห้อง)</span><b style={{ fontSize: 30 }}>{money(quote.payNow)}</b>
