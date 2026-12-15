@@ -26,6 +26,7 @@ export const publicApi = {
   doc: (slug, token, no) => api.get(site(slug) + '/bookings/' + token + '/docs/' + encodeURIComponent(no), { auth: false }),
   lineLoginPath: (slug) => site(slug) + '/line/login',
   holdDraft: (slug, key, f) => api.put(site(slug) + '/holds/' + encodeURIComponent(key) + '/draft', { f }, { auth: false }),
+  holdPing: (slug, key) => api.post(site(slug) + '/holds/' + encodeURIComponent(key) + '/ping', {}, { auth: false }),
   holdState: (slug, key) => api.get(site(slug) + '/holds/' + encodeURIComponent(key) + '/state', { auth: false }),
 };
 

@@ -6,7 +6,7 @@ import { today, diffDays, isDate, nightsList, addDays, th, bookDay, lateWindow }
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
-import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms, HOLD_IDLE_MS } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
@@ -106,6 +106,9 @@ r.get('/sites/:slug', ah(async (req, res) => {
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
+  const hk = str(req.query.hk, 64);
+  // ออกจากหน้าจองไปหน้า LINE: นับเวลาใหม่ (มีเวลา 5 นาทีให้เข้าสู่ระบบ LINE แล้วกลับมา ไม่กลับมา = ปล่อยห้อง)
+  if (hk) await prisma.hold.updateMany({ where: { key: hk, tenantId: req.site.id, until: { gt: new Date() }, seen: { gt: new Date(Date.now() - HOLD_IDLE_MS) } }, data: { seen: new Date() } });
   res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, str(req.query.hk, 64)));
 }));
 
@@ -167,6 +170,16 @@ r.post('/sites/:slug/holds/:key/release', ah(async (req, res) => {
   const key = str(req.params.key, 64);
   const { count } = key ? await prisma.hold.deleteMany({ where: { key, tenantId: req.site.id } }) : { count: 0 };
   res.json({ released: count > 0 });
+}));
+
+// หน้าจองยังเปิดอยู่ (เรียกทุก 1 นาที และเมื่อกลับมาที่หน้า) · lapsed = เงียบไปนานจนปล่อยห้องแล้ว → หน้าจองต้องล็อกใหม่ (เช็คห้องว่างอีกครั้ง)
+r.post('/sites/:slug/holds/:key/ping', ah(async (req, res) => {
+  const key = str(req.params.key, 64), now = new Date();
+  const h = key ? await prisma.hold.findUnique({ where: { key } }) : null;
+  if (!h || h.tenantId !== req.site.id || h.until <= now) return res.json({ active: false });
+  if (h.seen && h.seen.getTime() <= now.getTime() - HOLD_IDLE_MS) return res.json({ active: true, lapsed: true });
+  await prisma.hold.update({ where: { key }, data: { seen: now } });
+  res.json({ active: true, until: h.until });
 }));
 
 // ข้อมูลที่กรอกไว้ + ผลเชื่อม LINE ของการล็อกห้องนี้ (holdKey = ค่าสุ่มของผู้เข้าชม ใช้เป็นรหัสลับ)

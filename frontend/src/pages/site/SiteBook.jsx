@@ -94,11 +94,28 @@ export default function SiteBook() {
   useEffect(() => {
     if (!ids.length) return undefined;
     const onHide = () => { if (!keepHold) releaseHold(slug); }; // ไปหน้า LINE ในหน้าเดิม = ยังล็อกห้องไว้
-    const onShow = (e) => { if (e.persisted) hold(); };
+    const onShow = (e) => { keepHold = false; if (e.persisted) hold(); };
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onShow);
     return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
   }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
+  // บอกเซิร์ฟเวอร์ว่าหน้าจองยังเปิดอยู่ ทุก 1 นาที และทันทีที่กลับมาที่หน้านี้
+  // ไม่มีสัญญาณ 5 นาที (ปิดเว็บ/ปิดแท็บ) = ปล่อยห้องให้คนอื่นจอง · กลับมาหลังจากนั้น = ล็อกใหม่ถ้าห้องยังว่าง
+  const alive = !!quote;
+  useEffect(() => {
+    if (!alive) return undefined;
+    const ping = () => {
+      if (document.visibilityState !== 'visible') return;
+      publicApi.holdPing(slug, getHoldKey()).then((r) => {
+        if (r.active && !r.lapsed) return;
+        if (new Date(quote.until) <= new Date()) setExpired(true); // หมดเวลาแล้ว ไม่ต่อเวลาให้
+        else hold(); // ห้องถูกปล่อยระหว่างไม่อยู่ → ล็อกใหม่ (เช็คว่าห้องยังว่าง)
+      }).catch(() => {});
+    };
+    const t = setInterval(ping, 60000);
+    document.addEventListener('visibilitychange', ping);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', ping); };
+  }, [alive, hold, slug, quote?.until]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ci || !co || !ids.length) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>ยังไม่ได้เลือกห้อง</h1><Link className="btn" to={`/h/${slug}`}>เลือกห้อง</Link></div>;
   if (err) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{err}</h1><Link className="btn" to={back}>เลือกห้องใหม่</Link></div>;
