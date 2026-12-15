@@ -1,5 +1,6 @@
 // ห้องว่าง ราคา และการล็อกห้อง — ย้ายตรรกะมาจากต้นแบบ index.11
 // โหลดข้อมูลของที่พักครั้งเดียวเป็น ctx แล้วคำนวณด้วยฟังก์ชันล้วน (ไม่ยิงฐานข้อมูลซ้ำ)
+import { Prisma } from '@prisma/client';
 import { addDays, nightsList, parse } from '../lib/dates.js';
 
 const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'checked_in', 'checked_out'];
@@ -58,16 +59,10 @@ export const roomClosed = (ctx, roomId, date) => ctx.roomBlocks.has(roomId + '|'
 export const roomClosedNote = (ctx, roomId, date) => ctx.roomBlocks.get(roomId + '|' + date) || '';
 const closedAny = (ctx, roomId, ci, co) => nightsList(ci, co).some((d) => roomClosed(ctx, roomId, d));
 
-// การล็อกห้องมีผลเมื่อ: ยังไม่ถึงเวลาที่กำหนด (until) และหน้าจองยังเปิดอยู่ (seen ไม่เกิน HOLD_IDLE_MS)
-// ลูกค้าปิดเว็บ/ปิดแท็บบนมือถือ เบราว์เซอร์มักไม่แจ้งเว็บ → ไม่มีสัญญาณจากหน้าจอง 5 นาที = ห้องว่างให้คนอื่นจองได้
-// (กลับมาที่หน้าเดิมทันเวลา และห้องยังว่าง = ล็อกต่อให้เอง · ตัวนับเวลาเดิม)
-export const HOLD_IDLE_MS = 5 * 60000;
-export const holdLive = (h, now = Date.now()) => h.until.getTime() > now && (!h.seen || h.seen.getTime() > now - HOLD_IDLE_MS);
-
 // ห้องที่ลูกค้าคนอื่นกำลังล็อกอยู่ (ไม่นับ holdKey ของตัวเอง)
 export function heldRoomIds(ctx, ci, co, holdKey) {
   const now = Date.now();
-  return ctx.holds.filter((h) => h.key !== holdKey && holdLive(h, now) && h.ci < co && ci < h.co).flatMap((h) => h.rooms);
+  return ctx.holds.filter((h) => h.key !== holdKey && h.until.getTime() > now && h.ci < co && ci < h.co).flatMap((h) => h.rooms);
 }
 
 // ห้องที่ว่างตลอดช่วง (ไม่ถูกจอง ไม่ถูกล็อกโดยคนอื่น และไม่ถูกปิดรายห้องคืนใดคืนหนึ่ง)
@@ -104,17 +99,21 @@ export function availOn(ctx, x, date, except) {
 export const roomNo = (ctx, id) => (ctx.roomById.get(id) || {}).number || '-';
 export const typeName = (ctx, id) => (ctx.typeById.get(id) || {}).name || '(ลบแล้ว)';
 
+export const lineWithoutPark = (ln) => { if (!ln) return Prisma.DbNull; const { park, ...x } = ln; return Object.keys(x).length ? x : Prisma.DbNull; }; // eslint-disable-line no-unused-vars
+
 // ล็อกห้องให้ผู้เข้าชม (holdKey) เป็นเวลา N นาที — คืนค่า hold ล่าสุด
 export async function holdRooms(prisma, tenantId, key, roomIds, ci, co, minutes) {
   const existing = await prisma.hold.findUnique({ where: { key } });
   if (existing && existing.tenantId === tenantId && existing.until > new Date()
-    && existing.rooms.join() === roomIds.join() && existing.ci === ci && existing.co === co) {
-    return prisma.hold.update({ where: { key }, data: { seen: new Date() } }); // ห้องเดิม = เวลาเดิม (ไม่ต่อเวลาให้)
-  }
-  const until = new Date(Date.now() + (minutes || 30) * 60000), seen = new Date();
+    && existing.rooms.join() === roomIds.join() && existing.ci === ci && existing.co === co) return existing;
+  // ห้องที่ปล่อยไว้ตอนไปหน้า LINE (line.park): ล็อกคืนห้องเดิม = เวลาเดิม ไม่ต่อเวลาให้
+  const parked = existing && existing.tenantId === tenantId && existing.until > new Date() && existing.ci === ci && existing.co === co
+    && (existing.line?.park || []).join() === roomIds.join();
+  if (parked) return prisma.hold.update({ where: { key }, data: { rooms: roomIds, line: lineWithoutPark(existing.line) } });
+  const until = new Date(Date.now() + (minutes || 30) * 60000);
   return prisma.hold.upsert({
     where: { key },
-    create: { key, tenantId, rooms: roomIds, ci, co, until, seen },
-    update: { tenantId, rooms: roomIds, ci, co, until, seen },
+    create: { key, tenantId, rooms: roomIds, ci, co, until },
+    update: { tenantId, rooms: roomIds, ci, co, until },
   });
 }
