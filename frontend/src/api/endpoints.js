@@ -25,6 +25,8 @@ export const publicApi = {
   taxRequest: (slug, token, body) => api.post(site(slug) + '/bookings/' + token + '/tax-request', body, { auth: false }),
   doc: (slug, token, no) => api.get(site(slug) + '/bookings/' + token + '/docs/' + encodeURIComponent(no), { auth: false }),
   lineLoginPath: (slug) => site(slug) + '/line/login',
+  holdDraft: (slug, key, f) => api.put(site(slug) + '/holds/' + encodeURIComponent(key) + '/draft', { f }, { auth: false }),
+  holdState: (slug, key) => api.get(site(slug) + '/holds/' + encodeURIComponent(key) + '/state', { auth: false }),
 };
 
 // หลังบ้านที่พัก

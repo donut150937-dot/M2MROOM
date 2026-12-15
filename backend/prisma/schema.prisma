@@ -250,6 +250,9 @@ model Hold {
   ci       String
   co       String
   until    DateTime
+  // เชื่อม LINE ระหว่างจอง (มือถืออาจกลับมาเป็นหน้าใหม่): ข้อมูลที่กรอกไว้ + ผล LINE · ลบไปพร้อมการล็อก
+  draft    Json?
+  line     Json?
 }
 
 // ค่าแพ็กเกจที่ที่พักจ่ายให้แพลตฟอร์ม

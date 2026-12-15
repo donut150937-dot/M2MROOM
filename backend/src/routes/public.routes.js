@@ -9,7 +9,7 @@ import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
-import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage } from '../services/lineLogin.js';
+import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
 
 const r = Router();
@@ -75,9 +75,15 @@ r.get('/line/callback', ah(async (req, res) => {
     const n = settingsOf(t).notify;
     const u = await exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret);
     payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic, slug: st.slug, ret: st.ret };
+    // เก็บผลไว้กับการล็อกห้อง: หน้าจองเดิม (ถ้ายังเปิดอยู่) ดึงผลได้ แม้มือถือกลับมาเป็นหน้าใหม่
+    const hk = st.h ? openHold(st.h) : '';
+    if (hk) {
+      payload.hk = hk;
+      await prisma.hold.updateMany({ where: { key: hk, tenantId: t.id, until: { gt: new Date() } }, data: { line: { token: payload.token, name: u.name, pic: u.pic || '', at: Date.now() } } });
+    }
   } catch (e) {
     console.error('[line login]', e.message);
-    payload = { error: true, ...(st ? { slug: st.slug, ret: st.ret } : {}) };
+    payload = { error: true, ...(st ? { slug: st.slug, ret: st.ret, ...(st.h && openHold(st.h) ? { hk: openHold(st.h) } : {}) } : {}) };
   }
   res.set('Content-Type', 'text/html; charset=utf-8').send(callbackPage(payload));
 }));
@@ -100,7 +106,7 @@ r.get('/sites/:slug', ah(async (req, res) => {
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
-  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret));
+  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, str(req.query.hk, 64)));
 }));
 
 // ค้นหาห้องว่าง: ?ci=&co=&holdKey=
@@ -161,6 +167,24 @@ r.post('/sites/:slug/holds/:key/release', ah(async (req, res) => {
   const key = str(req.params.key, 64);
   const { count } = key ? await prisma.hold.deleteMany({ where: { key, tenantId: req.site.id } }) : { count: 0 };
   res.json({ released: count > 0 });
+}));
+
+// ข้อมูลที่กรอกไว้ + ผลเชื่อม LINE ของการล็อกห้องนี้ (holdKey = ค่าสุ่มของผู้เข้าชม ใช้เป็นรหัสลับ)
+// ใช้ตอนไปหน้า LINE: มือถืออาจพากลับมาเป็นหน้าใหม่ที่ไม่มีข้อมูลเดิม → ดึงคืนจากเซิร์ฟเวอร์ · ลบไปพร้อมการล็อก (จองเสร็จ/หมดเวลา)
+const DRAFT_KEYS = ['fname', 'lname', 'phone', 'email', 'note', 'viaEmail', 'viaLine', 'lineName', 'wantTax', 'tax', 'accept', 'refundAcc'];
+r.put('/sites/:slug/holds/:key/draft', ah(async (req, res) => {
+  const key = str(req.params.key, 64), f = req.body?.f || {};
+  const draft = Object.fromEntries(DRAFT_KEYS.filter((k) => f[k] !== undefined).map((k) => [k, f[k]]));
+  if (JSON.stringify(draft).length > 6000) throw bad('ข้อมูลยาวเกินไป');
+  const { count } = key ? await prisma.hold.updateMany({ where: { key, tenantId: req.site.id, until: { gt: new Date() } }, data: { draft } }) : { count: 0 };
+  res.json({ saved: count > 0 });
+}));
+r.get('/sites/:slug/holds/:key/state', ah(async (req, res) => {
+  const key = str(req.params.key, 64);
+  const h = key ? await prisma.hold.findUnique({ where: { key } }) : null;
+  if (!h || h.tenantId !== req.site.id || h.until <= new Date()) return res.json({ active: false });
+  const ln = h.line && verifyLineToken(h.line.token, req.site.slug) ? h.line : null;
+  res.json({ active: true, until: h.until, draft: h.draft || null, line: ln ? { token: ln.token, name: ln.name, pic: ln.pic } : null });
 }));
 
 // สร้างการจอง

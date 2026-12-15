@@ -26,6 +26,9 @@
 | GET | `/sites/:slug/availability?ci&co&holdKey` | ห้องว่างรายเลขห้อง (`free`/`held`/`booked`) + ราคา |
 | POST | `/sites/:slug/holds` | ล็อกห้อง `{holdKey,roomIds,ci,co}` → ใบเสนอราคา + เวลาหมดล็อก |
 | POST | `/sites/:slug/holds/:holdKey/release` | ปล่อยห้องที่ล็อกไว้ทันที (ไม่มี body · เรียกด้วย sendBeacon ตอนปิดหน้า/ย้อนกลับได้) |
+| PUT | `/sites/:slug/holds/:holdKey/draft` | `{f}` เก็บข้อมูลที่กรอกไว้กับการล็อกห้อง (ก่อนไปหน้า LINE) · ลบไปพร้อมการล็อก (จองเสร็จ / ปล่อยห้อง / หมดเวลา) |
+| GET | `/sites/:slug/holds/:holdKey/state` | `{active, until, draft, line:{token,name,pic}}` · หน้าจองดึงคืนเมื่อมือถือกลับจาก LINE มาเป็นหน้าใหม่ หรือกลับมาที่หน้าเดิม |
+| GET | `/sites/:slug/line/login?ret=&hk=` | เริ่ม LINE Login · `hk` (holdKey) ฝากไปใน state แบบเข้ารหัส → callback บันทึกผล LINE ไว้กับการล็อกห้อง และส่ง `hk` ให้ `/line-done` ใช้ห้องที่ล็อกเดิมต่อ |
 | POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` · มีเงินประกัน = ต้องส่ง `refundAcc {bank,no,name}` (บัญชีโอนคืน) |
 | GET | `/sites/:slug/bookings/:token` | ดูการจองด้วยลิงก์ส่วนตัว |
 | POST | `/sites/:slug/lookup` | `{code,phone}` → `{token}` |

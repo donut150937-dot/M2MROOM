@@ -52,12 +52,34 @@ export default function SiteBook() {
     if (r) toast(r.error || !r.token ? 'เชื่อมต่อ LINE ไม่สำเร็จ ลองใหม่อีกครั้ง' : 'เชื่อมต่อ LINE แล้ว: ' + r.name, !!(r.error || !r.token));
     return () => window.removeEventListener('storage', on);
   }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ดึงข้อมูลจากเซิร์ฟเวอร์ (ผูกกับห้องที่ล็อกไว้): มือถือกลับจาก LINE มาเป็นหน้าใหม่ = ข้อมูลที่กรอกไว้ยังอยู่
+  // กลับมาที่หน้าจองเดิม (สลับแท็บ/แอป) = ได้ผลเชื่อม LINE ทันที
+  const sync = useCallback(async (withDraft) => {
+    let st; try { st = await publicApi.holdState(slug, getHoldKey()); } catch { return; }
+    if (!st?.active) return;
+    setF((x) => {
+      const blank = !x.fname && !x.phone && !x.email;
+      let y = withDraft && blank && st.draft ? { ...x, ...st.draft, tax: { ...x.tax, ...(st.draft.tax || {}) }, refundAcc: { ...x.refundAcc, ...(st.draft.refundAcc || {}) } } : x;
+      if (x.lineToken) y = { ...y, viaLine: true, lineName: x.lineName, linePic: x.linePic, lineToken: x.lineToken };
+      else if (st.line) y = { ...y, viaLine: true, lineName: st.line.name, linePic: st.line.pic, lineToken: st.line.token };
+      return y;
+    });
+    if (st.line) setLw(false);
+  }, [slug]);
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible') sync(false); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onVis);
+    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('focus', onVis); };
+  }, [sync]);
+  // ระหว่างรอ LINE: เช็คผลจากเซิร์ฟเวอร์ทุก 3 วินาที (กรณี LINE เสร็จในหน้าต่าง/แอปอื่น)
+  useEffect(() => { if (!lw) return undefined; const t = setInterval(() => sync(false), 3000); return () => clearInterval(t); }, [lw, sync]);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
   const hold = useCallback(() => {
     setExpired(false); setErr('');
-    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co }).then(setQuote).catch((x) => setErr(x.message));
+    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co }).then((q) => { setQuote(q); sync(true); }).catch((x) => setErr(x.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ci, co, sp.get('rooms')]);
   // ล็อกห้องเมื่อเข้าหน้านี้ · ออกจากหน้า/ย้อนกลับไปเลือกห้องใหม่ = ปล่อยห้องทันที
@@ -92,12 +114,18 @@ export default function SiteBook() {
 
   // LINE Login จริง: บันทึกข้อมูลที่กรอกไว้ → เปิดหน้าต่าง LINE + Alert รอจนเสร็จ
   // เสร็จแล้วหน้า /line-done ส่งผลกลับมา (ดู utils/lineConnect.js) · การจองไม่หาย แม้มือถือเปิด LINE เป็นแท็บใหม่
-  function lineLogin() {
+  // มือถือ: ไปหน้า LINE ในหน้านี้ (ไม่เปิดแท็บใหม่) · ห้องยังล็อกไว้ · ข้อมูลที่กรอกเก็บไว้ที่เซิร์ฟเวอร์ด้วย (ผูกกับการล็อกห้อง)
+  // คอมพิวเตอร์: หน้าต่างเล็ก + Alert รอจนเสร็จเหมือนเดิม
+  async function lineLogin() {
     if (!nt.lineLogin) { setF((x) => ({ ...x, viaLine: true, lineName: x.name || 'ผู้เข้าพัก' })); return; } // โหมดจำลอง
     saveDraft(slug, path, f);
-    const url = apiUrl(publicApi.lineLoginPath(slug)) + '?ret=' + encodeURIComponent(path);
-    const w = window.open(url, 'line-login', 'width=480,height=720');
-    if (!w) { keepHold = true; window.location.href = url; return; } // เปิดหน้าต่างใหม่ไม่ได้ → ไปหน้า LINE ในหน้านี้ แล้วกลับมาพร้อมข้อมูลเดิม
+    const hk = getHoldKey();
+    const { lineToken, ...draft } = f; // eslint-disable-line no-unused-vars
+    const saved = publicApi.holdDraft(slug, hk, draft).catch(() => null);
+    const url = apiUrl(publicApi.lineLoginPath(slug)) + '?ret=' + encodeURIComponent(path) + '&hk=' + encodeURIComponent(hk);
+    const mobile = window.matchMedia?.('(pointer: coarse)').matches || window.innerWidth < 768;
+    const w = mobile ? null : window.open(url, 'line-login', 'width=480,height=720');
+    if (!w) { keepHold = true; setLw(true); await saved; window.location.href = url; return; }
     setLw(true);
   }
 

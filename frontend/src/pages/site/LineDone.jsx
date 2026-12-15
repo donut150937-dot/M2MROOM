@@ -11,6 +11,8 @@ export default function LineDone() {
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname); // ไม่เก็บ token ไว้ในประวัติ
     if (slug) saveLineResult({ slug, error: !!d.error, token: d.token || '', name: d.name || '', pic: d.pic || '' });
+    // ใช้ห้องที่ล็อกไว้เดิมต่อ แม้มือถือพากลับมาเป็นหน้าใหม่ (ไม่มีข้อมูลของหน้าจองเดิม)
+    if (typeof d.hk === 'string' && d.hk) { try { sessionStorage.setItem('hotelhub_hold', d.hk.slice(0, 64)); } catch { /* ไม่มี sessionStorage */ } }
     // หน้าต่างที่หน้าจองเปิดให้ → ปิดเองได้ (หน้าจองเดิมได้รับผลแล้ว) · ปิดไม่ได้ → กลับไปหน้าจอง
     if (window.opener) { try { window.close(); } catch { /* ปิดไม่ได้ */ } }
     const t = setTimeout(() => window.location.replace(ret), 500);

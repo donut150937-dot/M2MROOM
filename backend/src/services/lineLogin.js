@@ -6,7 +6,7 @@
 // ที่พักต้องตั้งค่า: LINE Login channel (Channel ID + Secret, ลงทะเบียน Callback URL)
 //                  และ Messaging API channel (Channel access token) ที่ลิงก์กับ Login channel เดียวกัน
 import jwt from 'jsonwebtoken';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { config } from '../config.js';
 
 const CALLBACK = () => config.apiUrl + '/api/public/line/callback';
@@ -17,8 +17,25 @@ export const safeRet = (slug, ret) => {
   return r.startsWith('/h/' + slug + '/') && !/[\s\\]/.test(r) && r.length < 600 ? r : '/h/' + slug;
 };
 
-export function lineLoginUrl(slug, channelId, ret) {
-  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex') }, config.jwtSecret, { expiresIn: '15m' });
+// รหัสล็อกห้อง (holdKey) ฝากไปกับ state แบบเข้ารหัส: กลับมาหน้าไหนก็ใช้ห้องที่ล็อกไว้ต่อได้ · ไม่เปิดเผยใน URL ที่ผ่าน LINE
+const encKey = () => createHash('sha256').update('hold:' + config.jwtSecret).digest();
+export function sealHold(hk) {
+  if (!hk) return '';
+  const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', encKey(), iv);
+  const out = Buffer.concat([c.update(String(hk).slice(0, 64), 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), out]).toString('base64url');
+}
+export function openHold(v) {
+  try {
+    const b = Buffer.from(String(v || ''), 'base64url');
+    const d = createDecipheriv('aes-256-gcm', encKey(), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+  } catch { return ''; }
+}
+
+export function lineLoginUrl(slug, channelId, ret, hk) {
+  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex'), ...(hk ? { h: sealHold(hk) } : {}) }, config.jwtSecret, { expiresIn: '15m' });
   const q = new URLSearchParams({
     response_type: 'code', client_id: channelId, redirect_uri: CALLBACK(), state,
     scope: 'profile openid', bot_prompt: 'aggressive', // ชวนเพิ่ม OA เป็นเพื่อน (จำเป็นเพื่อรับข้อความ)
