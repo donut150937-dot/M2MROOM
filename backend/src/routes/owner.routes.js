@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow } from '../lib/dates.js';
-import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS } from '../lib/defaults.js';
+import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS, GUEST_ID_MODES } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
@@ -38,7 +38,7 @@ r.get('/overview', ah(async (req, res) => {
     prisma.booking.count({ where: { tenantId: t.id, status: 'paid_review' } }),
   ]);
   res.json({
-    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct, lateUntil: settingsOf(t).lateUntil },
+    tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct, lateUntil: settingsOf(t).lateUntil, guestId: settingsOf(t).guestId },
     status: st, user: publicUser(req.user), reviewCount: review, perms: PERMS, today: today(),
   });
 }));
@@ -209,7 +209,7 @@ r.get('/guests', requireActive, requirePerm('guests'), ah(async (req, res) => {
       .sort((a, b) => a.checkin.localeCompare(b.checkin) || a.name.localeCompare(b.name));
     const items = list.map((b) => ({ ...serializeBooking(ctx, b), idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation, ...lineOf(b) }));
     return res.json({
-      tab, view, day, month: mon, today: d, canExport, items,
+      tab, view, day, month: mon, today: d, canExport, items, guestId: settingsOf(t).guestId,
       summary: {
         stays: list.length, guests: list.reduce((a, b) => a + (+b.guests || 0), 0),
         roomNights: list.reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
@@ -300,6 +300,7 @@ async function detail(req, b) {
   out.invoiceVat = settingsOf(req.tenant).invoice.vat;
   out.idPhotos = await listIdPhotos(prisma, b.id); // รูปบัตร/พาสปอร์ต (เฉพาะหน้ารายละเอียด)
   out.idPhotoMax = ID_PHOTO_MAX;
+  out.guestId = settingsOf(req.tenant).guestId; // บัตรผู้เข้าพักตอนเช็คอิน: required / optional / off
   // เปลี่ยนห้อง/หมวด (Admin): ห้องว่างของแต่ละหมวด + ราคาช่วงที่เหลือ (ใช้คิดส่วนต่าง)
   const from = moveFrom(b);
   out.moveFrom = from;
@@ -537,11 +538,13 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
   const b = await getBooking(req), d = req.body || {};
   if (b.status !== 'confirmed') throw bad('เช็คอินได้เฉพาะการจองที่ยืนยันแล้ว');
   if (b.checkin > today()) throw bad('ยังไม่ถึงวันเช็คอิน (' + th(b.checkin) + ')');
+  // บัตรผู้เข้าพักตามที่ที่พักตั้งไว้: required = ต้องกรอก · optional = ไม่กรอกก็ได้ (กรอกต้องถูกต้อง) · off = ไม่เก็บเลย
+  const idMode = settingsOf(req.tenant).guestId;
   const idType = d.idType === 'passport' ? 'passport' : 'thai';
-  const idErr = idCheck(idType, d.idcard);
-  if (idErr) throw bad(idErr);
-  // รูปบัตร/พาสปอร์ต (ไม่บังคับ) — ตรวจก่อนบันทึกการเช็คอิน
-  const photos = (Array.isArray(d.idPhotos) ? d.idPhotos : []).filter(Boolean);
+  const hasId = idMode !== 'off' && String(d.idcard || '').trim() !== '';
+  if (idMode === 'required' || hasId) { const idErr = idCheck(idType, d.idcard); if (idErr) throw bad(idErr); }
+  // รูปบัตร/พาสปอร์ต (ไม่บังคับ · ไม่เก็บเมื่อปิดไว้) — ตรวจก่อนบันทึกการเช็คอิน
+  const photos = idMode === 'off' ? [] : (Array.isArray(d.idPhotos) ? d.idPhotos : []).filter(Boolean);
   if (photos.length > ID_PHOTO_MAX) throw bad(`แนบรูปบัตรได้ไม่เกิน ${ID_PHOTO_MAX} รูป`);
   const parsed = photos.map(parseIdPhoto);
   const ctx = await loadCtx(prisma, req.tenant.id);
@@ -554,9 +557,12 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
     keyDep = d.kdm === 'waived' ? { ...keyDep, status: 'waived' } : { ...keyDep, status: 'held', collect: { method: PM[d.kdm] ? d.kdm : 'cash', at: today() } };
   }
   const upd = await save(b, {
-    status: 'checked_in', pays, keyDep, idType,
-    idcard: idType === 'thai' ? String(d.idcard).replace(/\D/g, '') : str(d.idcard, 20).toUpperCase(),
-    idname: str(d.idname || b.name, 120), nation: str(d.nation || 'ไทย', 60),
+    status: 'checked_in', pays, keyDep,
+    ...(hasId ? {
+      idType,
+      idcard: idType === 'thai' ? String(d.idcard).replace(/\D/g, '') : str(d.idcard, 20).toUpperCase(),
+      idname: str(d.idname || b.name, 120), nation: str(d.nation || 'ไทย', 60),
+    } : {}),
     hist: histAdd(b, req.user, 'เช็คอิน' + (parsed.length ? ` · แนบรูปบัตร ${parsed.length} รูป` : '')),
   });
   if (parsed.length) await addIdPhotos(prisma, req.tenant.id, b.id, parsed, req.user.name);
@@ -589,6 +595,7 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
 // รูปบัตร/พาสปอร์ต: เพิ่ม / ลบ ภายหลัง
 r.post('/bookings/:id/id-photos', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
   const b = await getBooking(req);
+  if (settingsOf(req.tenant).guestId === 'off') throw bad('ที่พักนี้ตั้งค่าไม่เก็บข้อมูลบัตรผู้เข้าพัก');
   const p = parseIdPhoto(req.body?.photo);
   if ((await countIdPhotos(prisma, b.id)) >= ID_PHOTO_MAX) throw bad(`แนบรูปบัตรได้ไม่เกิน ${ID_PHOTO_MAX} รูป`);
   await addIdPhotos(prisma, req.tenant.id, b.id, [p], req.user.name);
@@ -1127,6 +1134,7 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
   for (const k of TEXT_FIELDS) if (d[k] !== undefined) patch[k] = str(d[k], 1000);
   for (const [k, [lo, hi]] of Object.entries(NUM_FIELDS)) if (d[k] !== undefined) patch[k] = Math.min(hi, Math.max(lo, int(d[k])));
   if (patch.color && !/^#[0-9A-Fa-f]{6}$/.test(patch.color)) throw bad('รหัสสีไม่ถูกต้อง');
+  if (d.guestId !== undefined) { if (!GUEST_ID_MODES.includes(d.guestId)) throw bad('ตัวเลือกข้อมูลบัตรผู้เข้าพักไม่ถูกต้อง'); patch.guestId = d.guestId; }
   if (d.lateUntil !== undefined) { if (!LATE_OPTIONS.includes(d.lateUntil)) throw bad('เวลาปิดรับจองข้ามคืนไม่ถูกต้อง'); patch.lateUntil = d.lateUntil; }
   // ช่องทางรับเงิน: เลือกพร้อมเพย์ / เลขบัญชี / ทั้งสองอย่าง (อย่างน้อย 1) · ช่องที่เปิดต้องกรอกครบ
   if (d.payPromptpay !== undefined || d.payBank !== undefined) {

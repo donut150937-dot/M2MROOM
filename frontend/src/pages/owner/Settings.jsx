@@ -36,7 +36,7 @@ export default function Settings() {
     const pick = {
       info: ['name', 'type', 'color', 'welcome', 'address', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
-      policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil'],
+      policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil', 'guestId'],
       notify: ['notify', 'mail'], docs: ['invoice'],
     }[tab];
     try { const r = await ownerApi.saveSettings(Object.fromEntries(pick.map((k) => [k, f[k]]))); toast(r.message); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
@@ -106,6 +106,13 @@ export default function Settings() {
             <span className="muted sm">{f.lateUntil
               ? `ตัวอย่าง: วันที่ 13 เวลา 00:00–${f.lateUntil} ลูกค้ายังจองคืนวันที่ 12 ได้ (เข้าพักได้ทันที เช็คเอาท์วันที่ 13 ก่อน ${f.checkout} น.) · หลัง ${f.lateUntil} จองได้ตั้งแต่คืนวันที่ 13`
               : 'หลังเที่ยงคืน ลูกค้าจองได้ตั้งแต่คืนของวันใหม่เท่านั้น · ห้องคืนที่ผ่านไปแล้วขายหน้าเคาน์เตอร์ได้ (จองหน้าเคาน์เตอร์ → คืนเมื่อวาน)'}</span>
+          </div>
+          <div className="payset" style={{ gap: 8 }}>
+            <Select label="ข้อมูลบัตรผู้เข้าพักตอนเช็คอิน" value={f.guestId || 'required'} onChange={set('guestId')}
+              options={[['required', 'ต้องกรอกเลขบัตรประชาชน / พาสปอร์ต'], ['optional', 'ไม่บังคับ · กรอกหรือไม่ก็ได้'], ['off', 'ไม่เก็บข้อมูลบัตร (ไม่มีช่องเลขบัตรและรูปบัตร)']]} />
+            <span className="muted sm">{f.guestId === 'off'
+              ? 'เช็คอินได้ทันทีโดยไม่ต้องกรอกเลขบัตรหรือถ่ายรูปบัตร · ข้อมูลบัตรที่บันทึกไว้ก่อนหน้ายังอยู่'
+              : f.guestId === 'optional' ? 'พนักงานเลือกกรอกเลขบัตร/แนบรูปบัตรได้ ถ้าไม่กรอกก็เช็คอินได้' : 'ต้องกรอกเลขบัตรก่อนเช็คอิน · รูปบัตรไม่บังคับ'}</span>
           </div>
           <Area label="เงื่อนไขเพิ่มเติม" value={f.terms} onChange={set('terms')} placeholder="เช่น ห้ามสูบบุหรี่ในห้องพัก" />
         </>}

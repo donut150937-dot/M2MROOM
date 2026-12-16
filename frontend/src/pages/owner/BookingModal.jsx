@@ -32,12 +32,14 @@ function CheckinForm({ b, onDone, busy, onView }) {
   const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash', idPhotos: [] });
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
   const idWarn = f.idType === 'thai' && f.idcard.replace(/\D/g, '').length === 13 && !thaiIdOk(f.idcard);
+  const idMode = b.guestId || 'required'; // ตั้งค่าที่พัก: required / optional / off
   return (
-    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(f); }}>
-      <b>เช็คอิน · กรอกบัตรผู้เข้าพัก</b>
+    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(idMode === 'off' ? { ...f, idcard: '', idPhotos: [] } : f); }}>
+      <b>{idMode === 'off' ? 'เช็คอิน' : 'เช็คอิน · กรอกบัตรผู้เข้าพัก'}{idMode === 'optional' && <span className="muted sm" style={{ fontWeight: 400 }}> (ไม่บังคับ · ไม่กรอกก็เช็คอินได้)</span>}</b>
+      {idMode !== 'off' && <>
       <Radios name="idType" value={f.idType} onChange={set('idType')} options={[['thai', 'บัตรประชาชน'], ['passport', 'พาสปอร์ต']]} />
       <div className="grid">
-        <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={f.idcard} onChange={set('idcard')} required autoComplete="off" maxLength={17} placeholder="เช่น 1-1007-00123-45-6" />
+        <Field label="เลขบัตรประชาชน / พาสปอร์ต" value={f.idcard} onChange={set('idcard')} required={idMode === 'required'} autoComplete="off" maxLength={17} placeholder="เช่น 1-1007-00123-45-6" />
         <Field label="ชื่อ-นามสกุลตามบัตร" value={f.idname} onChange={set('idname')} />
         <Field label="สัญชาติ" value={f.nation} onChange={set('nation')} />
       </div>
@@ -45,6 +47,7 @@ function CheckinForm({ b, onDone, busy, onView }) {
       <span className="lbl">รูปบัตรประชาชน / พาสปอร์ต <span className="muted sm">(ไม่บังคับ · สูงสุด {ID_MAX} รูป · มือถือถ่ายจากกล้องได้เลย)</span></span>
       <IdThumbs items={f.idPhotos.map((src, k) => ({ key: k, src }))} onOpen={onView} onDel={(k) => setF({ ...f, idPhotos: f.idPhotos.filter((_, i) => i !== k) })} />
       <IdPhotoAdd left={ID_MAX - f.idPhotos.length} onAdd={(v) => setF((o) => ({ ...o, idPhotos: [...o.idPhotos, ...v].slice(0, ID_MAX) }))} label={f.idPhotos.length ? '+ เพิ่มรูป' : 'ถ่าย / เลือกรูปบัตร'} />
+      </>}
       {b.due > 0 && can(user, 'payments') && <>
         <Check label={`รับชำระยอดคงเหลือ ${money(b.due)} ตอนนี้`} checked={f.payNow} onChange={set('payNow')} />
         {f.payNow && <Radios name="pm" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}
@@ -440,12 +443,13 @@ export default function BookingModal({ id, onClose, onChanged }) {
           <div style={{ flex: '2 1 260px' }}>
             <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
             {b.notify?.line && b.notify.lineName && <KV k="LINE"><LineProfile name={b.notify.lineName} pic={b.notify.linePic} /></KV>}
-            <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}` : <span className="muted">กรอกตอนเช็คอิน</span>}</KV>
-            {(b.idPhotos.length > 0 || (manage && b.status !== 'cancelled')) && <KV k={'รูปบัตร' + (b.idPhotos.length ? ` (${b.idPhotos.length})` : '')}>
+            {(b.idcard || b.guestId !== 'off') && <KV k="บัตรผู้เข้าพัก">{b.idcard ? `${b.idType === 'thai' ? 'บัตรประชาชน' : 'พาสปอร์ต'} ${b.idcard}`
+              : <span className="muted">{['checked_in', 'checked_out'].includes(b.status) ? 'ไม่ได้กรอก' : b.guestId === 'optional' ? 'กรอกตอนเช็คอินได้ (ไม่บังคับ)' : 'กรอกตอนเช็คอิน'}</span>}</KV>}
+            {(b.idPhotos.length > 0 || (manage && b.status !== 'cancelled' && b.guestId !== 'off')) && <KV k={'รูปบัตร' + (b.idPhotos.length ? ` (${b.idPhotos.length})` : '')}>
               <div className="stack-sm" style={{ justifyItems: 'end' }}>
                 {b.idPhotos.length ? <IdThumbs items={b.idPhotos.map((p) => ({ key: p.id, src: p.src }))} onOpen={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} disabled={busy}
                   onDel={manage ? async (pid) => { if (await confirm('ลบรูปบัตรนี้?', { danger: true, ok: 'ลบ' })) run(() => ownerApi.delIdPhoto(b.id, pid)); } : null} /> : <span className="muted">ยังไม่มี</span>}
-                {manage && <IdPhotoAdd left={b.idPhotoMax - b.idPhotos.length} disabled={busy} label="+ เพิ่มรูปบัตร"
+                {manage && b.guestId !== 'off' && <IdPhotoAdd left={b.idPhotoMax - b.idPhotos.length} disabled={busy} label="+ เพิ่มรูปบัตร"
                   onAdd={async (v) => { for (const p of v) if (!(await run(() => ownerApi.addIdPhoto(b.id, p)))) break; }} />}
               </div>
             </KV>}

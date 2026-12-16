@@ -84,7 +84,7 @@ export default function Guests() {
                     <td><b>{b.name}</b>{b.email && <div className="muted sm">{b.email}</div>}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{b.phone}</td>
                     <td>{b.lineName ? <LineProfile name={b.lineName} pic={b.linePic} /> : <span className="muted">-</span>}</td>
-                    <td className="muted sm" style={{ whiteSpace: 'nowrap' }}>{b.idcard ? idTxt(b) : ['checked_in', 'checked_out'].includes(b.status) ? <span style={{ color: '#A35A00' }}>ยังไม่กรอก</span> : '-'}</td>
+                    <td className="muted sm" style={{ whiteSpace: 'nowrap' }}>{b.idcard ? idTxt(b) : (data.guestId || 'required') === 'required' && ['checked_in', 'checked_out'].includes(b.status) ? <span style={{ color: '#A35A00' }}>ยังไม่กรอก</span> : '-'}</td>
                     <td><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></td>
                     <td>{b.guests}</td><td style={{ whiteSpace: 'nowrap' }}>{money(b.total)}</td><td><BkPill status={b.status} /></td>
                   </tr>
