@@ -18,7 +18,7 @@ export { emailReady, smtpReady } from './email.js';
 export const EV = {
   created: 'ยืนยันการรับจอง', slip: 'ได้รับสลิปแล้ว', confirmed: 'ยืนยันการจองแล้ว', cancelled: 'ยกเลิกการจอง',
   expired: 'การจองหมดเวลาชำระเงิน', reminder: 'แจ้งเตือนก่อนเข้าพัก', lookup: 'รหัสการจองของคุณ', resend: 'ข้อมูลการจองของคุณ',
-  doc: 'ใบเสร็จ / ใบกำกับภาษี',
+  doc: 'ใบเสร็จ / ใบกำกับภาษี', changed: 'เปลี่ยนวันเข้าพัก / ห้อง',
 };
 
 // เปิดให้ลูกค้าเลือก LINE ได้ไหม: ตั้งค่า LINE จริงครบ หรือโหมดจำลองของข้อมูลตัวอย่าง (lineConnected โดยไม่มีรหัส)
@@ -72,6 +72,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     reminder: `อีก ${diffDays(today(), b.checkin)} วันถึงวันเข้าพัก เช็คอินได้ตั้งแต่ ${s.checkin} น.`,
     lookup: 'มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง',
     resend: 'รายละเอียดการจองของคุณ',
+    changed: 'ที่พักได้เปลี่ยนรายละเอียดการจองของคุณแล้ว (วันเข้าพัก / ห้อง) กรุณาตรวจสอบรายละเอียดใหม่ด้านล่าง',
     doc: doc ? `${doc.title} เลขที่ ${doc.no} ยอด ${money(doc.total)} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง` : '',
   }[ev] || '';
   const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เช็คอิน: ${th(b.checkin)} ${b.createdAt > b.checkin ? '· เข้าพักได้ทันที (จองหลังเที่ยงคืน)' : 'ตั้งแต่ ' + s.checkin + ' น.'}`, `เช็คเอาท์: ${th(b.checkout)} ก่อน ${s.checkout} น.`, `จำนวน: ${diffDays(b.checkin, b.checkout)} คืน · ${b.items.length} ห้อง · ${b.guests} ท่าน`,

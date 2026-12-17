@@ -1,9 +1,10 @@
 // /api/owner — หลังบ้านของที่พัก (Admin เจ้าของ + Operator ตามสิทธิ์)
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
-import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow } from '../lib/dates.js';
+import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow, bookDay } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS, GUEST_ID_MODES } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
@@ -530,6 +531,103 @@ r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), ah
   res.json({
     message: `อยู่ต่อ +${add} คืน ถึง ${th(co)}` + (movedTxt.length ? ` · ย้ายห้อง ${movedTxt.join(', ')}` : '') + ` · ค่าห้องเพิ่ม ${money(addSum)}`
       + (payAmt ? ` · รับชำระ ${money(payAmt)}` : balanceDue(upd) ? ` · ค้างชำระ ${money(balanceDue(upd))}` : '') + (newDocs.length ? ` · ปรับใบเสร็จ ${newDocs.length} ฉบับ` : ''),
+    booking: await detail(req, upd),
+  });
+}));
+
+// ---------- เลื่อนวันเข้าพัก (ก่อนเช็คอิน) ----------
+// { checkin, checkout, items: [{ typeId, roomId, total? }], reason, notify, preview }
+// ใช้ได้ทั้งการจองหน้าเคาน์เตอร์และที่ลูกค้าจองเองทางเว็บ · ห้องเดิมว่างช่วงใหม่ → ใช้ห้องเดิม · ไม่ว่าง → เลือกห้อง/หมวดใหม่ที่ว่างตลอดช่วง
+// ค่าห้องคิดใหม่ตามราคารายวันของช่วงใหม่ (แก้ได้ทีละห้อง) · ส่วนลดคิดใหม่ · ใบเสร็จที่ออกแล้วปรับตาม (เลขเดิม บันทึกการแก้ไข)
+r.post('/bookings/:id/dates', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const t = req.tenant, s = settingsOf(t), b = await getBooking(req), d = req.body || {};
+  if (b.status === 'checked_in') throw bad('แขกเข้าพักอยู่แล้ว เลื่อนวันเข้าพักไม่ได้ · ใช้ "อยู่ต่อ / เพิ่มคืน" หรือเปลี่ยนห้องแทน');
+  if (!['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) throw bad(`เลื่อนวันไม่ได้ในสถานะ "${BK[b.status]}"`);
+  const ci = String(d.checkin || ''), co = String(d.checkout || ''), minDay = bookDay(s.lateUntil);
+  if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก / วันออกให้ถูกต้อง');
+  if (ci < minDay) throw bad('วันเข้าพักต้องไม่ก่อน ' + th(minDay));
+  const nights = diffDays(ci, co);
+  if (nights > 90) throw bad('พักได้ไม่เกิน 90 คืนต่อการจอง');
+  const ctx = await loadCtx(prisma, t.id);
+  const inp = Array.isArray(d.items) ? d.items : [];
+  const roomOpt = (n) => ({ id: n.id, number: n.number, floor: n.floor });
+  const free = new Map(); // ห้องว่างช่วงใหม่ของแต่ละหมวด (ไม่นับการจองนี้)
+  const freeOf = (typeId) => { if (!free.has(typeId)) free.set(typeId, freeRooms(ctx, typeId, ci, co, b.id)); return free.get(typeId); };
+  const typeOpts = ctx.roomTypes.filter((x) => x.active || b.items.some((i) => i.typeId === x.id)).map((x) => ({
+    id: x.id, name: x.name, price: priceRange(ctx, x, ci, co), rooms: freeOf(x.id).map(roomOpt),
+  }));
+  const plan = b.items.map((it, k) => {
+    const x = inp[k] || {};
+    const sameFree = !!it.roomId && freeOf(it.typeId).some((n) => n.id === it.roomId);
+    const typeId = x.typeId ? String(x.typeId) : it.typeId;
+    const roomId = x.roomId ? String(x.roomId) : typeId === it.typeId && sameFree ? it.roomId : null;
+    const tp = ctx.typeById.get(typeId);
+    const calc = tp ? priceRange(ctx, tp, ci, co) : 0;
+    const total = x.total !== undefined && x.total !== null && x.total !== '' && Number.isFinite(+x.total) ? Math.max(0, Math.round(+x.total)) : calc;
+    return { it, typeId, roomId, sameFree, calc, total, moved: roomId !== it.roomId || typeId !== it.typeId };
+  });
+  const sub = plan.reduce((a, p) => a + p.total, 0);
+  const discount = b.discount ? calcDiscount(b.discount, sub, nights, plan.length) : null;
+  const total = Math.max(0, sub - (discount?.amount || 0));
+  const paid = paidSum(b), due = Math.max(0, total - paid), over = Math.max(0, paid - total);
+  // รอลูกค้าโอนมัดจำทางเว็บ: มัดจำคิดใหม่ตามยอดใหม่ · อื่น ๆ คงยอดมัดจำเดิม (ชำระไปแล้ว)
+  const deposit = b.status === 'pending_payment' && b.source === 'web' ? Math.round((total * s.depositPct) / 100) : b.deposit;
+  const docs = (b.docs || []).map((x) => ({ no: x.no, title: docTitle(x.type, x.vat), old: x.total, total }));
+  const view = {
+    checkin: ci, checkout: co, oldCheckin: b.checkin, oldCheckout: b.checkout, nights, oldNights: diffDays(b.checkin, b.checkout), minDay, typeOpts,
+    items: plan.map((p) => ({
+      id: p.it.id, typeId: p.it.typeId, typeName: typeName(ctx, p.it.typeId), roomId: p.it.roomId, roomNo: roomNo(ctx, p.it.roomId), oldTotal: p.it.total, sameFree: p.sameFree,
+      pick: { typeId: p.typeId, roomId: p.roomId, typeName: typeName(ctx, p.typeId), roomNo: p.roomId ? roomNo(ctx, p.roomId) : '' }, calc: p.calc, total: p.total,
+    })),
+    sub, discount, oldTotal: b.total, total, paid, due, over, deposit, oldDeposit: b.deposit, docs,
+  };
+  if (d.preview) return res.json(view);
+
+  // ตรวจจริงก่อนบันทึก
+  for (const p of plan) {
+    if (!ctx.typeById.get(p.typeId)) throw bad('ไม่พบหมวดห้องที่เลือก');
+    if (!p.roomId) {
+      if (p.it.roomId) throw bad(`ห้อง ${roomNo(ctx, p.it.roomId)} ไม่ว่างช่วง ${th(ci)} – ${th(co)} · เลือกห้องใหม่`);
+      if (p.typeId !== p.it.typeId) throw bad('เลือกเลขห้องในหมวด ' + typeName(ctx, p.typeId));
+      continue;
+    }
+    if (ctx.roomById.get(p.roomId)?.typeId !== p.typeId) throw bad('ห้องที่เลือกไม่อยู่ในหมวดนี้');
+    if (!freeOf(p.typeId).some((n) => n.id === p.roomId)) throw bad(`ห้อง ${roomNo(ctx, p.roomId)} ไม่ว่างช่วง ${th(ci)} – ${th(co)}`);
+  }
+  const ids = plan.map((p) => p.roomId).filter(Boolean);
+  if (ids.some((x, i) => ids.indexOf(x) !== i)) throw bad('เลือกห้องซ้ำกัน');
+  // รายการที่ยังไม่จัดห้อง: หมวดนั้นต้องยังมีห้องว่างพอในช่วงใหม่
+  for (const typeId of new Set(plan.filter((p) => !p.roomId).map((p) => p.typeId))) {
+    const need = plan.filter((p) => !p.roomId && p.typeId === typeId).length;
+    if (freeOf(typeId).filter((n) => !ids.includes(n.id)).length < need) throw bad(`${typeName(ctx, typeId)} ว่างไม่พอช่วง ${th(ci)} – ${th(co)}`);
+  }
+  const dateCh = ci !== b.checkin || co !== b.checkout;
+  if (!dateCh && !plan.some((p) => p.moved || p.total !== p.it.total)) throw bad('ไม่มีการเปลี่ยนแปลง');
+  const reason = str(d.reason, 300);
+
+  const movedTxt = plan.filter((p) => p.moved).map((p) => `${p.it.roomId ? roomNo(ctx, p.it.roomId) : 'ยังไม่จัด'} → ${p.roomId ? roomNo(ctx, p.roomId) : 'ยังไม่จัด'}${p.typeId !== p.it.typeId ? ` (${typeName(ctx, p.typeId)})` : ''}`);
+  const custom = plan.some((p) => p.total !== p.calc);
+  const range = (a, z) => `${th(a)} – ${th(z)} (${diffDays(a, z)} คืน)`;
+  const msg = (dateCh ? `เลื่อนวันเข้าพัก: ${range(b.checkin, b.checkout)} → ${range(ci, co)}` : 'เปลี่ยนห้อง/ราคาของการจอง')
+    + (movedTxt.length ? ` · ห้อง ${movedTxt.join(', ')}` : '')
+    + (total !== b.total ? ` · ยอดรวม ${money(b.total)} → ${money(total)}${custom ? ' (กำหนดราคาเอง)' : ''}` : ' · ยอดรวมเท่าเดิม')
+    + (over ? ` · ชำระเกิน ${money(over)} (คืนลูกค้า)` : '')
+    + (reason ? ` · เหตุผล: ${reason}` : '');
+  let hist = histAdd(b, req.user, msg);
+  const newDocs = (b.docs || []).map((x) => ({ ...x, total, edited: { at: today(), by: req.user.name, n: (x.edited?.n || 0) + 1 } }));
+  if (newDocs.length) hist = [{ ...hist[0], text: `ปรับเอกสาร ${newDocs.map((x) => x.no).join(', ')} ตามการเลื่อนวัน · ${th(ci)} – ${th(co)} · ยอด ${money(b.total)} → ${money(total)}` }, ...hist];
+
+  await prisma.$transaction(plan.map((p) => prisma.bookingItem.update({ where: { id: p.it.id }, data: { typeId: p.typeId, roomId: p.roomId, total: p.total } })));
+  const upd = await save(b, {
+    checkin: ci, checkout: co, total, deposit, docs: newDocs, hist,
+    discount: discount || (b.discount ? Prisma.DbNull : undefined),
+    ...(ci !== b.checkin ? { reminded: false } : {}),
+  });
+  const sent = d.notify === false ? [] : await notifyGuest(prisma, t, await loadCtx(prisma, t.id), upd, 'changed');
+  res.json({
+    message: (dateCh ? `เลื่อนวันเข้าพักเป็น ${th(ci)} – ${th(co)}` : 'บันทึกการเปลี่ยนแปลงแล้ว') + (movedTxt.length ? ` · ห้อง ${movedTxt.join(', ')}` : '')
+      + (total !== b.total ? ` · ยอดรวม ${money(total)}` : '') + (balanceDue(upd) ? ` · ค้างชำระ ${money(balanceDue(upd))}` : '') + (over ? ` · ชำระเกิน ${money(over)}` : '')
+      + (newDocs.length ? ` · ปรับใบเสร็จ ${newDocs.length} ฉบับ` : '') + (sent.length ? ' · แจ้งลูกค้าทาง ' + channelsText(sent) : ''),
     booking: await detail(req, upd),
   });
 }));

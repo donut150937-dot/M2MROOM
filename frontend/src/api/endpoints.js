@@ -44,6 +44,7 @@ export const ownerApi = {
   checkin: (id, body) => api.post(`/owner/bookings/${id}/checkin`, body),
   checkout: (id, body) => api.post(`/owner/bookings/${id}/checkout`, body),
   extendStay: (id, body) => api.post(`/owner/bookings/${id}/extend`, body),
+  changeDates: (id, body) => api.post(`/owner/bookings/${id}/dates`, body),
   refundDeposit: (id, body) => api.post(`/owner/bookings/${id}/deposit/refund`, body),
   setRefundAcc: (id, acc) => api.put(`/owner/bookings/${id}/refund-acc`, acc || {}),
   addIdPhoto: (id, photo) => api.post(`/owner/bookings/${id}/id-photos`, { photo }),
