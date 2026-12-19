@@ -33,7 +33,7 @@ export function Radios({ name, value, onChange, options }) {
   );
 }
 export function KV({ k, children }) { return <div className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right' }}>{children}</span></div>; }
-export const BkPill = ({ status, style }) => <span className={'pill bk-' + status} style={style}>{BK[status]}</span>;
+export const BkPill = ({ status, noRefund, style }) => <span className={'pill bk-' + status} style={style}>{BK[status]}{status === 'cancelled' && noRefund ? ' · ไม่คืนเงิน' : ''}</span>;
 
 export function Icon({ name, size = 18 }) {
   const p = {

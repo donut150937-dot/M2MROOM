@@ -8,7 +8,7 @@
 import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf, payOf } from '../lib/defaults.js';
-import { payNow, onlineKd, paidSummary, discText } from './bookings.js';
+import { payNow, onlineKd, paidSummary, discText, paidSum } from './bookings.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
@@ -67,7 +67,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
       : `ได้รับการจองของคุณแล้ว กรุณาชำระเงินและแนบสลิปภายใน ${b.holdUntil ? hhmm(b.holdUntil) + ' น.' : 'เวลาที่กำหนด'} มิฉะนั้นห้องจะถูกปล่อยว่าง`,
     slip: 'ได้รับสลิปการชำระเงินแล้ว ที่พักกำลังตรวจสอบ',
     confirmed: 'ที่พักยืนยันการจองของคุณเรียบร้อยแล้ว แล้วพบกันนะคะ',
-    cancelled: 'การจองของคุณถูกยกเลิกแล้ว',
+    cancelled: b.noRefund ? `การจองของคุณถูกยกเลิกแล้ว · ตามเงื่อนไขการยกเลิก ที่พักไม่คืนเงินที่ชำระแล้ว ${money(paidSum(b))}` : 'การจองของคุณถูกยกเลิกแล้ว',
     expired: 'การจองถูกยกเลิกอัตโนมัติ เนื่องจากไม่ได้ชำระเงิน/แนบสลิปภายในเวลาที่กำหนด หากยังต้องการเข้าพัก กรุณาจองใหม่',
     reminder: `อีก ${diffDays(today(), b.checkin)} วันถึงวันเข้าพัก เช็คอินได้ตั้งแต่ ${s.checkin} น.`,
     lookup: 'มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง',

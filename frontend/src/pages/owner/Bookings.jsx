@@ -78,7 +78,7 @@ export default function Bookings() {
                 {b.needRefund && <span className="sm" style={{ color: '#7a4a00', fontWeight: 600 }}>คืนประกัน {money(b.keyDep.amount)}</span>}
                 {b.status === 'pending_payment' && b.holdUntil && <span className="sm" style={{ color: '#A35A00' }}>ล็อกอีก <Countdown until={b.holdUntil} /></span>}
               </span>
-              <BkPill status={b.status} />
+              <BkPill status={b.status} noRefund={b.noRefund} />
             </button>
           ))}</div>
         ) : <div className="empty">ไม่มีการจอง{view !== 'all' && 'ในช่วงนี้'}</div>}

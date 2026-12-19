@@ -527,17 +527,17 @@ export default function BookingModal({ id, onClose, onChanged }) {
   return (
     <Modal title={'การจอง ' + b.code} onClose={onClose} wide>
       <div className="row between">
-        <div className="row" style={{ gap: 8 }}><BkPill status={b.status} /><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></div>
+        <div className="row" style={{ gap: 8 }}><BkPill status={b.status} noRefund={b.noRefund} /><span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span></div>
         <div className="row" style={{ gap: 6 }}>
           {b.dueAll > 0 && b.status !== 'cancelled' && <span className="pill st-ending" title={dueBreak(b) || undefined}>ค้างชำระ {money(b.dueAll)}</span>}
-          {kd.amount > 0 && <span className={'pill ' + (b.status === 'cancelled' ? 'bk-checked_out' : kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {b.status === 'cancelled' ? 'ยกเลิก · ถือว่าคืนแล้ว' : KD[kd.status]}</span>}
+          {kd.amount > 0 && <span className={'pill ' + (b.status === 'cancelled' && !b.noRefund ? 'bk-checked_out' : kd.status === 'held' ? 'st-pending' : kd.status === 'refunded' ? 'py-approved' : 'bk-checked_out')}>{kd.label} {money(kd.amount)} · {b.status === 'cancelled' && !b.noRefund ? 'ยกเลิก · ถือว่าคืนแล้ว' : KD[kd.status]}</span>}
         </div>
       </div>
       <div className="mtabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
       {tab === 'info' && <>
         {b.status === 'pending_payment' && b.holdUntil && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0 }}><span>ล็อกห้องรอลูกค้าชำระ ถ้าไม่แนบสลิปภายใน {hhmm(b.holdUntil)} น. ระบบยกเลิกอัตโนมัติ</span><b style={{ fontSize: 20 }}><Countdown until={b.holdUntil} /></b></div>}
-        {b.status === 'cancelled' && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0, display: 'block' }}>{b.cancelReason ? <><b>ยกเลิก:</b> {b.cancelReason}<br /></> : null}การจองที่ยกเลิกไม่นับในยอดสรุปทุกรายการ (รายได้ · รับเงินจริง · เงินประกัน) — ถือว่าคืนเงินทั้งหมดแล้ว</div>}
+        {b.status === 'cancelled' && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0, display: 'block' }}>{b.cancelReason ? <><b>ยกเลิก:</b> {b.cancelReason}<br /></> : null}{b.noRefund ? <>ยกเลิกแบบไม่คืนเงิน — เงินที่ชำระแล้ว <b>{money(b.paid)}</b> นับเป็นรายได้ (รายได้ · รับเงินจริง){kd.amount > 0 && kd.status === 'held' ? ` · ${kd.label}ที่ถือไว้ บันทึกคืน/ไม่คืนได้ที่แท็บ${kd.label}` : ''}</> : 'การจองที่ยกเลิกไม่นับในยอดสรุปทุกรายการ (รายได้ · รับเงินจริง · เงินประกัน) — ถือว่าคืนเงินทั้งหมดแล้ว'}</div>}
         <div className="row" style={{ alignItems: 'flex-start', gap: 20 }}>
           <div style={{ flex: '2 1 260px' }}>
             <KV k="แขก">{b.name}</KV><KV k="เบอร์โทร">{b.phone}</KV>{b.email && <KV k="อีเมล">{b.email}</KV>}
@@ -584,12 +584,14 @@ export default function BookingModal({ id, onClose, onChanged }) {
           {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm')}>ยืนยันได้รับเงินแล้ว</button>}
           {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm')}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip')}>สลิปไม่ถูกต้อง</button></>}
           {!cx && ((can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) || (can(user, 'admin') && b.status === 'checked_out')) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '' })}>{b.status === 'checked_out' ? 'ยกเลิกรายการ (Admin)' : 'ยกเลิกการจอง'}</button>}
+          {!cx && can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (b.paid > 0 || (b.status === 'paid_review' && b.deposit > 0)) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '', keep: true })}>ยกเลิกไม่คืนเงิน</button>}
         </div>
-        {cx && <form className="box" style={{ borderColor: 'var(--danger)' }} onSubmit={async (e) => { e.preventDefault(); if (await confirm(`ยืนยันยกเลิก ${b.code} ?`, { danger: true, ok: 'ยืนยันยกเลิก', cancel: 'ไม่ยกเลิก' })) run(() => ownerApi.bookingOp(b.id, 'cancel', { reason: cx.reason })).then((ok) => ok && setCx(null)); }}>
-          <b>ยกเลิก {b.code} ({b.items.length} ห้อง)</b>
+        {cx && <form className="box" style={{ borderColor: 'var(--danger)' }} onSubmit={async (e) => { e.preventDefault(); if (await confirm(cx.keep ? `ยืนยันยกเลิก ${b.code} แบบไม่คืนเงิน ?` : `ยืนยันยกเลิก ${b.code} ?`, { danger: true, ok: cx.keep ? 'ยืนยันยกเลิกไม่คืนเงิน' : 'ยืนยันยกเลิก', cancel: 'ไม่ยกเลิก' })) run(() => ownerApi.bookingOp(b.id, cx.keep ? 'cancel_keep' : 'cancel', { reason: cx.reason })).then((ok) => ok && setCx(null)); }}>
+          <b>{cx.keep ? 'ยกเลิกไม่คืนเงิน' : 'ยกเลิก'} {b.code} ({b.items.length} ห้อง)</b>
+          {cx.keep && <span className="sm" style={{ color: '#7A1F14' }}>ไม่คืนเงินที่ลูกค้าชำระแล้ว <b>{money(b.status === 'paid_review' && !b.paid ? b.deposit : b.paid)}</b>{b.status === 'paid_review' ? ' (ตามสลิปที่ลูกค้าแนบ)' : ''} — นับเป็นรายได้ · ห้องว่างทันที · ส่งแจ้งเตือนลูกค้า{kd.amount > 0 && (kd.status === 'held' || kd.mode === 'online') ? ` · ${kd.label}ที่ถือไว้ บันทึกคืน/ไม่คืนต่อที่แท็บ${kd.label}` : ''}</span>}
           {b.status === 'checked_out' && <span className="sm" style={{ color: '#7A1F14' }}>รายการนี้เช็คเอาท์แล้ว — ยกเลิกแล้วยอดที่ชำระ {money(b.paid)} จะเป็น ฿0 และไม่นับในรายได้ / รับเงินจริง / เงินประกัน (ถือว่าคืนเงินทั้งหมด) · ไม่ส่งแจ้งเตือนลูกค้า</span>}
-          <Field label={'เหตุผลที่ยกเลิก' + (b.status === 'checked_out' ? '' : ' (ไม่บังคับ)')} value={cx.reason} onChange={(e) => setCx({ reason: e.target.value })} required={b.status === 'checked_out'} maxLength={300} placeholder="เช่น พนักงานจองผิด / ลูกค้าขอยกเลิก" autoFocus />
-          <div className="row" style={{ gap: 6 }}><button className="btn danger" disabled={busy}>ยืนยันยกเลิก</button><button type="button" className="btn ghost" onClick={() => setCx(null)}>ไม่ยกเลิก</button></div>
+          <Field label={'เหตุผลที่ยกเลิก' + (b.status === 'checked_out' ? '' : ' (ไม่บังคับ)')} value={cx.reason} onChange={(e) => setCx({ ...cx, reason: e.target.value })} required={b.status === 'checked_out'} maxLength={300} placeholder={cx.keep ? 'เช่น ลูกค้ายกเลิกวันเช็คอิน' : 'เช่น พนักงานจองผิด / ลูกค้าขอยกเลิก'} autoFocus />
+          <div className="row" style={{ gap: 6 }}><button className="btn danger" disabled={busy}>{cx.keep ? 'ยืนยันยกเลิกไม่คืนเงิน' : 'ยืนยันยกเลิก'}</button><button type="button" className="btn ghost" onClick={() => setCx(null)}>ไม่ยกเลิก</button></div>
         </form>}
         <details className="box"><summary style={{ cursor: 'pointer', fontWeight: 600 }}>ประวัติการทำรายการ ({(b.hist || []).length})</summary>
           {(b.hist || []).length ? b.hist.map((x, i) => <div key={i} className="kv"><span>{x.text}</span><span className="muted sm">{th(x.at)} {x.time} · {x.by}</span></div>) : <p className="muted sm">ยังไม่มีประวัติ</p>}

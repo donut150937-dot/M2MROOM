@@ -11,7 +11,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -76,15 +76,15 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
   };
   if (can(req.user, 'revenue')) {
     const paidSt = ['confirmed', 'checked_in', 'checked_out'];
-    const inM = all.filter((b) => paidSt.includes(b.status) && b.checkin.slice(0, 7) === m);
+    const inM = all.filter((b) => isSale(b) && b.checkin.slice(0, 7) === m); // รวมยกเลิกแบบไม่คืนเงิน (เงินที่เก็บไว้)
     const months = [...Array(6)].map((_, k) => monthShift(m, k - 5));
     out.revenue = {
       month: m,
-      total: inM.reduce((a, b) => a + b.total, 0),
+      total: inM.reduce((a, b) => a + saleOf(b), 0),
       bookings: inM.length,
-      roomNights: inM.reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
+      roomNights: inM.filter((b) => paidSt.includes(b.status)).reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
       pending: all.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
-      series: months.map((x) => ({ month: x, total: all.filter((b) => paidSt.includes(b.status) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + b.total, 0) })),
+      series: months.map((x) => ({ month: x, total: all.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
     };
   }
   res.json(out);
@@ -223,7 +223,7 @@ r.get('/guests', requireActive, requirePerm('guests'), ah(async (req, res) => {
   for (const b of [...all].sort((a, c) => a.checkin.localeCompare(c.checkin))) {
     const k = b.phone.replace(/\D/g, '') || b.name;
     const g = m[k] ||= { key: k, name: b.name, phone: b.phone, email: '', idcard: '', lineName: '', linePic: '', stays: 0, nights: 0, spent: 0, first: b.checkin, last: '', lastBookingId: '' };
-    if (b.status !== 'cancelled') { g.stays++; g.spent += b.total; g.nights += diffDays(b.checkin, b.checkout); }
+    if (b.status !== 'cancelled') { g.stays++; g.spent += b.total; g.nights += diffDays(b.checkin, b.checkout); } else g.spent += keptPaid(b); // ยกเลิกไม่คืนเงิน = นับเงินที่จ่ายแล้ว
     if (b.checkin >= g.last) { g.last = b.checkin; g.name = b.name; g.lastBookingId = b.id; }
     if (b.email) g.email = b.email;
     if (b.idcard) g.idcard = b.idcard;
@@ -258,17 +258,18 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
     if (view !== 'day' || !rows[day] || !amt) return;
     const k = day + '|' + b.id;
     let x = rec.get(k);
-    if (!x) rec.set(k, x = { day, code: b.code, name: b.name, phone: b.phone, status: b.status, checkin: b.checkin, checkout: b.checkout, source: b.source, rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', '), room: 0, roomBy: {}, kd: 0, kdBy: '' });
+    if (!x) rec.set(k, x = { day, code: b.code, name: b.name, phone: b.phone, status: b.status, noRefund: !!b.noRefund, checkin: b.checkin, checkout: b.checkout, source: b.source, rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', '), room: 0, roomBy: {}, kd: 0, kdBy: '' });
     if (kind === 'room') { x.room += amt; x.roomBy[method] = (x.roomBy[method] || 0) + amt; } else { x.kd += amt; x.kdBy = method; }
   };
   for (const b of all) {
     const row = rows[keyOf(b.checkin)];
-    if (row && paidSt.includes(b.status)) {
-      row.bookings++; row.roomNights += b.items.length * diffDays(b.checkin, b.checkout); row.revenue += b.total;
-      details.push({ ...serializeBooking(ctx, b), rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', ') });
+    if (row && isSale(b)) { // ยกเลิกแบบไม่คืนเงิน: นับเงินที่เก็บไว้เป็นรายได้ (ไม่นับคืนเข้าพัก)
+      row.bookings++; row.revenue += saleOf(b);
+      if (paidSt.includes(b.status)) row.roomNights += b.items.length * diffDays(b.checkin, b.checkout);
+      details.push({ ...serializeBooking(ctx, b), ...(keptPaid(b) ? { total: keptPaid(b), due: 0 } : {}), rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', ') });
     }
     if (row && pendSt.includes(b.status)) row.pending += b.total;
-    if (b.status === 'cancelled') continue; // ยกเลิกแล้ว ไม่นับเป็นเงินที่รับ
+    if (b.status === 'cancelled' && !b.noRefund) continue; // ยกเลิกแล้ว ไม่นับเป็นเงินที่รับ (ยกเว้นยกเลิกแบบไม่คืนเงิน)
     for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; if (pr) pr.received += +p.amount || 0; addRec(b, p.at, 'room', +p.amount || 0, p.method); }
     const c = b.keyDep?.collect, kr = c && b.keyDep.amount > 0 && rows[keyOf(c.at)];
     if (kr) { kr.received += +b.keyDep.amount || 0; kr.kd += +b.keyDep.amount || 0; addRec(b, c.at, 'kd', +b.keyDep.amount || 0, c.method); }
@@ -325,11 +326,11 @@ r.get('/bookings/:id', requireActive, requirePerm('bookings_view'), ah(async (re
 // ยืนยัน / สลิปไม่ถูกต้อง / ยกเลิก
 r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
   const op = str(req.body?.op, 20);
-  if (!can(req.user, op === 'cancel' ? 'bookings_cancel' : 'bookings_manage')) throw forbidden();
+  if (!can(req.user, ['cancel', 'cancel_keep'].includes(op) ? 'bookings_cancel' : 'bookings_manage')) throw forbidden();
   const t = req.tenant, s = settingsOf(t), b = await getBooking(req);
   // ยกเลิกรายการที่เช็คเอาท์แล้วได้เฉพาะ Admin (เช่น พนักงานจองผิด) และต้องระบุเหตุผล
   const late = op === 'cancel' && b.status === 'checked_out';
-  const allowed = { confirm: ['pending_payment', 'paid_review'], badslip: ['paid_review'], cancel: ['pending_payment', 'paid_review', 'confirmed', 'checked_out'] }[op];
+  const allowed = { confirm: ['pending_payment', 'paid_review'], badslip: ['paid_review'], cancel: ['pending_payment', 'paid_review', 'confirmed', 'checked_out'], cancel_keep: ['pending_payment', 'paid_review', 'confirmed'] }[op];
   if (!allowed) throw bad('คำสั่งไม่ถูกต้อง');
   if (!allowed.includes(b.status)) throw bad(`ทำรายการนี้ไม่ได้ในสถานะ "${BK[b.status]}"`);
   const reason = str(req.body?.reason, 300);
@@ -347,6 +348,20 @@ r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
   } else if (op === 'badslip') {
     Object.assign(data, { status: 'pending_payment', slip: null, holdUntil: new Date(Date.now() + (s.holdMinutes || 30) * 60000) });
     msg = 'แจ้งแขกว่าสลิปไม่ถูกต้อง';
+  } else if (op === 'cancel_keep') {
+    // ยกเลิกแบบไม่คืนเงิน (เช่น ลูกค้ายกเลิกวันเช็คอิน): เงินที่ชำระแล้วนับเป็นรายได้ · สลิปที่รอตรวจถือว่าได้รับเงินแล้ว
+    const pays = [...(b.pays || [])];
+    let keyDep = b.keyDep;
+    if (b.status === 'paid_review') {
+      if (!pays.some((p) => p.kind === 'online') && b.source === 'web') pays.push(payRec(b.deposit, 'transfer', 'online', b.slip));
+      if (onlineKd(b) && b.keyDep.status === 'none') keyDep = { ...b.keyDep, status: 'held', collect: { method: 'transfer', at: today(), online: true } };
+    }
+    const kept = pays.reduce((a, p) => a + p.amount, 0);
+    if (kept <= 0) throw bad('การจองนี้ยังไม่มีเงินที่ชำระแล้ว · ใช้ "ยกเลิกการจอง" ตามปกติ');
+    Object.assign(data, { status: 'cancelled', noRefund: true, cancelReason: reason || 'ลูกค้ายกเลิก · ไม่คืนเงินตามเงื่อนไข', holdUntil: null, pays, keyDep });
+    const kdHeld = keyDep?.status === 'held' && keyDep.amount > 0;
+    ev = 'cancelled';
+    msg = `ยกเลิกแบบไม่คืนเงิน · เก็บเงินที่ชำระแล้ว ${money(kept)} เป็นรายได้` + (kdHeld ? ` · ${keyDep.label} ${money(keyDep.amount)} รอบันทึกคืน/ไม่คืน` : '') + (reason ? ` · เหตุผล: ${reason}` : '');
   } else {
     Object.assign(data, { status: 'cancelled', cancelReason: reason || 'ยกเลิกโดยที่พัก', holdUntil: null });
     // เช็คเอาท์ไปแล้ว ไม่ต้องแจ้งลูกค้า · ยอดที่ชำระถือว่าคืนทั้งหมด (แสดงเป็น 0 ไม่นับในยอดสรุป)

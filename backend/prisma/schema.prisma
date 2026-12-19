@@ -191,6 +191,7 @@ model Booking {
   source       String   @default("web") // web | staff
   holdUntil    DateTime?
   cancelReason String   @default("")
+  noRefund     Boolean  @default(false) // ยกเลิกแบบไม่คืนเงิน: เงินที่ชำระแล้วนับเป็นรายได้
   notify       Json // {email,line,lineName}
   keyDep       Json // เงินประกัน {amount,items,label,status,mode,collect?,refund?}
   pays         Json // [{id,kind,amount,method,at,slip?}]

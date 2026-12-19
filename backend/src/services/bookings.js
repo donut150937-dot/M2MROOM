@@ -32,7 +32,8 @@ export function paidSummary(b) {
   return { room, kd, all: room + kd, due: balanceDue(b), label: (b.keyDep && b.keyDep.label) || 'เงินประกัน' };
 }
 // การจองที่ยกเลิก = ถือว่าคืนเงินทั้งหมด ไม่นับในยอดสรุปใด ๆ (เช่น พนักงานจองผิด) จึงไม่ขึ้นรายการรอคืนเงินประกัน
-export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && b.status === 'checked_out';
+// ยกเลิกแบบไม่คืนเงิน: เงินประกันที่ถือไว้ต้องตัดสินใจคืน/ไม่คืนเหมือนหลังเช็คเอาท์
+export const needRefund = (b) => b.keyDep && b.keyDep.status === 'held' && (b.status === 'checked_out' || (b.status === 'cancelled' && !!b.noRefund));
 
 // ---------- ส่วนลด (Walk-in: Admin ให้ได้เป็น % หรือ บาท/ห้อง/คืน) ----------
 export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
@@ -46,6 +47,11 @@ export function calcDiscount(input, sub, nights, rooms) {
 
 // ---------- การชำระเงิน ----------
 export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
+// ยอดขายของการจอง: ยืนยัน/เข้าพัก/เช็คเอาท์ = ยอดรวม · ยกเลิกไม่คืนเงิน = เงินที่ชำระแล้ว (เก็บไว้) · อื่น ๆ = 0
+export const SALE_ST = ['confirmed', 'checked_in', 'checked_out'];
+export const keptPaid = (b) => (b.status === 'cancelled' && b.noRefund ? paidSum(b) : 0);
+export const saleOf = (b) => (SALE_ST.includes(b.status) ? b.total : keptPaid(b));
+export const isSale = (b) => SALE_ST.includes(b.status) || keptPaid(b) > 0;
 // เงินประกันที่ยังไม่ได้เก็บ (การจองที่ยังไม่เช็คอิน) — นับเป็นยอดค้างจ่ายรวมกับค่าห้อง
 export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) ? b.keyDep.amount : 0);
 export const balanceDue = (b) => (b.status === 'cancelled' ? 0 : Math.max(0, b.total - paidSum(b)));
@@ -92,8 +98,9 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   const out = {
     id: b.id, code: b.code, status: b.status, checkin: b.checkin, checkout: b.checkout,
     nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
-    total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: b.status === 'cancelled' ? 0 : paidSum(b), due: balanceDue(b),
-    ...(b.status === 'cancelled' && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
+    total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: b.status === 'cancelled' && !b.noRefund ? 0 : paidSum(b), due: balanceDue(b),
+    ...(b.status === 'cancelled' && !b.noRefund && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
+    noRefund: !!b.noRefund, // ยกเลิกแบบไม่คืนเงิน
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
     keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
