@@ -451,8 +451,14 @@ r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), ah(a
   const msg = (moved.length ? 'เปลี่ยนห้อง: ' : 'จัดห้อง: ') + desc
     + (dt ? ` · ยอดรวม ${money(b.total)} → ${money(data.total)} (${dt > 0 ? '+' : '-'}${money(Math.abs(dt))})` : moved.some((w) => w.typeId !== w.it.typeId) ? ' · คงราคาเดิม' : '')
     + (reason ? ` · เหตุผล: ${reason}` : '');
-  const upd = await save(b, { ...data, hist: histAdd(b, req.user, msg) });
-  res.json({ message: msg, booking: await detail(req, upd) });
+  // ใบเสร็จที่ออกแล้ว: ปรับยอดตามราคาห้องใหม่ (เลขเดิม) · เหมือนอยู่ต่อ / เลื่อนวัน
+  let hist = histAdd(b, req.user, msg);
+  if (data.total != null && data.total !== b.total && (b.docs || []).length) {
+    data.docs = b.docs.map((x) => ({ ...x, total: data.total, edited: { at: today(), by: req.user.name, n: (x.edited?.n || 0) + 1 } }));
+    hist = [{ ...hist[0], text: `ปรับเอกสาร ${b.docs.map((x) => x.no).join(', ')} ตามการเปลี่ยนห้อง · ยอด ${money(b.total)} → ${money(data.total)}` }, ...hist];
+  }
+  const upd = await save(b, { ...data, hist });
+  res.json({ message: msg + (data.docs ? ` · ปรับใบเสร็จ ${data.docs.length} ฉบับ` : ''), booking: await detail(req, upd) });
 }));
 
 async function autoAssign(ctx, b) {
