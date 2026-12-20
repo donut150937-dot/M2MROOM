@@ -581,6 +581,13 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {manage && ['confirmed', 'checked_in'].includes(b.status) && !mvd && (ext
           ? <ExtendForm b={b} busy={busy} run={run} onClose={() => setExt(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setExt(true)}>+ อยู่ต่อ / เพิ่มคืน</button>)}
+        {/* ค้างชำระ: รับเงินได้เลยโดยไม่ต้องเช็คเอาท์ (เช่น ลูกค้าโอนส่วนต่างหลังเปลี่ยนห้อง) */}
+        {b.due > 0 && ['confirmed', 'checked_in'].includes(b.status) && can(user, 'payments') && (
+          <div className="box" style={{ borderColor: '#E8B04A', background: '#FFF8E8', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span>ยอดค้างชำระ <b style={{ color: '#A35A00' }}>{money(b.due)}</b> <span className="muted sm">· ลูกค้าจ่ายแล้วบันทึกได้เลย ไม่ต้องรอเช็คเอาท์</span></span>
+            <button type="button" className="btn sm" style={{ flex: 'none' }} disabled={busy} onClick={() => setTab('pay')}>บันทึกรับชำระ</button>
+          </div>
+        )}
         {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => ask(`ยืนยันเช็คอิน ${b.code} · ห้อง ${b.items.map((i) => i.roomNo).join(', ')}?${f.payNow && b.due > 0 && can(user, 'payments') ? `\nรับชำระ ${money(b.due)}` : ''}`, () => run(() => ownerApi.checkin(b.id, f)), { ok: 'เช็คอิน' })} />}
         {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
         <div className="row">
