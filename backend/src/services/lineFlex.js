@@ -91,6 +91,12 @@ export function bookingFlex(d) {
     contents: [
       txt(d.intro, { size: 'md' }),
       { type: 'box', layout: 'vertical', margin: 'lg', borderWidth: '2px', borderColor: color, cornerRadius: '12px', paddingAll: '14px', contents: [...card, ...pay] },
+      ...((d.terms || []).length ? [{
+        type: 'box', layout: 'vertical', margin: 'lg', backgroundColor: '#F6F4EE', cornerRadius: '10px', paddingAll: '12px', spacing: 'xs',
+        contents: [txt('เงื่อนไขการจอง', { weight: 'bold' }), ...d.terms.slice(0, 15).map((x, i) => ({
+          type: 'box', layout: 'horizontal', spacing: 'sm', contents: [txt(`${i + 1}.`, { size: 'xs', color: GRAY, flex: 0 }), txt(cut(x, 300), { size: 'xs', color: GRAY, flex: 1 })],
+        }))],
+      }] : []),
     ],
   };
 
@@ -101,6 +107,7 @@ export function bookingFlex(d) {
         { type: 'button', style: 'primary', color, height: 'sm', action: { type: 'uri', label: d.doc ? 'เปิดดูเอกสาร' : 'เปิดดูการจอง', uri: d.linkUrl } },
         txt('กดปุ่มเพื่อดูการจอง แนบสลิป หรือดาวน์โหลดเอกสาร — ไม่ต้องจำรหัส', { size: 'xxs', color: GRAY, align: 'center' }),
       ] : []),
+      ...(/^https?:\/\//i.test(d.map || '') ? [{ type: 'button', style: 'secondary', height: 'sm', action: { type: 'uri', label: 'เปิดแผนที่ที่พัก', uri: d.map } }] : []),
       ...(s.phone && /^[0-9+\-\s()]{6,}$/.test(s.phone) ? [{ type: 'button', style: 'link', color, height: 'sm', action: { type: 'uri', label: 'โทรหาที่พัก', uri: 'tel:' + s.phone.replace(/[^\d+]/g, '') } }] : []),
       sep('md'),
       txt(cut(tenant.name, 80), { size: 'sm', weight: 'bold', margin: 'md' }),

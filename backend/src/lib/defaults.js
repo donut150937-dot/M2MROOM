@@ -7,6 +7,7 @@ export const COLORS = [
 export function defaultSettings() {
   return {
     color: '#0F6B63', welcome: 'จองตรงกับเรา ได้ราคาดีที่สุด', address: '', phone: '',
+    mapUrl: '', // ลิงก์แผนที่ของที่พัก (เช่น Google Maps) ส่งให้ลูกค้ากดดูได้
     checkin: '14:00', checkout: '12:00',
     promptpay: '', bank: '', bankAcc: '', accName: '',
     // ช่องทางรับเงินที่เปิดใช้ (null = อัตโนมัติ: เปิดถ้ากรอกข้อมูลไว้) · bankQr = รูป QR ของบัญชีธนาคาร (ไม่บังคับ)

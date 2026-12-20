@@ -5,6 +5,7 @@ import { photoUrl, apiUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { Loading, LockCard } from '../../components/ui.jsx';
 import PlatformHeader, { PLATFORM, bookingShort } from '../../components/PlatformHeader.jsx';
+import { mapLink } from '../../components/BookingTerms.jsx';
 
 // คีย์ของผู้เข้าชมคนนี้ — ใช้แยกการล็อกห้องของตัวเองกับคนอื่น
 export function getHoldKey() {
@@ -55,7 +56,7 @@ export default function SiteLayout() {
           ? <LockCard danger={false} title="ปิดรับจองออนไลน์ชั่วคราว" text={'กรุณาติดต่อที่พักโดยตรง' + (s.phone ? ' โทร ' + s.phone : '')} action={<Link className="btn sec" to={`/h/${slug}/check`}>ตรวจสอบการจองเดิม</Link>} />
           : <Outlet context={{ site, reloadSite: reload }} />}
       </div>
-      <footer className="pf">{site.name}{s.address && ' · ' + s.address} · เช็คอิน {s.checkin} · เช็คเอาท์ {s.checkout}<br />ระบบจองโดย <Link to="/">{PLATFORM}</Link> · {bookingShort(slug)}</footer>
+      <footer className="pf">{site.name}{s.address && ' · ' + s.address}{mapLink(s) && <> · <a href={mapLink(s)} target="_blank" rel="noreferrer">📍 แผนที่</a></>} · เช็คอิน {s.checkin} · เช็คเอาท์ {s.checkout}<br />ระบบจองโดย <Link to="/">{PLATFORM}</Link> · {bookingShort(slug)}</footer>
     </div>
   );
 }

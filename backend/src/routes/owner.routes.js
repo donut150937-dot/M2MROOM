@@ -1247,6 +1247,11 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
   for (const k of TEXT_FIELDS) if (d[k] !== undefined) patch[k] = str(d[k], 1000);
   for (const [k, [lo, hi]] of Object.entries(NUM_FIELDS)) if (d[k] !== undefined) patch[k] = Math.min(hi, Math.max(lo, int(d[k])));
   if (patch.color && !/^#[0-9A-Fa-f]{6}$/.test(patch.color)) throw bad('รหัสสีไม่ถูกต้อง');
+  if (d.mapUrl !== undefined) {
+    const u = str(d.mapUrl, 500).trim();
+    if (u && !/^https?:\/\/\S+$/i.test(u)) throw bad('ลิงก์แผนที่ต้องขึ้นต้นด้วย https:// (คัดลอกจากปุ่ม "แชร์" ใน Google Maps)');
+    patch.mapUrl = u;
+  }
   if (d.guestId !== undefined) { if (!GUEST_ID_MODES.includes(d.guestId)) throw bad('ตัวเลือกข้อมูลบัตรผู้เข้าพักไม่ถูกต้อง'); patch.guestId = d.guestId; }
   if (d.lateUntil !== undefined) { if (!LATE_OPTIONS.includes(d.lateUntil)) throw bad('เวลาปิดรับจองข้ามคืนไม่ถูกต้อง'); patch.lateUntil = d.lateUntil; }
   // ช่องทางรับเงิน: เลือกพร้อมเพย์ / เลขบัญชี / ทั้งสองอย่าง (อย่างน้อย 1) · ช่องที่เปิดต้องกรอกครบ

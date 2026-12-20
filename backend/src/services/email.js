@@ -145,11 +145,12 @@ export function bookingEmailHtml(d) {
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${b.discount ? row('ส่วนลด (' + esc(discText(b.discount)) + ')', '-' + money(b.discount.amount)) : ''}${row('ยอดรวม', money(b.total), true)}${d.paidInfo ? row('ชำระแล้ว', `<b>${money(d.paidInfo.all)}</b>${d.paidInfo.note ? `<br><span style="color:#55625F;font-size:12px">${esc(d.paidInfo.note)}</span>` : ''}`) + (d.paidInfo.due ? row('คงเหลือชำระตอนเช็คอิน', money(d.paidInfo.due)) : '') : ''}${doc}</table>
       ${pay}
     </div>
+    ${(d.terms || []).length ? `<div style="margin-top:16px;background:#F6F4EE;border-radius:10px;padding:12px 16px;font-size:13px;color:#55625F;line-height:1.6"><b style="color:#1B2B2A;font-size:14px">เงื่อนไขการจอง</b><ol style="margin:6px 0 0;padding-left:20px">${d.terms.map((x) => `<li style="margin:2px 0">${esc(x)}</li>`).join('')}</ol></div>` : ''}
     <p style="text-align:center;margin:22px 0 8px"><a href="${esc(d.linkUrl)}" style="display:inline-block;background:${color};color:#fff;font-weight:700;padding:12px 26px;border-radius:10px;text-decoration:none">${esc(d.linkLabel)}</a></p>
     <p style="text-align:center;margin:0 0 16px;color:#55625F;font-size:12px">กดปุ่มเพื่อดูการจอง แนบสลิป หรือดาวน์โหลดเอกสาร — ไม่ต้องจำรหัส</p>
   </td></tr>
   <tr><td style="background:#FBFAF6;border-top:1px solid #EFEBE0;padding:14px 24px;font-size:13px;color:#55625F;line-height:1.6">
-    <b style="color:#1B2B2A">${esc(tenant.name)}</b>${s.address ? `<br>${esc(s.address)}` : ''}${s.phone ? `<br>โทร ${esc(s.phone)}` : ''}
+    <b style="color:#1B2B2A">${esc(tenant.name)}</b>${s.address ? `<br>${esc(s.address)}` : ''}${s.phone ? `<br>โทร ${esc(s.phone)}` : ''}${d.map ? `<br><a href="${esc(d.map)}" style="display:inline-block;margin-top:8px;background:#fff;border:1px solid #DDD8CC;color:${color};font-weight:700;padding:7px 14px;border-radius:8px;text-decoration:none">📍 เปิดแผนที่ที่พัก</a>` : ''}
   </td></tr>
 </table>
 <div style="font-size:11px;color:#9a958a;margin-top:10px">ส่งผ่านระบบจอง ${esc(config.platform)}</div>

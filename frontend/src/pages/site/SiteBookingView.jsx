@@ -8,11 +8,12 @@ import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyT
 import { th, money, hhmm, PM, kdBreak, discText } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 import PayMethods from '../../components/PayMethods.jsx';
+import { BookingTerms, PlaceBox, mapLink } from '../../components/BookingTerms.jsx';
 
 function downloadIcs(site, b) {
   const f = (d) => d.replace(/-/g, '');
   const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//HotelHub//TH', 'BEGIN:VEVENT', `UID:${b.code}@${DOMAIN}`, `DTSTART;VALUE=DATE:${f(b.checkin)}`, `DTEND;VALUE=DATE:${f(b.checkout)}`,
-    `SUMMARY:เข้าพัก ${site.name} (${b.code})`, `LOCATION:${site.settings.address || site.name}`, `DESCRIPTION:รหัสการจอง ${b.code}\\nเช็คอินตั้งแต่ ${site.settings.checkin} น. · เช็คเอาท์ก่อน ${site.settings.checkout} น.`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    `SUMMARY:เข้าพัก ${site.name} (${b.code})`, `LOCATION:${site.settings.address || site.name}`, `DESCRIPTION:รหัสการจอง ${b.code}\\nเช็คอินตั้งแต่ ${site.settings.checkin} น. · เช็คเอาท์ก่อน ${site.settings.checkout} น.${mapLink(site.settings) ? '\\nแผนที่: ' + mapLink(site.settings) : ''}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
   a.download = `booking-${b.code}.ics`; document.body.appendChild(a); a.click(); a.remove();
@@ -86,6 +87,8 @@ export function ReservationCard({ site, b, actions, onChange }) {
         </details>
       )}
       {b.taxReq && st !== 'cancelled' && <p className="muted sm">ส่งคำขอใบกำกับภาษีแล้ว ที่พักจะออกเอกสารให้</p>}
+      {st !== 'cancelled' && <BookingTerms s={s} />}
+      {st !== 'cancelled' && <PlaceBox name={site.name} s={s} />}
 
       <div className="row">
         <button className="btn sec sm" onClick={() => copyText(b.code, toast)}><Icon name="copy" /> คัดลอกรหัส</button>

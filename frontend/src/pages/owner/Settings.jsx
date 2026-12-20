@@ -34,7 +34,7 @@ export default function Settings() {
   const save = async (e) => {
     e.preventDefault(); setBusy(true);
     const pick = {
-      info: ['name', 'type', 'color', 'welcome', 'address', 'phone', 'checkin', 'checkout'],
+      info: ['name', 'type', 'color', 'welcome', 'address', 'mapUrl', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
       policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil', 'guestId'],
       notify: ['notify', 'mail'], docs: ['invoice'],
@@ -56,6 +56,8 @@ export default function Settings() {
           <Field label="ข้อความต้อนรับบนหน้าเว็บ" value={f.welcome} onChange={set('welcome')} />
           <div className="grid"><Field label="เบอร์โทรติดต่อ" type="tel" value={f.phone} onChange={set('phone')} /><Field label="เวลาเช็คอิน" type="time" value={f.checkin} onChange={set('checkin')} /><Field label="เวลาเช็คเอาท์" type="time" value={f.checkout} onChange={set('checkout')} /></div>
           <Area label="ที่อยู่" value={f.address} onChange={set('address')} placeholder="เลขที่ ถนน ตำบล อำเภอ จังหวัด รหัสไปรษณีย์" />
+          <Field label="ลิงก์แผนที่ที่พัก (Google Maps)" type="url" value={f.mapUrl || ''} onChange={set('mapUrl')} placeholder="https://maps.app.goo.gl/..." />
+          <p className="muted sm" style={{ marginTop: -8 }}>เปิด Google Maps → ค้นหาที่พัก → กด “แชร์” → “คัดลอกลิงก์” แล้ววางที่นี่ · ลูกค้าจะเห็นปุ่ม “เปิดแผนที่” ในหน้าการจอง อีเมล และ LINE{f.mapUrl && /^https?:\/\//i.test(f.mapUrl) && <> · <a href={f.mapUrl} target="_blank" rel="noreferrer">ทดลองเปิด</a></>}</p>
           <p className="muted sm" style={{ marginTop: -8 }}>กรอกเฉพาะที่อยู่ · เลขประจำตัวผู้เสียภาษี / ทะเบียนการค้า และชื่อนิติบุคคล กรอกแยกที่แท็บ “ใบเสร็จ / ใบกำกับภาษี” แล้วจะแสดงบนใบเสร็จเป็นบรรทัดของตัวเอง</p>
           <p className="muted sm">ลิงก์เว็บจอง: <a href={bookingUrl(data.slug)} target="_blank" rel="noreferrer">{bookingShort(data.slug)}</a> (เปลี่ยนลิงก์ไม่ได้ · QR สำหรับดาวน์โหลดอยู่ที่หน้าภาพรวม)</p>
         </>}

@@ -9,6 +9,7 @@ import { config } from '../config.js';
 import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { payNow, onlineKd, paidSummary, discText, paidSum } from './bookings.js';
+import { bookingTerms, mapLink } from '../lib/terms.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
 import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
@@ -94,7 +95,13 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     lines.push(`ชำระแล้ว: ${money(paidInfo.all)}${paidInfo.note ? ` (${paidInfo.note})` : ''}`);
     if (paidInfo.due) lines.push(`คงเหลือชำระ${b.status === 'checked_in' ? '' : 'ตอนเช็คอิน'}: ${money(paidInfo.due)}`);
   }
+  // เงื่อนไขการจอง (ข้อความรายละเอียดการจอง) + ลิงก์แผนที่ (ทุกข้อความที่ยังไม่ยกเลิก)
+  const terms = ['created', 'slip', 'confirmed', 'reminder', 'lookup', 'resend', 'changed'].includes(ev) ? bookingTerms(s) : [];
+  const map = ['cancelled', 'expired'].includes(ev) ? '' : mapLink(s);
+  if (terms.length) lines.push('', 'เงื่อนไขการจอง', ...terms.map((x, i) => `${i + 1}. ${x}`));
   lines.push('', `${tenant.name}${s.phone ? ' · โทร ' + s.phone : ''}`);
+  if (s.address) lines.push(s.address);
+  if (map) lines.push('แผนที่: ' + map);
   const link = doc ? `/h/${tenant.slug}/doc/${b.token}/${doc.no}` : `/h/${tenant.slug}/my/${b.token}`;
   const linkUrl = (config.appUrl || '') + link;
 
@@ -113,7 +120,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
       to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
       subject: `[${tenant.name}] ${EV[ev] || ev} · ${b.code}`,
     };
-    const card = { tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc };
+    const card = { tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc, terms, map };
     let result;
     try {
       result = chn === 'email'

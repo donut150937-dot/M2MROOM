@@ -43,9 +43,9 @@ const requireOpen = (req) => { if (!req.siteStatus.canUse) throw bad('ที่�
 
 // ข้อมูลที่ส่งให้ลูกค้า (เฉพาะส่วนสาธารณะของการตั้งค่า)
 function publicSettings(s) {
-  const { color, welcome, address, phone, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
+  const { color, welcome, address, phone, mapUrl, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
   return {
-    color, welcome, address, phone, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
+    color, welcome, address, phone, mapUrl, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
     ...payOf(s), // เฉพาะช่องทางรับเงินที่เปิดใช้
     keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
     invoiceVat: s.invoice.vat,
