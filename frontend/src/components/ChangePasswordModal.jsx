@@ -1,17 +1,18 @@
 // เปลี่ยนรหัสผ่านของตัวเอง (ต้องกรอกรหัสเดิม) — ใช้ได้ทุกบทบาท
 import { useState } from 'react';
 import { authApi } from '../api/endpoints.js';
-import { useToast } from '../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../context/ToastContext.jsx';
 import { Modal, Field } from './ui.jsx';
 
 export default function ChangePasswordModal({ onClose }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [f, setF] = useState({ current: '', next: '', again: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
     e.preventDefault();
     if (f.next !== f.again) return toast('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน', true);
+    if (!(await confirm('ยืนยันเปลี่ยนรหัสผ่าน?\nครั้งต่อไปต้องเข้าสู่ระบบด้วยรหัสใหม่', { ok: 'เปลี่ยนรหัสผ่าน' }))) return;
     setBusy(true);
     try { toast((await authApi.changePassword(f.current, f.next)).message); onClose(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };

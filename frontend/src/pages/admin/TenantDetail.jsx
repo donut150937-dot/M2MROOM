@@ -10,7 +10,7 @@ import { th, money, PY } from '../../utils/format.js';
 
 // Super Admin ตั้งค่า LINE (Messaging API + LINE Login) แทนที่พัก
 function LineCard({ tenantId }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => adminApi.tenantLine(tenantId), [tenantId]);
   const [n, setN] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,9 @@ function LineCard({ tenantId }) {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!n) return null;
   const save = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm('บันทึกการตั้งค่า LINE ของที่พักนี้ (แทนเจ้าของ)?', { ok: 'บันทึก' }))) return;
+    setBusy(true);
     try { const r = await adminApi.saveTenantLine(tenantId, n); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
@@ -59,7 +61,7 @@ export default function TenantDetail() {
           <KV k="ผู้ใช้">{t.users.map((u) => u.email).join(', ')}</KV>
           <button className={'btn sm ' + (t.enabled ? 'danger' : '')} style={{ justifySelf: 'start' }} onClick={async () => (await confirm(t.enabled ? 'ระงับบัญชีนี้? เว็บจองจะปิดรับจองทันที' : 'เปิดใช้งานบัญชีนี้?', { danger: t.enabled })) && act(() => adminApi.updateTenant(t.id, { enabled: !t.enabled }))}>{t.enabled ? 'ระงับบัญชี' : 'เปิดใช้งานบัญชี'}</button>
         </div>
-        <form className="card stack-sm" onSubmit={(e) => { e.preventDefault(); act(() => adminApi.addDays(t.id, +days.n, days.reason)); }}><h3>เพิ่ม / ลดวันใช้งาน</h3>
+        <form className="card stack-sm" onSubmit={async (e) => { e.preventDefault(); if (await confirm(`${+days.n > 0 ? 'เพิ่ม' : 'ลด'}วันใช้งาน ${t.name} ${Math.abs(+days.n)} วัน?`, { ok: 'ยืนยัน' })) act(() => adminApi.addDays(t.id, +days.n, days.reason)); }}><h3>เพิ่ม / ลดวันใช้งาน</h3>
           <div className="chips">{[7, 15, 30, -7].map((n) => <button type="button" key={n} className={'chip' + (+days.n === n ? ' on' : '')} onClick={() => setDays({ ...days, n })}>{n > 0 ? '+' : ''}{n} วัน</button>)}</div>
           <div className="grid"><Field label="จำนวนวัน (ติดลบ = ลด)" type="number" value={days.n} onChange={(e) => setDays({ ...days, n: e.target.value })} /><Field label="เหตุผล" value={days.reason} onChange={(e) => setDays({ ...days, reason: e.target.value })} placeholder="เช่น ชดเชยระบบขัดข้อง" /></div>
           <button className="btn sec" style={{ justifySelf: 'start' }}>บันทึก</button>

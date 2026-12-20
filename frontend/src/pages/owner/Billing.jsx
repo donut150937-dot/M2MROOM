@@ -3,14 +3,14 @@ import { useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, SlipInput, QR, Loading, ErrorBox } from '../../components/ui.jsx';
 import { th, money, PY, planName } from '../../utils/format.js';
 import { PLATFORM } from '../../components/PlatformHeader.jsx';
 
 export default function Billing() {
   const { ov, reloadOverview } = useOutletContext();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => ownerApi.billing(), []);
   const [planId, setPlanId] = useState('m6');
   const [slip, setSlip] = useState(null);
@@ -21,7 +21,9 @@ export default function Billing() {
   const pending = data.payments.some((p) => p.status === 'pending');
   const pay = data.payTo;
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm(`ส่งสลิปชำระค่าบริการแพ็กเกจ ${plan.name || plan.id} ${money(plan.price)}?`, { ok: 'ส่งสลิป' }))) return;
+    setBusy(true);
     try { const r = await ownerApi.payPlan(plan.id, slip); toast(r.message); setSlip(null); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (

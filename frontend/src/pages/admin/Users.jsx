@@ -26,7 +26,7 @@ export default function AdminUsers() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
 
   const asUser = async (u) => { try { impersonate(await adminApi.impersonateUser(u.id)); nav('/app'); } catch (x) { toast(x.message, true); } };
-  const toggle = async (u) => { try { toast((await adminApi.updateUser(u.id, { active: !u.active })).message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const toggle = async (u) => { if (!(await confirm(u.active ? `ปิดใช้งานบัญชี ${u.name || u.email}?\nจะเข้าสู่ระบบไม่ได้ทันที` : `เปิดใช้งานบัญชี ${u.name || u.email}?`, { danger: u.active, ok: u.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน' }))) return; try { toast((await adminApi.updateUser(u.id, { active: !u.active })).message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   const reset = async (u) => {
     if (!(await confirm(`รีเซ็ตรหัสผ่านของ ${u.name || u.email}?\nรหัสเดิมจะใช้ไม่ได้ทันที`, { danger: true, ok: 'รีเซ็ต' }))) return;
     try { setPw(await adminApi.resetPassword(u.id)); } catch (x) { toast(x.message, true); }

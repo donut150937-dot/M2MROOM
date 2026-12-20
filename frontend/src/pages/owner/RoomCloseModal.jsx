@@ -3,14 +3,14 @@
 import { useEffect, useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Loading, ErrorBox } from '../../components/ui.jsx';
 import { th, thShort, thMonth, monthShift, parse, todayIso, WD, floorTxt } from '../../utils/format.js';
 
 const REASONS = ['ซ่อมแซม', 'ทำความสะอาดใหญ่', 'เจ้าของใช้เอง', 'ปรับปรุงห้อง'];
 
 export default function RoomCloseModal({ room, onClose, onChanged }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [m, setM] = useState(todayIso().slice(0, 7));
   const { data, error, reload } = useLoad(() => ownerApi.roomBlocks(room.id, m), [room.id, m]);
   const [sel, setSel] = useState([]);
@@ -29,6 +29,7 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
   const closedThisMonth = days.filter((z) => z.closed && z.date >= t0).length;
 
   const apply = async (closed) => {
+    if (!(await confirm(`${closed ? 'ปิด' : 'เปิด'}ห้อง ${room.number} ${sel.length} วัน?${closed ? '\nลูกค้าจะจองห้องนี้วันที่เลือกไม่ได้' : ''}`, { danger: closed, ok: closed ? 'ปิดห้อง' : 'เปิดห้อง' }))) return;
     setBusy(true);
     try {
       const r = await ownerApi.setRoomBlocks(room.id, sel, closed, closed ? note : '');

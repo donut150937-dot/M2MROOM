@@ -2,16 +2,18 @@
 import { useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Check, Loading, ErrorBox } from '../../components/ui.jsx';
 
 function UserForm({ u, meta, onClose, onSaved }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [f, setF] = useState(u ? { name: u.name, email: u.email, password: '', perms: { ...u.perms } } : { name: '', email: '', password: '', perms: { ...meta.presets.counter.perms } });
   const [busy, setBusy] = useState(false);
   const groups = [...new Set(meta.perms.map((p) => p[2]))];
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm(u ? `บันทึกการแก้ไขผู้ใช้ ${u.name}?` : `เพิ่ม Operator ${f.name} (${f.email})?`, { ok: 'บันทึก' }))) return;
+    setBusy(true);
     try { const r = u ? await ownerApi.updateUser(u.id, f) : await ownerApi.createUser(f); toast(r.message); onSaved(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
@@ -32,12 +34,12 @@ function UserForm({ u, meta, onClose, onSaved }) {
 }
 
 export default function Users() {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => ownerApi.users(), []);
   const [edit, setEdit] = useState(null);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  const toggle = async (u) => { try { const r = await ownerApi.updateUser(u.id, { active: !u.active }); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const toggle = async (u) => { if (!(await confirm(u.active ? `ปิดใช้งาน ${u.name}?\nจะเข้าสู่ระบบไม่ได้ทันที` : `เปิดใช้งาน ${u.name}?`, { danger: u.active, ok: u.active ? 'ปิดใช้งาน' : 'เปิดใช้งาน' }))) return; try { const r = await ownerApi.updateUser(u.id, { active: !u.active }); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   return (
     <>
       <div className="row between" style={{ marginBottom: 16 }}><h1 className="ph1">ผู้ใช้งาน / Operator</h1><button className="btn" onClick={() => setEdit('new')}>+ เพิ่ม Operator</button></div>

@@ -9,12 +9,14 @@ import ChangePasswordModal from '../../components/ChangePasswordModal.jsx';
 import { th } from '../../utils/format.js';
 
 function AddForm({ onDone }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [f, setF] = useState({ email: '', name: '', password: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm(`เพิ่ม ${f.email} เป็น Super Admin?\nจะเข้าถึงข้อมูลทุกที่พักได้`, { ok: 'เพิ่ม Super Admin' }))) return;
+    setBusy(true);
     try { const r = await adminApi.addSuper(f); toast(r.message); onDone(r); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
@@ -60,7 +62,7 @@ export default function AdminSupers() {
             <td>{u.me ? <span className="muted sm">บัญชีของคุณ</span> : (
               <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                 <button className="btn sec sm" onClick={() => act(() => adminApi.resetSuper(u.id), `รีเซ็ตรหัสผ่านของ ${u.email}?\nรหัสเดิมจะใช้ไม่ได้ทันที`)}>รีเซ็ตรหัสผ่าน</button>
-                <button className="btn ghost sm" onClick={() => act(() => adminApi.updateSuper(u.id, { active: !u.active }))}>{u.active ? 'ปิด' : 'เปิด'}</button>
+                <button className="btn ghost sm" onClick={() => act(() => adminApi.updateSuper(u.id, { active: !u.active }), u.active ? `ปิดใช้งาน Super Admin ${u.email}?\nจะเข้าสู่ระบบไม่ได้ทันที` : `เปิดใช้งาน Super Admin ${u.email}?`)}>{u.active ? 'ปิด' : 'เปิด'}</button>
                 <button className="btn ghost sm" style={{ color: 'var(--danger)' }} onClick={() => act(() => adminApi.deleteSuper(u.id), `ลบ Super Admin ${u.email} ถาวร?\nกู้คืนไม่ได้`)}>ลบ</button>
               </div>
             )}</td>

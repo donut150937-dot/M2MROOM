@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Select, Loading, ErrorBox, Radios } from '../../components/ui.jsx';
 import RoomCloseModal from './RoomCloseModal.jsx';
 import { money, floorTxt, th, thShort, thMonth, monthShift, addDays, parse, todayIso, WD } from '../../utils/format.js';
@@ -13,12 +13,14 @@ export const PHOTO_MAX = 5;
 
 // เพิ่มห้องเข้าหมวดหมู่ หรือแก้ไขห้องเดียว (เลขห้อง ชั้น หมายเหตุ) · ย้ายหมวดใช้ MoveRoomModal
 export function RoomForm({ types, room, typeId, onClose, onSaved }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [f, setF] = useState(room ? { number: room.number, floor: room.floor || '', note: room.note || '' } : { numbers: '', typeId: typeId || types[0]?.id });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm(room ? `บันทึกการแก้ไขห้อง ${room.number}?` : `เพิ่มห้อง ${f.numbers} เข้าหมวด ${types.find((x) => x.id === f.typeId)?.name || ''}?`, { ok: 'บันทึก' }))) return;
+    setBusy(true);
     try { const r = room ? await ownerApi.updateRoom(room.id, f) : await ownerApi.addRooms(f.typeId, f.numbers); toast(r.message); onSaved(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
@@ -43,7 +45,7 @@ export function RoomForm({ types, room, typeId, onClose, onSaved }) {
 // ย้ายห้องไปหมวดอื่น: ดูตัวอย่างผลกับการจองที่มีอยู่ก่อนยืนยัน
 const BKS = { pending_payment: 'รอชำระ', paid_review: 'รอตรวจสลิป', confirmed: 'ยืนยันแล้ว', checked_in: 'เช็คอินอยู่' };
 export function MoveRoomModal({ room, types, onClose, onSaved }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const others = types.filter((x) => x.id !== room.typeId);
   const [typeId, setTypeId] = useState(others[0]?.id || '');
   const [mode, setMode] = useState('shift');
@@ -55,6 +57,7 @@ export function MoveRoomModal({ room, types, onClose, onSaved }) {
     return () => { off = true; };
   }, [typeId, mode, room.id]);
   const save = async () => {
+    if (!(await confirm(`ย้ายห้อง ${room.number} ไปหมวด ${types.find((x) => x.id === typeId)?.name || ''}?`, { ok: 'ย้ายห้อง' }))) return;
     setBusy(true);
     try { const r = await ownerApi.moveRoom(room.id, { typeId, mode }); toast(r.message); onSaved(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -116,7 +119,7 @@ export function CatTab({ data, act, setEdit, setPhotosFor, setRoomForm, goPrice 
             <td style={{ whiteSpace: 'nowrap' }}>{x.capacity} ท่าน</td>
             <td style={{ whiteSpace: 'nowrap' }}>{money(x.price)}</td>
             <td style={{ whiteSpace: 'nowrap' }}>{x.weekendPrice ? money(x.weekendPrice) : <span className="muted">เท่าราคาปกติ</span>}</td>
-            <td><button className="switch" role="switch" aria-checked={x.active} aria-label={`เปิดขาย ${x.name}`} onClick={() => act(() => ownerApi.toggleRoomType(x.id))} /></td>
+            <td><button className="switch" role="switch" aria-checked={x.active} aria-label={`เปิดขาย ${x.name}`} onClick={() => act(() => ownerApi.toggleRoomType(x.id), x.active ? `ปิดขายหมวด ${x.name}?\nลูกค้าจะไม่เห็นหมวดนี้บนเว็บจอง` : `เปิดขายหมวด ${x.name}?`, { danger: x.active, ok: x.active ? 'ปิดขาย' : 'เปิดขาย' })} /></td>
             <td><div className="row" style={{ flexWrap: 'nowrap', gap: 6 }}>
               <button className="btn sec sm" onClick={() => goPrice(x.id)}>ราคารายวัน</button>
               <button className="btn sec sm" onClick={() => setEdit(x)}>แก้ไข</button>
@@ -174,7 +177,7 @@ export function RoomsTab({ data, act, setRoomForm, onChanged }) {
 
 // แท็บราคารายวัน: ปฏิทินรายเดือน เลือกหลายวันแล้วตั้งราคา / ตั้งเป็นช่วงวันที่
 export function PriceTab({ typeId, month, onNav, setEdit, types }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const t0 = todayIso();
   const { data, error, reload } = useLoad(() => ownerApi.prices(typeId, month), [typeId, month]);
   const [sel, setSel] = useState([]);
@@ -188,6 +191,7 @@ export function PriceTab({ typeId, month, onNav, setEdit, types }) {
   const toggle = (d) => setSel((s) => (s.includes(d) ? s.filter((y) => y !== d) : [...s, d]));
   const pick = (mode) => setSel(mode === 'clear' ? [] : data.days.filter((z) => z.date >= data.today && (mode === 'all' || z.weekend)).map((z) => z.date));
   const apply = async (dates, p, after) => {
+    if (!(await confirm(`${p == null || p === '' ? 'คืนราคาปกติ' : `ตั้งราคา ${money(+p)}`} ${x.name} ${dates.length} วัน?`, { ok: 'บันทึกราคา' }))) return;
     setBusy(true);
     try { const r = await ownerApi.setPrices(x.id, dates, p); toast(r.message); after?.(); reload({ silent: true }); } catch (e) { toast(e.message, true); } finally { setBusy(false); }
   };

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Field, Select, Area, Check, Radios, Loading, ErrorBox, QR } from '../../components/ui.jsx';
 import { promptpayTarget } from '../../utils/promptpay.js';
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
@@ -16,7 +16,7 @@ const TABS = [['info', 'ข้อมูลที่พักและหน้�
 
 export default function Settings() {
   const { reloadOverview } = useOutletContext();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [sp, setSp] = useSearchParams();
   const tab = sp.get('tab') || 'info';
   const { data, error, reload } = useLoad(() => ownerApi.settings(), []);
@@ -32,7 +32,9 @@ export default function Settings() {
   const kdItem = (i, k, v) => setF({ ...f, keyDeposit: { ...f.keyDeposit, items: f.keyDeposit.items.map((x, n) => (n === i ? { ...x, [k]: v } : x)) } });
 
   const save = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm('บันทึกการตั้งค่าหน้านี้?\nมีผลกับเว็บจองและการจองใหม่ทันที', { ok: 'บันทึก' }))) return;
+    setBusy(true);
     const pick = {
       info: ['name', 'type', 'color', 'welcome', 'address', 'mapUrl', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],

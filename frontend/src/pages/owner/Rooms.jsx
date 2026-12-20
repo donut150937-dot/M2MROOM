@@ -20,6 +20,7 @@ function PhotoManager({ type, onClose, onChanged }) {
   const upload = async (e) => {
     const files = [...(e.target.files || [])].slice(0, room); e.target.value = '';
     if (!files.length) return;
+    if (!(await confirm(`อัปโหลด ${files.length} รูปเข้าหมวด ${type.name}?`, { ok: 'อัปโหลด' }))) return;
     let ok = 0;
     for (const [k, f] of files.entries()) {
       setBusy(`กำลังอัปโหลด ${k + 1}/${files.length}…`);
@@ -36,8 +37,8 @@ function PhotoManager({ type, onClose, onChanged }) {
     setBusy('กำลังบันทึก…');
     try { await ownerApi.setPhotos(type.id, next.map((p) => p.id)); setPhotos(next); toast(msg); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(''); }
   };
-  const move = (i, d) => { const n = [...photos]; [n[i], n[i + d]] = [n[i + d], n[i]]; save(n, 'บันทึกลำดับรูปแล้ว'); };
-  const cover = (i) => { const n = [...photos]; n.unshift(n.splice(i, 1)[0]); save(n, 'ตั้งเป็นรูปปกแล้ว'); };
+  const move = async (i, d) => { if (!(await confirm(`ย้ายรูปที่ ${i + 1} ${d < 0 ? 'ไปข้างหน้า' : 'ไปข้างหลัง'}?`, { ok: 'ย้าย' }))) return; const n = [...photos]; [n[i], n[i + d]] = [n[i + d], n[i]]; save(n, 'บันทึกลำดับรูปแล้ว'); };
+  const cover = async (i) => { if (!(await confirm(`ตั้งรูปที่ ${i + 1} เป็นรูปปก?`, { ok: 'ตั้งเป็นปก' }))) return; const n = [...photos]; n.unshift(n.splice(i, 1)[0]); save(n, 'ตั้งเป็นรูปปกแล้ว'); };
   const del = async (i) => (await confirm('ลบรูปนี้?', { danger: true, ok: 'ลบ' })) && save(photos.filter((_, k) => k !== i), 'ลบรูปแล้ว');
 
   return (
@@ -70,12 +71,14 @@ function PhotoManager({ type, onClose, onChanged }) {
 }
 
 function TypeForm({ type, onClose, onSaved }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const [f, setF] = useState(type ? { ...type, weekendPrice: type.weekendPrice || '', numbers: '' } : { name: '', price: '', weekendPrice: '', capacity: 2, size: '', desc: '', numbers: '' });
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault();
+    if (!(await confirm(type ? `บันทึกการแก้ไขหมวด ${type.name}?` : `เพิ่มหมวดห้อง ${f.name}?`, { ok: 'บันทึก' }))) return;
+    setBusy(true);
     try { const r = type ? await ownerApi.updateRoomType(type.id, f) : await ownerApi.createRoomType(f); toast(r.message); onSaved(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
@@ -111,7 +114,7 @@ export default function Rooms() {
   const [priceKey, setPriceKey] = useState(0);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  const act = async (fn, confirmMsg) => { if (confirmMsg && !(await confirm(confirmMsg, { danger: true }))) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const act = async (fn, confirmMsg, o = { danger: true }) => { if (confirmMsg && !(await confirm(confirmMsg, o))) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   const nav = (patch) => setSp({ ...Object.fromEntries(sp), ...patch });
 
   let body;

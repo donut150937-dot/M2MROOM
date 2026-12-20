@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { Link, useOutletContext } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast, usePrompt } from '../../context/ToastContext.jsx';
+import { useToast, usePrompt, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, Loading, ErrorBox } from '../../components/ui.jsx';
 import { th, money, PY } from '../../utils/format.js';
 
 export default function Slips() {
   const { reloadBadge } = useOutletContext();
-  const toast = useToast(), ask = usePrompt();
+  const toast = useToast(), ask = usePrompt(), confirm = useConfirm();
   const [status, setStatus] = useState('pending');
   const { data, error, reload } = useLoad(() => adminApi.payments(status), [status]);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -27,7 +27,7 @@ export default function Slips() {
               {p.reason && <KV k="เหตุผล">{p.reason}</KV>}
               {p.slip && <img className="slipimg" src={p.slip} alt={'สลิปของ ' + p.tenant.name} style={{ maxHeight: 320, justifySelf: 'center' }} />}
               {p.status === 'pending' && <div className="row">
-                <button className="btn" onClick={() => act(() => adminApi.approve(p.id))}>อนุมัติ · ต่ออายุ</button>
+                <button className="btn" onClick={async () => (await confirm(`อนุมัติสลิปของ ${p.tenant.name} ยอด ${money(p.amount)} และต่ออายุแพ็กเกจ ${p.planId}?`, { ok: 'อนุมัติ' })) && act(() => adminApi.approve(p.id))}>อนุมัติ · ต่ออายุ</button>
                 <button className="btn danger" onClick={async () => { const r = await ask('เหตุผลที่ปฏิเสธ', 'ยอดเงินไม่ตรง', { danger: true, ok: 'ปฏิเสธ' }); if (r !== null) act(() => adminApi.reject(p.id, r)); }}>ปฏิเสธ</button>
               </div>}
             </div>

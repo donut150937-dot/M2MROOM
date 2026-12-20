@@ -125,7 +125,7 @@ function RoomsBox({ b, busy, run }) {
   const sel = { minHeight: 36, width: 'auto', maxWidth: '100%' };
   const submit = async (e) => {
     e.preventDefault();
-    if (moved && !(await confirm(`ยืนยันเปลี่ยนห้อง ${b.code} ?`, { ok: 'เปลี่ยนห้อง' }))) return;
+    if (!(await confirm(moved ? `ยืนยันเปลี่ยนห้อง ${b.code} ?` : `บันทึกห้องที่จัดให้ ${b.code} ?`, { ok: moved ? 'เปลี่ยนห้อง' : 'บันทึกห้อง' }))) return;
     run(() => ownerApi.assignRooms(b.id, { items: picks.map((p) => ({ typeId: p.typeId, roomId: p.roomId || null })), reason: mv.reason, reprice: mv.reprice }));
   };
   return (
@@ -374,6 +374,7 @@ function CheckoutForm({ b, onDone, busy }) {
       e.preventDefault();
       if (early && !(await confirm(`ลูกค้าเช็คเอาท์ก่อนกำหนด (${th(b.checkout)})
 ห้อง ${b.items.map((i) => i.roomNo).join(', ')} จะว่างทันที ขายคืนนี้ได้เลย`, { title: 'เช็คเอาท์ก่อนเวลา', danger: true, ok: 'เช็คเอาท์ก่อนเวลา' }))) return;
+      if (!early && !(await confirm(`ยืนยันเช็คเอาท์ ${b.code} · ห้อง ${b.items.map((i) => i.roomNo).join(', ')}?${f.payDue && b.due > 0 ? `\nรับชำระ ${money(b.due)}` : ''}${f.refund && kd.status === 'held' ? `\nคืน${kd.label} ${money(kd.amount - (+f.deduct || 0))}` : ''}`, { ok: 'เช็คเอาท์' }))) return;
       onDone(f);
     }}>
       <b>{early ? 'เช็คเอาท์ก่อนเวลา' : 'เช็คเอาท์'}</b>
@@ -414,7 +415,7 @@ const setter = (v, setV) => (k) => (e) => setV({ ...v, [k]: e.target.type === 'c
 // แท็บเอกสาร: ออกใบเสร็จ / ใบกำกับภาษีเต็มรูป · ทุกครั้งแสดงตัวอย่างก่อน กด "บันทึก" ถึงออกจริง · แก้เอกสารที่ออกแล้วได้ (เลขที่เดิม)
 function DocsTab({ b, busy, run }) {
   const { user } = useAuth();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const tr = b.taxReq || {};
   const [rc, setRc] = useState({ vat: b.invoiceVat, name: b.name, phone: b.phone });
   const [tax, setTax] = useState({ vat: b.invoiceVat, name: tr.name || '', taxId: tr.taxId || '', phone: tr.phone || b.phone || '', branch: tr.branch || 'สำนักงานใหญ่', address: tr.address || '' });
@@ -422,7 +423,7 @@ function DocsTab({ b, busy, run }) {
   const [pv, setPv] = useState(null); // ตัวอย่างที่เปิดอยู่ { view, title, changes, saveLabel, save }
   const [pbusy, setPbusy] = useState(false);
   const mayIssue = can(user, 'docs');
-  const send = async (no) => { try { toast((await ownerApi.sendDoc(b.id, no)).message); } catch (x) { toast(x.message, true); } };
+  const send = async (no) => { if (!(await confirm(`ส่งเอกสาร ${no} ให้ลูกค้า (อีเมล / LINE)?`, { ok: 'ส่ง' }))) return; try { toast((await ownerApi.sendDoc(b.id, no)).message); } catch (x) { toast(x.message, true); } };
 
   // ขอตัวอย่างจาก API (ยังไม่บันทึก) แล้วเปิดหน้าต่างตัวอย่าง · save = ส่งข้อมูลชุดเดิมแบบบันทึกจริง
   const openPreview = async (call, meta) => {
@@ -520,7 +521,9 @@ export default function BookingModal({ id, onClose, onChanged }) {
     ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)} · ${th(p.at)}` })),
     kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)}` },
   ].filter(Boolean);
-  const op = (o, confirmMsg) => async () => { if (confirmMsg && !(await confirm(confirmMsg))) return; run(() => ownerApi.bookingOp(b.id, o)); };
+  const op = (o, confirmMsg, opts) => async () => { if (confirmMsg && !(await confirm(confirmMsg, opts))) return; run(() => ownerApi.bookingOp(b.id, o)); };
+  // ทุกการบันทึกต้องยืนยันก่อน · คืน false ถ้าไม่ยืนยัน
+  const ask = async (msg, fn, opts) => ((await confirm(msg, opts)) ? fn() : false);
   const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
   const manage = can(user, 'bookings_manage');
 
@@ -549,7 +552,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
                 {b.idPhotos.length ? <IdThumbs items={b.idPhotos.map((p) => ({ key: p.id, src: p.src }))} onOpen={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} disabled={busy}
                   onDel={manage ? async (pid) => { if (await confirm('ลบรูปบัตรนี้?', { danger: true, ok: 'ลบ' })) run(() => ownerApi.delIdPhoto(b.id, pid)); } : null} /> : <span className="muted">ยังไม่มี</span>}
                 {manage && b.guestId !== 'off' && <IdPhotoAdd left={b.idPhotoMax - b.idPhotos.length} disabled={busy} label="+ เพิ่มรูปบัตร"
-                  onAdd={async (v) => { for (const p of v) if (!(await run(() => ownerApi.addIdPhoto(b.id, p)))) break; }} />}
+                  onAdd={async (v) => { if (!(await confirm(`เพิ่มรูปบัตร ${v.length} รูป?`, { ok: 'เพิ่มรูป' }))) return; for (const p of v) if (!(await run(() => ownerApi.addIdPhoto(b.id, p)))) break; }} />}
               </div>
             </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน{b.earlyOut && <span className="sm" style={{ color: '#7A1F14' }}> (เช็คเอาท์ก่อนเวลา · กำหนดเดิม {th(b.earlyOut)})</span>}</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
@@ -566,11 +569,11 @@ export default function BookingModal({ id, onClose, onChanged }) {
               </button>))}</div> : <div className="muted card" style={{ textAlign: 'center' }}>ยังไม่มีสลิป</div>}
             {['pending_payment', 'paid_review'].includes(b.status) && can(user, 'payments') && <>
               <SlipInput value={newSlip} onChange={setNewSlip} label={b.slip ? 'เปลี่ยนสลิปแทนลูกค้า' : 'แนบสลิปแทนลูกค้า'} />
-              {newSlip && <button type="button" className="btn sm" disabled={busy} onClick={() => run(() => ownerApi.attachSlip(b.id, newSlip)).then((ok) => ok && setNewSlip(null))}>บันทึกสลิป</button>}
+              {newSlip && <button type="button" className="btn sm" disabled={busy} onClick={() => ask(b.slip ? 'เปลี่ยนสลิปของการจองนี้เป็นรูปที่เลือก?' : 'บันทึกสลิปแทนลูกค้า?', () => run(() => ownerApi.attachSlip(b.id, newSlip)), { ok: 'บันทึกสลิป' }).then((ok) => ok && setNewSlip(null))}>บันทึกสลิป</button>}
             </>}
           </div>
         </div>
-        {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => run(() => ownerApi.editGuest(b.id, f)).then((ok) => ok && setGe(false))} />}
+        {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => ask('บันทึกการแก้ไขข้อมูลลูกค้า?', () => run(() => ownerApi.editGuest(b.id, f)), { ok: 'บันทึก' }).then((ok) => ok && setGe(false))} />}
         <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
         {manage && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (mvd
           ? <DatesForm b={b} busy={busy} run={run} onClose={() => setMvd(false)} />
@@ -578,11 +581,11 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {manage && ['confirmed', 'checked_in'].includes(b.status) && !mvd && (ext
           ? <ExtendForm b={b} busy={busy} run={run} onClose={() => setExt(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setExt(true)}>+ อยู่ต่อ / เพิ่มคืน</button>)}
-        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => run(() => ownerApi.checkin(b.id, f))} />}
+        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => ask(`ยืนยันเช็คอิน ${b.code} · ห้อง ${b.items.map((i) => i.roomNo).join(', ')}?${f.payNow && b.due > 0 && can(user, 'payments') ? `\nรับชำระ ${money(b.due)}` : ''}`, () => run(() => ownerApi.checkin(b.id, f)), { ok: 'เช็คอิน' })} />}
         {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
         <div className="row">
-          {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm')}>ยืนยันได้รับเงินแล้ว</button>}
-          {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm')}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip')}>สลิปไม่ถูกต้อง</button></>}
+          {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm', `ยืนยันว่าได้รับเงินของ ${b.code} แล้ว?\nระบบจะยืนยันการจองและแจ้งลูกค้า`, { ok: 'ยืนยันการจอง' })}>ยืนยันได้รับเงินแล้ว</button>}
+          {manage && b.status === 'paid_review' && <><button className="btn" disabled={busy} onClick={op('confirm', `สลิปของ ${b.code} ถูกต้อง · ยืนยันการจอง?\nระบบจะแจ้งลูกค้า`, { ok: 'ยืนยันการจอง' })}>สลิปถูกต้อง · ยืนยันการจอง</button><button className="btn danger" disabled={busy} onClick={op('badslip', `แจ้งลูกค้าว่าสลิปของ ${b.code} ไม่ถูกต้อง?\nลูกค้าต้องแนบสลิปใหม่`, { danger: true, ok: 'สลิปไม่ถูกต้อง' })}>สลิปไม่ถูกต้อง</button></>}
           {!cx && ((can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) || (can(user, 'admin') && b.status === 'checked_out')) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '' })}>{b.status === 'checked_out' ? 'ยกเลิกรายการ (Admin)' : 'ยกเลิกการจอง'}</button>}
           {!cx && can(user, 'bookings_cancel') && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (b.paid > 0 || (b.status === 'paid_review' && b.deposit > 0)) && <button className="btn danger" disabled={busy} onClick={() => setCx({ reason: '', keep: true })}>ยกเลิกไม่คืนเงิน</button>}
         </div>
@@ -605,7 +608,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.due ? '#A35A00' : 'var(--brand)' }}><span>{b.due ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}</span><span>{b.due ? money(b.due) : '✓'}</span></div>
         </div>
         {b.due > 0 && b.status !== 'cancelled' && can(user, 'payments') && (
-          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); ask(`บันทึกรับชำระ ${money(+pay.amount || b.due)} (${PM[pay.method] || pay.method})?`, () => run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })), { ok: 'บันทึกรับชำระ' }).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
             <b>บันทึกรับชำระ</b>
             <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={b.due} placeholder={String(b.due)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
             <Radios name="paym" value={pay.method} onChange={(v) => setPay({ ...pay, method: v })} options={PAY_METHODS} />
@@ -621,7 +624,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           <KV k={kd.label}><b>{money(kd.amount)}</b> <span className="muted sm">({kdBreak(kd.items, b.items.length)})</span></KV>
           <KV k="สถานะ"><b>{KD[kd.status]}</b></KV>
           <KV k="บัญชีโอนคืน"><AccLine acc={kd.refundAcc} toast={toast} /> {can(user, 'bookings_manage') && !accEdit && <button type="button" className="btn sec sm" onClick={() => { setAccDraft(kd.refundAcc || EMPTY_ACC); setAccEdit(true); }}>{kd.refundAcc ? 'แก้ไข' : '+ เพิ่มบัญชี'}</button>}</KV>
-          {accEdit && <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.setRefundAcc(b.id, accDraft)).then((ok) => ok && setAccEdit(false)); }}>
+          {accEdit && <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); ask('บันทึกบัญชีโอนคืนเงินประกัน?', () => run(() => ownerApi.setRefundAcc(b.id, accDraft)), { ok: 'บันทึกบัญชี' }).then((ok) => ok && setAccEdit(false)); }}>
             <RefundAccFields value={accDraft} onChange={setAccDraft} />
             <div className="row" style={{ gap: 6 }}><button className="btn sm" disabled={busy}>บันทึกบัญชี</button><button type="button" className="btn ghost sm" onClick={() => setAccEdit(false)}>ยกเลิก</button></div>
           </form>}
@@ -630,7 +633,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           {kd.refund?.forfeit && <KV k="ไม่คืนเงินประกัน">{kd.refund.reason} {kd.refund.note && '· ' + kd.refund.note}</KV>}
         </div>
         {b.needRefund && can(user, 'deposit') && (
-          <form className="box" onSubmit={(e) => { e.preventDefault(); run(() => ownerApi.refundDeposit(b.id, refund)); }}>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); ask(refund.forfeit ? `ไม่คืน${kd.label} ${money(kd.amount)}?` : `คืน${kd.label} ${money(kd.amount - (+refund.deduct || 0))}${+refund.deduct ? ` (หัก ${money(+refund.deduct)})` : ''}?`, () => run(() => ownerApi.refundDeposit(b.id, refund)), { danger: refund.forfeit, ok: 'บันทึกผล' }); }}>
             <b>คืน / ไม่คืนเงินประกัน</b>
             <Radios name="fo" value={refund.forfeit ? 'no' : 'yes'} onChange={(v) => setRefund({ ...refund, forfeit: v === 'no' })} options={[['yes', 'คืนเงินประกัน'], ['no', 'ไม่คืน (ยึดเงินประกัน)']]} />
             <div className="grid">

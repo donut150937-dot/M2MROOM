@@ -31,6 +31,7 @@ export default function LogoUpload({ logo, onChanged, kind = 'logo', max = 512, 
   const pick = async (e) => {
     const f = e.target.files?.[0]; e.target.value = '';
     if (!f) return;
+    if (!(await confirm(`ใช้รูป "${f.name}" เป็น${label}?`, { ok: 'อัปโหลด' }))) return;
     setBusy(true);
     try { const r = await ownerApi.uploadLogo(await resizeLogo(f, max), kind); toast(r.message); onChanged(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };

@@ -2,11 +2,11 @@
 import { useEffect, useState } from 'react';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
-import { useToast } from '../../context/ToastContext.jsx';
+import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Field, Loading, ErrorBox } from '../../components/ui.jsx';
 
 export default function Plans() {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => adminApi.plans(), []);
   const [f, setF] = useState(null);
   useEffect(() => { if (data) setF(structuredClone(data)); }, [data]);
@@ -14,7 +14,7 @@ export default function Plans() {
   if (!f) return <Loading />;
   const setPlan = (i, k, v) => setF({ ...f, plans: f.plans.map((p, n) => (n === i ? { ...p, [k]: v } : p)) });
   const setPay = (k) => (e) => setF({ ...f, platformPay: { ...f.platformPay, [k]: e.target.value } });
-  const save = async (e) => { e.preventDefault(); try { const r = await adminApi.savePlans(f); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
+  const save = async (e) => { e.preventDefault(); if (!(await confirm('บันทึกแพ็กเกจและบัญชีรับเงิน?\nมีผลกับลูกค้าทุกที่พักทันที', { ok: 'บันทึก' }))) return; try { const r = await adminApi.savePlans(f); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
   return (
     <form className="stack" onSubmit={save} style={{ maxWidth: 760 }}>
       <h1 className="ph1">แพ็กเกจและบัญชีรับเงิน</h1>
