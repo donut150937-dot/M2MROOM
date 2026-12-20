@@ -11,7 +11,7 @@ import PayMethods, { hasPay } from '../../components/PayMethods.jsx';
 import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
 
 let releaseTimer = null, keepHold = false;
-import { th, thShort, money, WD, parse, kdBreak } from '../../utils/format.js';
+import { th, thShort, money, WD, parse, kdBreak, termsList } from '../../utils/format.js';
 
 export default function SiteBook() {
   const { site } = useOutletContext();
@@ -241,7 +241,12 @@ export default function SiteBook() {
           <div className="kv" style={{ fontSize: 19, fontWeight: 700 }}><span>ยอดรวม</span><span>{money(quote.total)}</span></div>
           {kd.online > 0 && <KV k={kd.label + ' (ได้คืน)'}>{money(kd.online)}</KV>}
           {(s.depositPct < 100 || kd.online > 0) && <><KV k="ชำระตอนนี้"><b>{money(quote.payNow)}</b></KV>{quote.payAtHotel > 0 && <KV k="ชำระที่ที่พัก">{money(quote.payAtHotel)}</KV>}</>}
-          <p className="muted sm">{canCancel}{s.terms && ' · ' + s.terms}</p>
+          <div className="sm" style={{ background: 'var(--soft)', borderRadius: 10, padding: '10px 12px' }}>
+            <b style={{ display: 'block', marginBottom: 4 }}>เงื่อนไขการจอง</b>
+            <ol style={{ margin: 0, paddingLeft: 20, display: 'grid', gap: 4, lineHeight: 1.55, color: 'var(--muted)' }}>
+              {[canCancel, ...termsList(s.terms)].map((t, i) => <li key={i}>{t}</li>)}
+            </ol>
+          </div>
           <Check label="ยอมรับเงื่อนไขการจอง" checked={f.accept} onChange={set('accept')} required />
           <button className="btn block" style={{ minHeight: 50 }} disabled={busy}>ยืนยันการจอง {quote.lines.length} ห้อง</button>
         </aside>

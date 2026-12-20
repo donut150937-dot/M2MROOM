@@ -59,3 +59,19 @@ export function thaiIdOk(v) {
   let s = 0; for (let i = 0; i < 12; i++) s += (+d[i]) * (13 - i);
   return (11 - (s % 11)) % 10 === +d[12];
 }
+
+// เงื่อนไขการจองที่ที่พักพิมพ์เอง → รายการข้อ ๆ
+// แยกตามบรรทัด (หรือ " - " ถ้าพิมพ์ต่อกันบรรทัดเดียว) · ตัดเครื่องหมายนำหน้า (- • * 1. 1)) · ตัดหัวข้อลอย ๆ เช่น "เงื่อนไขเพิ่มเติม"
+export function termsList(text) {
+  const raw = String(text || '').replace(/\r/g, '');
+  const parts = raw.includes('\n') ? raw.split('\n') : raw.split(/\s+[-•]\s+/);
+  const out = [];
+  for (const p of parts) {
+    const bullet = /^\s*([-•*▪●]|\d{1,2}[.)])\s*/.test(p);
+    const t = p.replace(/^\s*([-•*▪●]|\d{1,2}[.)])\s*/, '').trim();
+    if (!t) continue;
+    if (!bullet && (/^เงื่อนไข(เพิ่มเติม|การจอง|การเข้าพัก)?\s*:?$/.test(t) || /[:：]$/.test(t))) continue; // หัวข้อ ไม่ใช่ข้อเงื่อนไข
+    out.push(t);
+  }
+  return out;
+}
