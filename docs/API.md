@@ -139,3 +139,4 @@
 - ตอนส่งออก แปลงเป็น URL `GET /api/public/photos/:id` (สลิป = `Cache-Control: private` · รูปห้อง/โลโก้ = cache ที่ CDN ได้ 1 ปี)
 - `loadCtx` (ห้องว่าง · ถูกเรียกแทบทุกคำขอ) ไม่ดึง slip / pays / docs / hist / keyDep / taxReq / notify
 - ย้ายสลิปเก่า: `node scripts/migrate-slips.js` (ดูอย่างเดียว) · `--apply` (ย้ายจริง รันซ้ำได้) · ฐานข้อมูลจริง: `npm run remote:run -- scripts/migrate-slips.js --apply`
+- รูปบัตร/พาสปอร์ต: รายละเอียดการจองส่ง `idPhotos[].src` เป็นลิงก์ `GET /api/public/idphotos/:id/:sig` (ไม่ฝังรูป) · `sig` = HMAC ของ id ด้วย `JWT_SECRET` (ผิด = 404) · `Cache-Control: private` 1 ปี · เปลี่ยน `JWT_SECRET` = ลิงก์เดิมใช้ไม่ได้ แต่เปิดการจองใหม่ได้ลิงก์ใหม่

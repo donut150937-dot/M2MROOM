@@ -11,6 +11,7 @@ import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
+import { idPhotoSigOk } from '../services/idphotos.js';
 
 const r = Router();
 
@@ -64,6 +65,16 @@ r.get('/photos/:id', ah(async (req, res) => {
   // รูปห้อง/โลโก้: ให้ CDN ของ Vercel เก็บ cache ด้วย (s-maxage) จะได้ไม่ดึงจากฐานข้อมูลซ้ำ · สลิป (s_) เก็บเฉพาะในเบราว์เซอร์
   const cc = p.id.startsWith('s_') ? 'private, max-age=31536000, immutable' : 'public, max-age=31536000, s-maxage=31536000, immutable';
   res.set({ 'Content-Type': p.mime, 'Cache-Control': cc, 'X-Content-Type-Options': 'nosniff' });
+  res.send(Buffer.from(p.data));
+}));
+
+// รูปบัตร/พาสปอร์ต — เปิดได้เฉพาะลิงก์ที่มีลายเซ็นจากหน้ารายละเอียดการจองของพนักงาน · cache เฉพาะในเบราว์เซอร์ (private)
+r.get('/idphotos/:id/:sig', ah(async (req, res) => {
+  const id = String(req.params.id);
+  if (!idPhotoSigOk(id, req.params.sig)) throw notFound('ไม่พบรูป');
+  const p = await prisma.idPhoto.findUnique({ where: { id }, select: { mime: true, data: true } });
+  if (!p) throw notFound('ไม่พบรูป');
+  res.set({ 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
   res.send(Buffer.from(p.data));
 }));
 
