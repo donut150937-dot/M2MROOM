@@ -17,6 +17,31 @@ function AccLine({ acc, toast }) {
   return <span>{accText(acc)} <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => copyText(acc.no, toast)}>คัดลอกเลขบัญชี</button></span>;
 }
 
+// กล่องบัญชีโอนคืนเงินประกัน: ธนาคาร / เลขบัญชี / ชื่อบัญชี แยกช่องอ่านง่าย + ยอดที่ต้องโอน
+function RefundAccBox({ acc, amount, label, toast }) {
+  const cell = (k, v, extra) => (
+    <div style={{ minWidth: 0 }}>
+      <div className="muted sm">{k}</div>
+      <div style={{ fontSize: 18, fontWeight: 700, overflowWrap: 'anywhere' }}>{v}{extra}</div>
+    </div>
+  );
+  return (
+    <div className="box stack-sm" style={{ background: 'var(--tint)', borderColor: 'var(--brand)' }}>
+      <div className="row between" style={{ gap: 8 }}>
+        <b>โอนคืน{label} เข้าบัญชีลูกค้า</b>
+        {amount > 0 && <span>ยอดโอน <b style={{ fontSize: 18, color: 'var(--brand)' }}>{money(amount)}</b></span>}
+      </div>
+      {acc ? (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12 }}>
+          {cell('ธนาคาร', acc.bank)}
+          {cell(acc.bank === 'พร้อมเพย์' ? 'เบอร์ / เลขพร้อมเพย์' : 'เลขบัญชี', acc.no, <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 6px', marginLeft: 4, fontSize: 13, fontWeight: 400, textDecoration: 'underline' }} onClick={() => copyText(acc.no, toast)}>คัดลอก</button>)}
+          {cell('ชื่อบัญชี', acc.name)}
+        </div>
+      ) : <span style={{ color: '#A35A00', fontWeight: 600 }}>! ลูกค้ายังไม่ให้บัญชี — เพิ่มได้ที่แท็บ{label} (ปุ่ม “+ เพิ่มบัญชี”)</span>}
+    </div>
+  );
+}
+
 const PAY_METHODS = [['cash', 'เงินสด'], ['transfer', 'โอนเงิน'], ['card', 'บัตร']];
 // แนบสลิปเมื่อรับเงินแบบโอน (ไม่บังคับ) — เก็บไว้กับรายการรับชำระ
 export const PaySlip = ({ method, value, onChange }) => (method === 'transfer' ? <SlipInput value={value} onChange={onChange} label="แนบสลิปการโอน (ไม่บังคับ)" /> : null);
@@ -388,8 +413,8 @@ function CheckoutForm({ b, onDone, busy }) {
           <Field label="เหตุผลที่หัก (ถ้ามี)" value={f.reason} onChange={set('reason')} />
         </div>}
         {f.refund && <Radios name="rm" value={f.refundMethod} onChange={set('refundMethod')} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
+        {f.refund && f.refundMethod === 'transfer' && <RefundAccBox acc={kd.refundAcc} amount={kd.amount - (+f.deduct || 0)} label={kd.label} toast={toast} />}
         {f.refund && f.refundMethod === 'transfer' && kd.amount - (+f.deduct || 0) > 0 && <SlipInput value={f.refundSlip} onChange={(v) => setF((o) => ({ ...o, refundSlip: v }))} label="แนบสลิปโอนคืน (บังคับ)" />}
-        {f.refund && f.refundMethod === 'transfer' && <div className="sm">โอนคืนเข้า: {kd.refundAcc ? accText(kd.refundAcc) : <span className="muted">ยังไม่มีบัญชี — เพิ่มได้ที่แท็บ{kd.label}</span>}</div>}
       </>}
       <button className={'btn' + (early ? ' danger fill' : '')} style={{ justifySelf: 'start' }} disabled={busy}>{early ? 'เช็คเอาท์ก่อนเวลา' : 'ยืนยันเช็คเอาท์'}</button>
     </form>
@@ -666,7 +691,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
               {refund.forfeit && <Field label="หมายเหตุถึงลูกค้า" value={refund.note} onChange={(e) => setRefund({ ...refund, note: e.target.value })} />}
             </div>
             {!refund.forfeit && <Radios name="rfm" value={refund.method} onChange={(v) => setRefund({ ...refund, method: v })} options={[['cash', 'เงินสด'], ['transfer', 'โอนคืน']]} />}
-            {!refund.forfeit && refund.method === 'transfer' && <div className="sm">โอนคืนเข้า: <AccLine acc={kd.refundAcc} toast={toast} /></div>}
+            {!refund.forfeit && refund.method === 'transfer' && <RefundAccBox acc={kd.refundAcc} amount={kd.amount - (+refund.deduct || 0)} label={kd.label} toast={toast} />}
             {!refund.forfeit && refund.method === 'transfer' && kd.amount - (+refund.deduct || 0) > 0 && <SlipInput value={refund.slip} onChange={(v) => setRefund((o) => ({ ...o, slip: v }))} label="แนบสลิปโอนคืน (บังคับ)" />}
             <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกผลเงินประกัน</button>
           </form>
