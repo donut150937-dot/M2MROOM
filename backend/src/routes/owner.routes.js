@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
-import { prisma } from '../db.js';
+import { prisma, jsonPath } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow, bookDay } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS, GUEST_ID_MODES } from '../lib/defaults.js';
@@ -30,6 +30,8 @@ const requireActive = ah(async (req, _res, next) => {
   next();
 });
 const admin = requirePerm('admin');
+// คอลัมน์ที่หน้ารายการ/ภาพรวมไม่ใช้ (หนัก) — ไม่ต้องดึงจากฐานข้อมูล
+const LIST_OMIT = { docs: true, notify: true, taxReq: true };
 
 // ---------- ภาพรวมบัญชี (ใช้สร้างเมนู) ----------
 r.get('/overview', ah(async (req, res) => {
@@ -48,43 +50,56 @@ r.get('/overview', ah(async (req, res) => {
 r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t), d = today();
   const m = isMonth(req.query.month) ? req.query.month : d.slice(0, 7);
-  const ctx = await loadCtx(prisma, t.id);
-  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  // ดึงเฉพาะที่ใช้ (ไม่ดึงการจองทั้งหมดตั้งแต่เริ่มใช้ระบบ — ข้อมูลจะโตทุกเดือน): ห้องคืนนี้ · เข้า/ออกวันนี้ · นับตามสถานะ · รอคืนเงินประกัน · ยอดขาย 6 เดือน
+  const lw = lateWindow(s.lateUntil), yday = addDays(d, -1), W = { tenantId: t.id };
+  const showRev = can(req.user, 'revenue'), months = [...Array(6)].map((_, k) => monthShift(m, k - 5));
+  const [ctx, near, byStatus, held, sales] = await Promise.all([
+    loadCtx(prisma, t.id, { from: d, to: addDays(d, 1) }),
+    prisma.booking.findMany({
+      where: { ...W, OR: [{ checkin: { in: [yday, d] }, status: { in: ['confirmed', 'paid_review', 'pending_payment'] } }, { checkout: d, status: 'checked_in' }] },
+      include: { items: { orderBy: { sort: 'asc' } } }, omit: LIST_OMIT,
+    }),
+    prisma.booking.groupBy({ by: ['status'], where: W, _count: { _all: true } }),
+    prisma.booking.findMany({ where: { ...W, status: { in: ['checked_out', 'cancelled'] }, keyDep: { path: jsonPath('status'), equals: 'held' } }, select: { status: true, noRefund: true, keyDep: true } }),
+    showRev ? prisma.booking.findMany({
+      where: { ...W, checkin: { gte: months[0] + '-01', lt: monthShift(m, 1) + '-01' } },
+      select: { status: true, total: true, noRefund: true, pays: true, checkin: true, checkout: true, items: { select: { id: true } } },
+    }) : [],
+  ]);
+  const nOf = (st) => byStatus.find((x) => x.status === st)?._count._all || 0;
   const ser = (b) => serializeBooking(ctx, b);
   // เช็คอินวันนี้ รวมแขกคืนเมื่อวานที่ยังไม่มาถึง ถ้า (1) ยังอยู่ในช่วงจองข้ามคืน หรือ (2) จองหลังเที่ยงคืน (จองคืนของเมื่อวานไว้)
-  const lw = lateWindow(s.lateUntil), yday = addDays(d, -1);
-  const arrivals = all.filter((b) => (b.checkin === d || (b.checkin === yday && (lw || b.createdAt > b.checkin))) && ['confirmed', 'paid_review', 'pending_payment'].includes(b.status));
-  const departures = all.filter((b) => b.checkout === d && b.status === 'checked_in');
+  const arrivals = near.filter((b) => (b.checkin === d || (b.checkin === yday && (lw || b.createdAt > b.checkin))) && ['confirmed', 'paid_review', 'pending_payment'].includes(b.status));
+  const departures = near.filter((b) => b.checkout === d && b.status === 'checked_in');
   const act = ctx.roomTypes.filter((x) => x.active);
   const roomsTotal = act.reduce((a, x) => a + rc(ctx, x), 0), occupied = act.reduce((a, x) => a + bookedOn(ctx, x.id, d), 0);
-  const refund = all.filter(needRefund);
+  const refund = held.filter(needRefund);
   const out = {
     today: d, lateNight: lw,
     arrivals: arrivals.map(ser), departures: departures.map(ser),
-    inHouse: all.filter((b) => b.status === 'checked_in').length,
+    inHouse: nOf('checked_in'),
     occupied, roomsTotal,
-    review: all.filter((b) => b.status === 'paid_review').length,
-    unpaid: all.filter((b) => b.status === 'pending_payment').length,
+    review: nOf('paid_review'),
+    unpaid: nOf('pending_payment'),
     refundCount: refund.length, refundAmount: refund.reduce((a, b) => a + b.keyDep.amount, 0),
     todo: [
       { done: ctx.roomTypes.length > 0 && ctx.rooms.length > 0, text: 'สร้างหมวดหมู่ห้อง เพิ่มเลขห้อง และตั้งราคา', to: '/app/rooms' },
       { done: !!(payOf(s).promptpay || payOf(s).bankAcc), text: 'ตั้งค่าบัญชีรับเงินจากแขก', to: '/app/settings?tab=payment' },
       { done: !!(s.phone && s.address), text: 'กรอกที่อยู่และเบอร์ติดต่อ', to: '/app/settings' },
-      { done: all.length > 0, text: 'แชร์ลิงก์เว็บจองและรับการจองแรก', to: '/h/' + t.slug },
+      { done: byStatus.length > 0, text: 'แชร์ลิงก์เว็บจองและรับการจองแรก', to: '/h/' + t.slug },
     ],
     inbox: (t.inbox || []).slice(0, 4),
   };
-  if (can(req.user, 'revenue')) {
+  if (showRev) {
     const paidSt = ['confirmed', 'checked_in', 'checked_out'];
-    const inM = all.filter((b) => isSale(b) && b.checkin.slice(0, 7) === m); // รวมยกเลิกแบบไม่คืนเงิน (เงินที่เก็บไว้)
-    const months = [...Array(6)].map((_, k) => monthShift(m, k - 5));
+    const inM = sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === m); // รวมยกเลิกแบบไม่คืนเงิน (เงินที่เก็บไว้)
     out.revenue = {
       month: m,
       total: inM.reduce((a, b) => a + saleOf(b), 0),
       bookings: inM.length,
       roomNights: inM.filter((b) => paidSt.includes(b.status)).reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
-      pending: all.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
-      series: months.map((x) => ({ month: x, total: all.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
+      pending: sales.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
+      series: months.map((x) => ({ month: x, total: sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
     };
   }
   res.json(out);
@@ -167,13 +182,18 @@ r.get('/bookings', requireActive, requirePerm('bookings_view'), ah(async (req, r
   const t = req.tenant, q = req.query, d = today();
   const f = str(q.f || 'all', 20), view = ['day', 'month'].includes(q.view) ? q.view : 'all';
   const day = isDate(q.d) ? q.d : d, mon = isMonth(q.m) ? q.m : d.slice(0, 7), search = str(q.q, 80).toLowerCase();
-  const ctx = await loadCtx(prisma, t.id);
-  const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
-  const inPeriod = (b) => (view === 'day' ? b.checkin <= day && day <= b.checkout
-    : view === 'month' ? b.checkin.slice(0, 7) <= mon && mon <= addDays(b.checkout, -1).slice(0, 7) : true);
+  // ช่วงที่เลือกกรองในฐานข้อมูล · ขั้นแรกดึงแค่คอลัมน์เล็ก ๆ (นับ/ค้นหา/เรียง) แล้วค่อยดึงข้อมูลเต็มเฉพาะ 20 รายการของหน้านั้น
+  const where = { tenantId: t.id, ...(view === 'day' ? { checkin: { lte: day }, checkout: { gte: day } }
+    : view === 'month' ? { checkin: { lt: monthShift(mon, 1) + '-01' }, checkout: { gt: mon + '-01' } } : {}) };
+  const [ctx, rows, heldIds] = await Promise.all([
+    loadCtx(prisma, t.id, { from: d, to: d }), // ใช้แค่ชื่อหมวด/เลขห้อง
+    prisma.booking.findMany({ where, orderBy: [{ createdTs: 'asc' }, { id: 'asc' }], select: { id: true, code: true, name: true, phone: true, status: true, checkin: true, noRefund: true, items: { select: { roomId: true } } } }),
+    prisma.booking.findMany({ where: { ...where, keyDep: { path: jsonPath('status'), equals: 'held' } }, select: { id: true } }).then((x) => new Set(x.map((y) => y.id))),
+  ]);
+  const nr = (b) => needRefund({ ...b, keyDep: heldIds.has(b.id) ? { status: 'held' } : null });
   const roomsTxt = (b) => b.items.map((i) => roomNo(ctx, i.roomId)).join(', ');
-  const base = all.filter(inPeriod).filter((b) => !search || (b.name + b.code + b.phone + roomsTxt(b)).toLowerCase().includes(search));
-  const counts = { all: base.length, refund: base.filter(needRefund).length };
+  const base = rows.filter((b) => !search || (b.name + b.code + b.phone + roomsTxt(b)).toLowerCase().includes(search));
+  const counts = { all: base.length, refund: base.filter(nr).length };
   for (const k of Object.keys(BK)) counts[k] = base.filter((b) => b.status === k).length;
   // เรียง: เข้าพักอยู่ → ใกล้ถึงวันเข้าพัก → เลยกำหนด → ที่ผ่านไปแล้ว (ล่าสุดก่อน)
   const rank = (b) => {
@@ -182,12 +202,15 @@ r.get('/bookings', requireActive, requirePerm('bookings_view'), ah(async (req, r
     if (['checked_out', 'cancelled'].includes(b.status)) return [3, -dd];
     return dd >= 0 ? [1, dd] : [2, -dd];
   };
-  const list = base.filter((b) => f === 'all' || (f === 'refund' ? needRefund(b) : b.status === f))
+  const list = base.filter((b) => f === 'all' || (f === 'refund' ? nr(b) : b.status === f))
     .sort((a, b) => { const x = rank(a), y = rank(b); return x[0] - y[0] || x[1] - y[1]; });
   const pages = Math.max(1, Math.ceil(list.length / PAGE)), p = Math.min(Math.max(1, int(q.p, 1)), pages);
+  const ids = list.slice((p - 1) * PAGE, p * PAGE).map((b) => b.id);
+  const full = await prisma.booking.findMany({ where: { id: { in: ids } }, include: { items: { orderBy: { sort: 'asc' } } }, omit: LIST_OMIT });
+  const byId = new Map(full.map((b) => [b.id, b]));
   res.json({
     counts, total: list.length, page: p, pages, pageSize: PAGE, view, day, month: mon, today: d,
-    items: list.slice((p - 1) * PAGE, p * PAGE).map((b) => serializeBooking(ctx, b)),
+    items: ids.map((id) => byId.get(id)).filter(Boolean).map((b) => serializeBooking(ctx, b)),
   });
 }));
 

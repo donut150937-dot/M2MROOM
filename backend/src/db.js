@@ -4,6 +4,10 @@ import { externalizeSlips } from './services/slips.js';
 // ใช้ PrismaClient ตัวเดียวทั้งแอป
 const base = new PrismaClient();
 
+// กรองตามค่าในคอลัมน์ JSON (เช่น keyDep.status) — PostgreSQL ใช้ path แบบ array · SQLite ใช้ '$.key'
+const isPg = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL || '');
+export const jsonPath = (key) => (isPg ? [key] : '$.' + key);
+
 // ทุกครั้งที่สร้าง/แก้การจอง: สลิปที่เป็นรูป (data URL) ย้ายไปเก็บในตาราง Photo อัตโนมัติ
 // (ครอบคลุมทุกเส้นทาง รวมถึงใน $transaction) · ดู services/slips.js
 export const prisma = base.$extends({

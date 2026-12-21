@@ -139,4 +139,5 @@
 - ตอนส่งออก แปลงเป็น URL `GET /api/public/photos/:id` (สลิป = `Cache-Control: private` · รูปห้อง/โลโก้ = cache ที่ CDN ได้ 1 ปี)
 - `loadCtx` (ห้องว่าง · ถูกเรียกแทบทุกคำขอ) ไม่ดึง slip / pays / docs / hist / keyDep / taxReq / notify
 - ย้ายสลิปเก่า: `node scripts/migrate-slips.js` (ดูอย่างเดียว) · `--apply` (ย้ายจริง รันซ้ำได้) · ฐานข้อมูลจริง: `npm run remote:run -- scripts/migrate-slips.js --apply`
+- `GET /dashboard` และ `GET /bookings` ไม่ดึงการจองทั้งหมดแล้ว: ภาพรวม = เข้า/ออกวันนี้ + นับตามสถานะ (groupBy) + รอคืนเงินประกัน (กรอง `keyDep.status` ในฐานข้อมูล ด้วย `jsonPath()` ใน `db.js`) + ยอดขาย 6 เดือน · รายการ = กรองช่วงวัน/เดือนในฐานข้อมูล ดึงคอลัมน์เล็กเพื่อนับ/ค้นหา/เรียง แล้วดึงเต็มเฉพาะ 20 รายการของหน้านั้น (ไม่ดึง docs / notify / taxReq)
 - รูปบัตร/พาสปอร์ต: รายละเอียดการจองส่ง `idPhotos[].src` เป็นลิงก์ `GET /api/public/idphotos/:id/:sig` (ไม่ฝังรูป) · `sig` = HMAC ของ id ด้วย `JWT_SECRET` (ผิด = 404) · `Cache-Control: private` 1 ปี · เปลี่ยน `JWT_SECRET` = ลิงก์เดิมใช้ไม่ได้ แต่เปิดการจองใหม่ได้ลิงก์ใหม่
