@@ -67,7 +67,8 @@
 | PUT | `/bookings/:id/docs/:no` | docs | แก้เอกสารที่ออกแล้ว `{vat, buyer, preview?}` · เลขที่/วันที่/ประเภทคงเดิม · บันทึกประวัติสิ่งที่แก้ · `preview:true` คืน `{preview, changes}` |
 | GET | `/docs?view=day&d=` · `view=month&m=` · `view=all` | docs | เอกสารทั้งหมดตามวันที่ออก (ข้อมูลครบสำหรับรวมเป็น PDF) |
 | POST | `/bookings/:id/slip` | payments | แนบสลิปแทนลูกค้า `{slip}` เฉพาะการจองที่รอชำระ/รอตรวจ → สถานะรอตรวจสลิป |
-| POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน |
+| POST | `/bookings/:id/deposit/refund` | deposit | คืน/ไม่คืนเงินประกัน · `{method, deduct, reason, slip}` · โอนคืน (ยอดคืน > 0) ต้องมี `slip` → เก็บใน `keyDep.refund.slip` · เช็คเอาท์ส่ง `refundSlip` แทน |
+| POST | `/bookings/:id/deposit/refund-slip` | deposit | `{slip}` แนบ/เปลี่ยนสลิปโอนคืนภายหลัง (เฉพาะที่โอนคืนแล้ว) · รายการ/ภาพรวมไม่ส่งรูปสลิป (`hasSlip: true`) |
 | PUT | `/bookings/:id/refund-acc` | bookings_manage | เพิ่ม/แก้บัญชีโอนคืนเงินประกัน `{bank,no,name}` (ว่างทั้งหมด = ลบ) · Walk-in ส่ง `refundAcc` ได้ (ไม่บังคับ) |
 | POST | `/bookings/:id/id-photos` | bookings_manage | เพิ่มรูปบัตร/พาสปอร์ต `{photo: dataUrl}` (JPG/PNG/WEBP · สูงสุด 4 รูปต่อการจอง) · รายละเอียดการจองส่ง `idPhotos:[{id,src,by,at}]` เฉพาะพนักงาน |
 | DELETE | `/bookings/:id/id-photos/:pid` | bookings_manage | ลบรูปบัตร |

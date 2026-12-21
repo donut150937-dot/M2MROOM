@@ -55,6 +55,9 @@ export default function Dashboard() {
       <span className="dlh"><b className="dln">{b.name}</b><BkPill status={b.status} /></span>
       <span className="rnos">{b.items.map((i) => <span key={i.id} className="rno">{i.roomNo}</span>)}</span>
       <span className="muted sm">{b.items.length > 1 ? b.items.length + ' ห้อง · ' : ''}{typesTxt(b)} · {b.guests} ท่าน · {kind === 'in' ? `เข้า ${thShort(b.checkin)} · ${b.nights} คืน` : `${b.nights} คืน · ออก ${thShort(b.checkout)}`}</span>
+      {b.keyDep?.amount > 0 && ['none', 'held'].includes(b.keyDep.status) && (b.keyDep.refundAcc
+        ? <span className="sm" style={{ color: 'var(--brand)', fontWeight: 600 }}>✓ มีบัญชีคืน{b.keyDep.label}แล้ว</span>
+        : <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>! ยังไม่มีบัญชีคืน{b.keyDep.label}</span>)}
       {b.dueAll > 0 && <span className="dld"><span className="pill st-ending">ค้างชำระ {money(b.dueAll)}</span>{b.kdDue > 0 && <span className="muted sm">{dueBreak(b)}</span>}</span>}
     </button>
   )} />;

@@ -700,7 +700,8 @@ r.post('/bookings/:id/checkout', requireActive, requirePerm('bookings_manage'), 
   if (keyDep?.status === 'held' && d.refund && can(req.user, 'deposit')) {
     const deduct = Math.min(keyDep.amount, Math.max(0, int(d.deduct)));
     if (deduct && !str(d.reason)) throw bad('ระบุเหตุผลที่หักเงินประกัน');
-    keyDep = { ...keyDep, status: 'refunded', refund: { amount: keyDep.amount - deduct, deduct, reason: str(d.reason), method: PM[d.refundMethod] ? d.refundMethod : 'cash', at: today(), by: req.user.name } };
+    const method = PM[d.refundMethod] ? d.refundMethod : 'cash', slip = refundSlip(method, keyDep.amount - deduct, d.refundSlip);
+    keyDep = { ...keyDep, status: 'refunded', refund: { amount: keyDep.amount - deduct, deduct, reason: str(d.reason), method, ...(slip ? { slip } : {}), at: today(), by: req.user.name } };
     extra = ` · คืน${keyDep.label} ${money(keyDep.refund.amount)}`;
   }
   // เช็คเอาท์ก่อนวันออก: ย้ายวันออกเป็นวันนี้ → ห้องว่างทันที (ขายคืนนี้ได้) · ค่าห้องไม่เปลี่ยน · เก็บวันออกเดิมไว้ในประวัติ
@@ -741,6 +742,16 @@ r.put('/bookings/:id/refund-acc', requireActive, requirePerm('bookings_manage'),
   res.json({ message: acc ? 'บันทึกบัญชีโอนคืนแล้ว' : 'ลบบัญชีโอนคืนแล้ว', booking: await detail(req, upd) });
 }));
 
+// แนบ / เปลี่ยนสลิปโอนคืนเงินประกัน ภายหลัง (เช่น รายการที่คืนไปก่อนมีระบบแนบสลิป)
+r.post('/bookings/:id/deposit/refund-slip', requireActive, requirePerm('deposit'), ah(async (req, res) => {
+  const b = await getBooking(req), kd = b.keyDep, slip = slipOf(req.body?.slip);
+  if (!kd || kd.status !== 'refunded' || kd.refund?.method !== 'transfer') throw bad('แนบสลิปได้เฉพาะเงินประกันที่โอนคืนแล้ว');
+  if (!slip) throw bad('กรุณาแนบรูปสลิป');
+  const had = !!kd.refund.slip;
+  const upd = await save(b, { keyDep: { ...kd, refund: { ...kd.refund, slip } }, hist: histAdd(b, req.user, (had ? 'เปลี่ยน' : 'แนบ') + 'สลิปโอนคืน' + kd.label) });
+  res.json({ message: 'บันทึกสลิปโอนคืนแล้ว', booking: await detail(req, upd) });
+}));
+
 r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (!needRefund(b)) throw bad('ไม่มีเงินประกันที่ต้องคืน');
@@ -752,7 +763,8 @@ r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah
   } else {
     const deduct = Math.min(kd.amount, Math.max(0, int(d.deduct)));
     if (deduct && !str(d.reason)) throw bad('ระบุเหตุผลที่หักเงินประกัน');
-    keyDep = { ...kd, status: 'refunded', refund: { amount: kd.amount - deduct, deduct, reason: str(d.reason), method: PM[d.method] ? d.method : 'cash', at: today(), by: req.user.name } };
+    const method = PM[d.method] ? d.method : 'cash', slip = refundSlip(method, kd.amount - deduct, d.slip);
+    keyDep = { ...kd, status: 'refunded', refund: { amount: kd.amount - deduct, deduct, reason: str(d.reason), method, ...(slip ? { slip } : {}), at: today(), by: req.user.name } };
   }
   const upd = await save(b, { keyDep, hist: histAdd(b, req.user, keyDep.status === 'forfeited' ? `ไม่คืน${kd.label}: ${keyDep.refund.reason}` : `คืน${kd.label} ${money(keyDep.refund.amount)}`) });
   res.json({ message: 'บันทึกผลเงินประกันแล้ว', booking: await detail(req, upd) });
@@ -760,6 +772,12 @@ r.post('/bookings/:id/deposit/refund', requireActive, requirePerm('deposit'), ah
 
 // สลิปที่ Admin/พนักงานแนบแทนลูกค้า (รูปเท่านั้น)
 const slipOf = (v) => (isImageDataUrl(v) ? v : null);
+// คืนเงินประกันแบบโอน: ต้องแนบสลิปการโอนคืนทุกครั้ง (เงินสด / คืน 0 บาท ไม่ต้อง)
+function refundSlip(method, amount, v) {
+  const slip = slipOf(v);
+  if (method === 'transfer' && amount > 0 && !slip) throw bad('แนบสลิปการโอนคืนเงินประกันก่อนบันทึก');
+  return method === 'transfer' ? slip : null;
+}
 
 // แนบสลิปแทนลูกค้า (เช่น ลูกค้าส่งสลิปมาทาง LINE/โทร) → การจองที่รอชำระจะไปรอตรวจสลิป แล้วกด "ยืนยัน" ตามปกติ
 r.post('/bookings/:id/slip', requireActive, requirePerm('payments'), ah(async (req, res) => {

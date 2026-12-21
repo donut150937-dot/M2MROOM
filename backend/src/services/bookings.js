@@ -102,7 +102,11 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     ...(b.status === 'cancelled' && !b.noRefund && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
     noRefund: !!b.noRefund, // ยกเลิกแบบไม่คืนเงิน
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
-    keyDep: !full && b.keyDep?.collect?.slip ? { ...b.keyDep, collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : b.keyDep,
+    keyDep: full || !b.keyDep ? b.keyDep : { // รายการ: ไม่ส่งรูปสลิป (รับ/คืนเงินประกัน) ให้เบา
+      ...b.keyDep,
+      ...(b.keyDep.collect?.slip ? { collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : {}),
+      ...(b.keyDep.refund?.slip ? { refund: { ...b.keyDep.refund, slip: undefined, hasSlip: true } } : {}),
+    },
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
     needRefund: needRefund(b), items, hasSlip: !!b.slip,
     earlyOut: (b.hist || []).find((h) => h.early)?.early || null, // เช็คเอาท์ก่อนเวลา: วันออกเดิม
