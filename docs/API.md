@@ -133,3 +133,9 @@
 - การจองที่ `createdAt > checkin` ได้ `lateIn: true` · ข้อความถึงลูกค้า (อีเมล/LINE/หน้าการจอง) แสดง "เข้าพักได้ทันที" แทนเวลาเช็คอิน
 - แดชบอร์ด "เช็คอินวันนี้" รวมแขกคืนเมื่อวานที่ยังไม่มาถึง ระหว่างช่วงจองข้ามคืน และแขกที่จองหลังเที่ยงคืนตลอดวัน
 - ทดสอบในเครื่อง: ใส่ `FAKE_NOW=2026-12-13T01:30` ใน `backend/.env` (ไม่มีผลเมื่อ `NODE_ENV=production`)
+
+## การเก็บรูปสลิป (ลดข้อมูลที่ดึงจากฐานข้อมูล)
+- ส่งสลิปเข้ามาเป็น data URL เหมือนเดิม · ตอนบันทึกการจอง (`db.js` → `services/slips.js`) รูป JPG/PNG/WEBP ถูกย้ายไปเก็บในตาราง `Photo` (id สุ่ม ขึ้นต้น `s_`) และในแถวการจองเก็บแค่ `photo:<id>` ทุกช่อง: `slip` · `pays[].slip` · `keyDep.collect.slip` · `keyDep.refund.slip`
+- ตอนส่งออก แปลงเป็น URL `GET /api/public/photos/:id` (สลิป = `Cache-Control: private` · รูปห้อง/โลโก้ = cache ที่ CDN ได้ 1 ปี)
+- `loadCtx` (ห้องว่าง · ถูกเรียกแทบทุกคำขอ) ไม่ดึง slip / pays / docs / hist / keyDep / taxReq / notify
+- ย้ายสลิปเก่า: `node scripts/migrate-slips.js` (ดูอย่างเดียว) · `--apply` (ย้ายจริง รันซ้ำได้) · ฐานข้อมูลจริง: `npm run remote:run -- scripts/migrate-slips.js --apply`

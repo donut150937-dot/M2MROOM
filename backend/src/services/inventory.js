@@ -23,6 +23,8 @@ export async function loadCtx(prisma, tenantId, opts = {}) {
         ...(from && to ? { checkin: { lt: to }, checkout: { gt: from } } : {}),
       },
       include: { items: { orderBy: { sort: 'asc' } } },
+      // ใช้แค่วันที่/สถานะ/ห้อง/ชื่อผู้จอง · ไม่ดึงสลิป ประวัติ เอกสาร (หนักมาก และถูกเรียกแทบทุกคำขอ)
+      omit: { slip: true, pays: true, docs: true, hist: true, keyDep: true, taxReq: true, notify: true },
     }),
     prisma.block.findMany({ where: { tenantId, ...dateFilter } }),
     prisma.priceOverride.findMany({ where: { tenantId, ...dateFilter } }),

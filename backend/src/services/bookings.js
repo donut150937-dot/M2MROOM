@@ -2,6 +2,7 @@
 import { today, hhmm, diffDays, money } from '../lib/dates.js';
 import { uid } from '../lib/ids.js';
 import { roomNo, typeName } from './inventory.js';
+import { slipUrl, paysOut, keyDepOut } from './slips.js';
 
 // ---------- เงินประกัน (มีได้หลายรายการ คิดต่อห้อง หรือต่อการจอง) ----------
 export function kdItems(s) { const k = s.keyDeposit; return k.enabled ? (k.items || []).filter((i) => i.enabled !== false && +i.amount > 0) : []; }
@@ -102,7 +103,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     ...(b.status === 'cancelled' && !b.noRefund && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
     noRefund: !!b.noRefund, // ยกเลิกแบบไม่คืนเงิน
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
-    keyDep: full || !b.keyDep ? b.keyDep : { // รายการ: ไม่ส่งรูปสลิป (รับ/คืนเงินประกัน) ให้เบา
+    keyDep: full || !b.keyDep ? keyDepOut(b.keyDep) : { // รายการ: ไม่ส่งรูปสลิป (รับ/คืนเงินประกัน) ให้เบา
       ...b.keyDep,
       ...(b.keyDep.collect?.slip ? { collect: { ...b.keyDep.collect, slip: undefined, hasSlip: true } } : {}),
       ...(b.keyDep.refund?.slip ? { refund: { ...b.keyDep.refund, slip: undefined, hasSlip: true } } : {}),
@@ -124,7 +125,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   }
   if (full) {
     Object.assign(out, {
-      note: b.note, slip: b.slip, pays: b.pays, hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
+      note: b.note, slip: slipUrl(b.slip), pays: paysOut(b.pays), hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
       idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation,
     });
   }

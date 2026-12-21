@@ -1,4 +1,22 @@
 import { PrismaClient } from '@prisma/client';
+import { externalizeSlips } from './services/slips.js';
 
 // ใช้ PrismaClient ตัวเดียวทั้งแอป
-export const prisma = new PrismaClient();
+const base = new PrismaClient();
+
+// ทุกครั้งที่สร้าง/แก้การจอง: สลิปที่เป็นรูป (data URL) ย้ายไปเก็บในตาราง Photo อัตโนมัติ
+// (ครอบคลุมทุกเส้นทาง รวมถึงใน $transaction) · ดู services/slips.js
+export const prisma = base.$extends({
+  query: {
+    booking: {
+      async create({ args, query }) {
+        args.data = await externalizeSlips(base, args.data, async () => args.data.tenantId || args.data.tenant?.connect?.id);
+        return query(args);
+      },
+      async update({ args, query }) {
+        args.data = await externalizeSlips(base, args.data, async () => (await base.booking.findUnique({ where: args.where, select: { tenantId: true } }))?.tenantId);
+        return query(args);
+      },
+    },
+  },
+});
