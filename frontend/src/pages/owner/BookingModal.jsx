@@ -194,20 +194,24 @@ function RoomsBox({ b, busy, run }) {
   );
 }
 
-// อยู่ต่อ: เพิ่มคืน · ห้องเดิมไม่ว่าง → เลือกห้องใหม่/หมวดใหม่ · รับชำระส่วนเพิ่ม + แนบสลิป · ใบเสร็จที่ออกแล้วปรับยอดตาม
+// อยู่ต่อ / เข้าพักเร็วขึ้น (ก่อนเช็คอินเท่านั้น): เพิ่มคืน · ห้องเดิมไม่ว่าง → เลือกห้องใหม่/หมวดใหม่ · รับชำระส่วนเพิ่ม + แนบสลิป · ใบเสร็จที่ออกแล้วปรับยอดตาม
 function ExtendForm({ b, busy, run, onClose }) {
   const { user } = useAuth();
   const confirm = useConfirm();
+  const canEarly = b.status !== 'checked_in';
+  const [early, setEarly] = useState(false); // true = ลูกค้าขอเข้าพักเร็วขึ้น (เพิ่มคืนก่อนวันเข้าเดิม)
   const [co, setCo] = useState(addDays(b.checkout, 1));
+  const [ci, setCi] = useState(addDays(b.checkin, -1));
+  const [notify, setNotify] = useState(true);
   const [picks, setPicks] = useState(b.items.map(() => ({}))); // { typeId, roomId, extra } ที่เลือกเอง
   const [pay, setPay] = useState({ on: false, amount: '', method: 'transfer', slip: null });
   const [pv, setPv] = useState(null), [err, setErr] = useState('');
   const body = (preview) => ({
-    checkout: co, preview,
+    ...(early ? { checkin: ci, notify } : { checkout: co }), preview,
     items: picks.map((p) => ({ typeId: p.typeId, roomId: p.roomId, extra: p.extra === '' || p.extra == null ? undefined : +p.extra })),
     ...(preview || !pay.on ? {} : { pay: { amount: +pay.amount || Math.min(pv?.addSum || 0, pv?.due || 0), method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null } }),
   });
-  const key = JSON.stringify([co, picks]);
+  const key = JSON.stringify([early, ci, co, picks]);
   useEffect(() => {
     let off = false; setErr('');
     const t = setTimeout(() => ownerApi.extendStay(b.id, body(true)).then((r) => !off && setPv(r)).catch((x) => !off && (setPv(null), setErr(x.message))), 250);
@@ -219,30 +223,39 @@ function ExtendForm({ b, busy, run, onClose }) {
   const ids = (pv?.items || []).map((it) => it.pick.roomId).filter(Boolean);
   const dup = ids.some((x, i) => ids.indexOf(x) !== i);
   const sel = { minHeight: 36, width: 'auto', maxWidth: '100%' };
+  const mode = (v) => { setEarly(v); setPicks(b.items.map(() => ({}))); setPv(null); };
+  const what = early ? `เข้าพักเร็วขึ้น +${pv?.add} คืน (เช็คอิน ${th(ci)})` : `อยู่ต่อ +${pv?.add} คืน ถึง ${th(co)}`;
   const submit = async (e) => {
     e.preventDefault();
-    if (!(await confirm(`ยืนยันอยู่ต่อ +${pv.add} คืน ถึง ${th(co)} · ค่าห้องเพิ่ม ${money(pv.addSum)}?`, { ok: 'ยืนยันอยู่ต่อ' }))) return;
+    if (!(await confirm(`ยืนยัน${what} · ค่าห้องเพิ่ม ${money(pv.addSum)}?`, { ok: early ? 'ยืนยันเพิ่มคืน' : 'ยืนยันอยู่ต่อ' }))) return;
     if (await run(() => ownerApi.extendStay(b.id, body(false)))) onClose();
   };
   return (
     <form className="box stack-sm" style={{ borderColor: 'var(--brand)' }} onSubmit={submit}>
-      <div className="row between"><b>อยู่ต่อ / เพิ่มคืน</b><button type="button" className="btn ghost sm" onClick={onClose}>ปิด</button></div>
-      <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+      <div className="row between"><b>{canEarly ? 'เพิ่มคืน' : 'อยู่ต่อ / เพิ่มคืน'}</b><button type="button" className="btn ghost sm" onClick={onClose}>ปิด</button></div>
+      {canEarly && <div className="seg" role="group" aria-label="เพิ่มคืนช่วงไหน">
+        <a href="#" className={!early ? 'on' : ''} onClick={(e) => { e.preventDefault(); mode(false); }}>อยู่ต่อ (หลังวันออก)</a>
+        <a href="#" className={early ? 'on' : ''} onClick={(e) => { e.preventDefault(); mode(true); }}>เข้าพักเร็วขึ้น (ก่อนวันเข้า)</a>
+      </div>}
+      {early ? <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <Field label={`เช็คอินใหม่ (เดิม ${th(b.checkin)} · วันออกเดิม ${th(b.checkout)})`} type="date" value={ci} min={b.today} max={addDays(b.checkin, -1)} onChange={(e) => e.target.value && setCi(e.target.value)} />
+        <div className="chips">{[1, 2, 3].map((n) => <button key={n} type="button" className={'chip' + (ci === addDays(b.checkin, -n) ? ' on' : '')} onClick={() => setCi(addDays(b.checkin, -n))}>มาก่อน {n} คืน</button>)}</div>
+      </div> : <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
         <Field label={`เช็คเอาท์ใหม่ (เดิม ${th(b.checkout)})`} type="date" value={co} min={addDays(b.checkout, 1)} onChange={(e) => e.target.value && setCo(e.target.value)} />
         <div className="chips">{[1, 2, 3, 7].map((n) => <button key={n} type="button" className={'chip' + (co === addDays(b.checkout, n) ? ' on' : '')} onClick={() => setCo(addDays(b.checkout, n))}>+{n} คืน</button>)}</div>
-      </div>
+      </div>}
       {err && <ErrorBox error={{ message: err }} />}
       {!pv && !err && <Loading />}
       {pv && <>
         <div className="tblw"><table className="tbl" style={{ background: 'transparent' }}>
-          <thead><tr><th>ห้อง</th><th>คืนที่เพิ่ม ({th(pv.oldCheckout)} – {th(pv.checkout)})</th><th style={{ textAlign: 'right' }}>ค่าห้องเพิ่ม</th></tr></thead>
+          <thead><tr><th>ห้อง</th><th>คืนที่เพิ่ม ({pv.before ? `${th(pv.checkin)} – ${th(pv.oldCheckin)}` : `${th(pv.oldCheckout)} – ${th(pv.checkout)}`})</th><th style={{ textAlign: 'right' }}>ค่าห้องเพิ่ม</th></tr></thead>
           <tbody>{pv.items.map((it, k) => {
             const p = picks[k], move = it.pick.roomId !== it.roomId || it.pick.typeId !== it.typeId;
             return (
               <tr key={it.id}>
                 <td><span className="rno">{it.roomNo}</span> <span className="muted sm">{it.typeName}</span></td>
                 <td>
-                  {it.sameFree && !move ? <span style={{ color: 'var(--brand)' }}>✓ ห้องเดิมว่าง พักต่อห้องเดิม</span>
+                  {it.sameFree && !move ? <span style={{ color: 'var(--brand)' }}>✓ ห้องเดิมว่าง {pv.before ? 'ใช้ห้องเดิม' : 'พักต่อห้องเดิม'}</span>
                     : !it.sameFree && <div className="sm" style={{ color: '#A35A00' }}>{it.roomId ? `ห้อง ${it.roomNo} ไม่ว่างคืนที่เพิ่ม` : 'ยังไม่ได้จัดห้อง'} · เลือกห้องใหม่</div>}
                   <div className="row" style={{ gap: 6, marginTop: 4 }}>
                     <select aria-label={'หมวดห้องสำหรับอยู่ต่อ รายการที่ ' + (k + 1)} style={sel} value={it.pick.typeId} onChange={(e) => setPick(k, { typeId: e.target.value, roomId: e.target.value === it.typeId && it.sameFree ? it.roomId : undefined, extra: '' })}>
@@ -267,11 +280,11 @@ function ExtendForm({ b, busy, run, onClose }) {
         {b.status === 'checked_in' && pv.items.some((it) => !it.sameFree) && <span className="muted sm">ระบบเก็บ 1 ห้องต่อการจอง ห้องใหม่จึงต้องว่างตั้งแต่ {th(pv.from)} (วันที่ย้าย) ถึง {th(pv.checkout)}</span>}
         {dup && <span className="sm" style={{ color: 'var(--danger)' }}>เลือกห้องซ้ำกัน</span>}
         <div className="box" style={{ background: 'var(--tint)' }}>
-          <KV k="เข้าพักใหม่">{th(b.checkin)} – {th(pv.checkout)} · {pv.nights} คืน (+{pv.add})</KV>
+          <KV k="เข้าพักใหม่">{th(pv.checkin)} – {th(pv.checkout)} · {pv.nights} คืน (+{pv.add})</KV>
           <KV k="ค่าห้องเพิ่ม"><b>{money(pv.addSum)}</b></KV>
           <KV k="ยอดรวม">{money(pv.oldTotal)} → <b>{money(pv.total)}</b></KV>
           <KV k="ชำระแล้ว">{money(pv.paid)}</KV>
-          <KV k="ค้างชำระหลังอยู่ต่อ"><b style={{ color: pv.due ? '#A35A00' : 'var(--brand)' }}>{money(pv.due)}</b></KV>
+          <KV k="ค้างชำระหลังเพิ่มคืน"><b style={{ color: pv.due ? '#A35A00' : 'var(--brand)' }}>{money(pv.due)}</b></KV>
           {pv.docs.length > 0 && <span className="sm">ใบเสร็จที่ออกแล้ว {pv.docs.map((x) => x.no).join(', ')} จะปรับยอดเป็น {money(pv.total)} (เลขที่เดิม · บันทึกว่าแก้ไข)</span>}
         </div>
         {can(user, 'payments') && pv.due > 0 && <div className="stack-sm">
@@ -282,7 +295,8 @@ function ExtendForm({ b, busy, run, onClose }) {
             <PaySlip method={pay.method} value={pay.slip} onChange={(v) => setPay({ ...pay, slip: v })} />
           </>}
         </div>}
-        <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || missing || dup}>ยืนยันอยู่ต่อ +{pv.add} คืน</button>
+        {early && <Check label="แจ้งลูกค้า (อีเมล / LINE ที่ลูกค้าเลือกไว้)" checked={notify} onChange={(e) => setNotify(e.target.checked)} />}
+        <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || missing || dup}>{early ? `ยืนยันเข้าพักเร็วขึ้น +${pv.add} คืน` : `ยืนยันอยู่ต่อ +${pv.add} คืน`}</button>
       </>}
     </form>
   );
@@ -621,7 +635,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => { setMvd(true); setExt(false); }}>เลื่อนวันเข้าพัก / เปลี่ยนห้อง</button>)}
         {manage && ['confirmed', 'checked_in'].includes(b.status) && !mvd && (ext
           ? <ExtendForm b={b} busy={busy} run={run} onClose={() => setExt(false)} />
-          : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setExt(true)}>+ อยู่ต่อ / เพิ่มคืน</button>)}
+          : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setExt(true)}>{b.status === 'checked_in' ? '+ อยู่ต่อ / เพิ่มคืน' : '+ เพิ่มคืน (อยู่ต่อ / มาก่อน)'}</button>)}
         {/* ค้างชำระ: รับเงินได้เลยโดยไม่ต้องเช็คเอาท์ (เช่น ลูกค้าโอนส่วนต่างหลังเปลี่ยนห้อง) */}
         {b.due > 0 && ['confirmed', 'checked_in'].includes(b.status) && can(user, 'payments') && (
           <div className="box" style={{ borderColor: '#E8B04A', background: '#FFF8E8', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
