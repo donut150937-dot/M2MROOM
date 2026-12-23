@@ -12,12 +12,17 @@ export default function Billing() {
   const { ov, reloadOverview } = useOutletContext();
   const toast = useToast(), confirm = useConfirm();
   const { data, error, reload } = useLoad(() => ownerApi.billing(), []);
-  const [planId, setPlanId] = useState('m6');
+  const [sizeSel, setSize] = useState(null);
+  const [period, setPeriod] = useState('m1');
   const [slip, setSlip] = useState(null);
   const [busy, setBusy] = useState(false);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
-  const plan = data.plans.find((p) => p.id === planId) || data.plans[0];
+  // เริ่มที่ไซซ์ปัจจุบัน (ถ้ายังเปิดขาย) ไม่งั้นใช้ไซซ์แรกที่มีราคา
+  const open = data.sizes.filter((s) => s.price);
+  const size = open.find((s) => s.id === (sizeSel || String(data.plan).split('-')[0])) || open[0];
+  const periods = data.plans.filter((p) => p.size === size?.id);
+  const plan = periods.find((p) => p.period === period) || periods[0];
   const pending = data.payments.some((p) => p.status === 'pending');
   const pay = data.payTo;
   const submit = async (e) => {
@@ -31,7 +36,7 @@ export default function Billing() {
       <h1 className="ph1" style={{ marginBottom: 16 }}>แพ็กเกจและการชำระเงิน</h1>
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
         <div className="card stack-sm"><h3>แพ็กเกจปัจจุบัน</h3>
-          <KV k="แพ็กเกจ"><b>{planName(data.plan, data.plans)}</b></KV>
+          <KV k="แพ็กเกจ"><b>{planName(data.plan, data.legacy)}</b></KV>
           <KV k="ใช้งานได้ถึง">{th(data.expiresAt)}</KV>
           <KV k="สถานะ"><span className={'pill st-' + data.status.status}>{data.status.label}</span></KV>
           <KV k="เหลือ">{data.status.daysLeft < 0 ? `เกิน ${-data.status.daysLeft} วัน` : `${data.status.daysLeft} วัน`}</KV>
@@ -40,10 +45,15 @@ export default function Billing() {
           <div className="card stack-sm" style={{ background: '#E6DDF5' }}><b>ได้รับสลิปแล้ว · รอตรวจสอบ</b><p className="sm">ทีมงาน {PLATFORM} จะตรวจสอบภายใน 24 ชั่วโมง ระหว่างนี้ใช้งานได้ตามปกติ</p></div>
         ) : ov.status.status === 'off' ? (
           <div className="card stack-sm"><b>บัญชีถูกระงับ</b><p className="muted sm">กรุณาติดต่อทีมงาน {PLATFORM}</p></div>
+        ) : !plan ? (
+          <div className="card stack-sm"><b>ยังไม่เปิดให้ชำระ</b><p className="muted sm">กรุณาติดต่อทีมงาน {PLATFORM}</p></div>
         ) : (
           <form className="card stack" onSubmit={submit}><h3>ต่ออายุ / ชำระค่าบริการ</h3>
-            <div className="stack-sm">{data.plans.map((p) => (
-              <label key={p.id} className="plan"><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="plan" checked={planId === p.id} onChange={() => setPlanId(p.id)} /><b>{p.name}</b></span><b>{money(p.price)}</b></span><span className="muted sm">{p.days} วัน · ≈ {money((p.price / p.days) * 30)}/เดือน</span></label>
+            <div className="stack-sm"><span className="lbl">ไซซ์ที่พัก</span>{data.sizes.map((s) => (
+              <label key={s.id} className="plan" style={s.price ? undefined : { opacity: 0.6, cursor: 'default' }}><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="size" disabled={!s.price} checked={size.id === s.id} onChange={() => setSize(s.id)} /><b>ไซซ์ {s.name}</b></span><b>{s.price ? `${money(s.price)}/เดือน` : 'แจ้งราคาเร็ว ๆ นี้'}</b></span><span className="muted sm">{s.bookings.toLocaleString()} การจองต่อเดือน · เหมาะสำหรับที่พัก {s.rooms} ห้อง</span></label>
+            ))}</div>
+            <div className="stack-sm"><span className="lbl">ชำระครั้งละ</span>{periods.map((p) => (
+              <label key={p.id} className="plan"><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="period" checked={plan.id === p.id} onChange={() => setPeriod(p.period)} /><b>{p.periodName}</b>{p.disc > 0 && <span className="pill st-active">ลด {p.disc}%</span>}</span><b>{money(p.price)}</b></span><span className="muted sm">{p.days} วัน{p.disc > 0 && <> · จากปกติ {money(p.full)}</>}</span></label>
             ))}</div>
             <div className="row" style={{ gap: 20 }}>
               {pay.promptpay && <QR promptpay={pay.promptpay} amount={plan.price} size={140} />}
@@ -58,7 +68,7 @@ export default function Billing() {
       <div className="card flat" style={{ marginTop: 18 }}>
         <div style={{ padding: '12px 16px' }}><b>ประวัติการชำระ</b></div>
         {data.payments.length ? <div className="tblw"><table className="tbl"><thead><tr><th>วันที่</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
-          <tbody>{data.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId, data.plans)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td><td className="muted sm">{p.reason}</td></tr>)}</tbody></table></div>
+          <tbody>{data.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId, data.legacy)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td><td className="muted sm">{p.reason}</td></tr>)}</tbody></table></div>
           : <div className="empty">ยังไม่มีประวัติการชำระ</div>}
       </div>
     </>

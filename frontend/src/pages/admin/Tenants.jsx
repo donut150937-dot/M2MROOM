@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { Loading, ErrorBox } from '../../components/ui.jsx';
-import { th } from '../../utils/format.js';
+import { th, planName } from '../../utils/format.js';
 
 const FILTERS = [['all', 'ทั้งหมด'], ['trial', 'ทดลองใช้'], ['ending', 'ใกล้หมดอายุ'], ['pending', 'รอตรวจสลิป'], ['active', 'ใช้งาน'], ['expired', 'หมดอายุ'], ['off', 'ระงับ']];
 
@@ -28,7 +28,7 @@ export default function Tenants() {
             <tr key={t.id} className="click" onClick={() => nav('/admin/tenants/' + t.id)}>
               <td><b>{t.name}</b><div className="muted sm">{t.slug} · {t.type}</div></td>
               <td>{t.contact}<div className="muted sm">{t.email}</div></td>
-              <td>{t.plan}</td><td><span className={'pill st-' + t.status}>{t.statusLabel}</span></td>
+              <td>{planName(t.plan)}</td><td><span className={'pill st-' + t.status}>{t.statusLabel}</span></td>
               <td>{th(t.expiresAt)}</td>
               <td style={{ color: t.daysLeft < 0 ? 'var(--danger)' : t.daysLeft <= 7 ? '#A35A00' : 'var(--brand)', fontWeight: 600 }}>{t.status === 'off' ? '—' : t.daysLeft < 0 ? `เกิน ${-t.daysLeft} วัน` : `${t.daysLeft} วัน`}</td>
               <td>{t.bookings}</td>

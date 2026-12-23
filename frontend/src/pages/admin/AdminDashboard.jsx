@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { adminApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { Loading, ErrorBox } from '../../components/ui.jsx';
-import { money, th } from '../../utils/format.js';
+import { money, th, planName } from '../../utils/format.js';
 
 const LABEL = { trial: 'ทดลองใช้', ending: 'ใกล้หมดอายุ', pending: 'รอตรวจสลิป', active: 'ใช้งาน', expired: 'หมดอายุ', off: 'ระงับ' };
 
@@ -23,7 +23,7 @@ export default function AdminDashboard() {
       </div>
       <div className="card flat"><div style={{ padding: '12px 16px' }}><b>ใกล้หมดอายุภายใน 7 วัน</b></div>
         {d.expiringSoon.length ? <div className="tblw"><table className="tbl"><thead><tr><th>ที่พัก</th><th>แพ็กเกจ</th><th>หมดอายุ</th><th>เหลือ</th></tr></thead>
-          <tbody>{d.expiringSoon.map((t) => <tr key={t.id}><td><Link to={'/admin/tenants/' + t.id}>{t.name}</Link></td><td>{t.plan}</td><td>{th(t.expiresAt)}</td><td style={{ color: '#A35A00', fontWeight: 600 }}>{t.daysLeft} วัน</td></tr>)}</tbody></table></div>
+          <tbody>{d.expiringSoon.map((t) => <tr key={t.id}><td><Link to={'/admin/tenants/' + t.id}>{t.name}</Link></td><td>{planName(t.plan)}</td><td>{th(t.expiresAt)}</td><td style={{ color: '#A35A00', fontWeight: 600 }}>{t.daysLeft} วัน</td></tr>)}</tbody></table></div>
           : <div className="empty">ไม่มี</div>}
       </div>
     </>

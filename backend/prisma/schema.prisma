@@ -16,8 +16,10 @@ model PlatformConfig {
   id          Int  @id @default(1)
   trialDays   Int  @default(30)
   platformPay Json // บัญชีรับเงินค่าแพ็กเกจ {bank, accNo, accName, promptpay, note}
+  pricing     Json? // ไซซ์ S/M/L ราคา ส่วนลด ฟังก์ชัน (ดู services/pricing.js) · null = ค่าเริ่มต้น
 }
 
+// แพ็กเกจแบบเดิม (ก่อนมีไซซ์ S/M/L) · เก็บไว้แสดงชื่อในประวัติการชำระ
 model Plan {
   id    String @id // m1, m6, y1
   name  String
@@ -50,7 +52,7 @@ model Tenant {
   contact   String   @default("")
   phone     String   @default("")
   email     String   @default("")
-  plan      String   @default("trial") // trial | m1 | m6 | y1
+  plan      String   @default("trial") // trial | ไซซ์-ระยะเวลา เช่น s-m1, m-m6, l-y1 | แบบเดิม m1, m6, y1
   enabled   Boolean  @default(true)
   notes     String   @default("")
   createdAt String // YYYY-MM-DD

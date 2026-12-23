@@ -10,6 +10,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
+import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
@@ -1358,18 +1359,20 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
 // ---------- แพ็กเกจและการชำระค่าบริการ (Admin เท่านั้น · ใช้ได้แม้ถูกล็อก) ----------
 r.get('/billing', admin, ah(async (req, res) => {
   const t = req.tenant;
-  const [plans, cfg, payments, st] = await Promise.all([
-    prisma.plan.findMany({ orderBy: { sort: 'asc' } }),
+  const [legacy, cfg, payments, st] = await Promise.all([
+    prisma.plan.findMany({ orderBy: { sort: 'asc' }, select: { id: true, name: true } }),
     prisma.platformConfig.findUnique({ where: { id: 1 } }),
     prisma.subscriptionPayment.findMany({ where: { tenantId: t.id }, orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, status: true, reason: true, createdAt: true, decidedAt: true } }),
     tenantStatus(prisma, t),
   ]);
-  res.json({ plan: t.plan, expiresAt: t.expiresAt, status: st, plans, payTo: cfg?.platformPay || {}, payments });
+  const pricing = pricingOf(cfg);
+  res.json({ plan: t.plan, expiresAt: t.expiresAt, status: st, sizes: pricing.sizes, plans: allPlans(pricing), legacy, payTo: cfg?.platformPay || {}, payments });
 }));
 
 r.post('/billing/payments', admin, ah(async (req, res) => {
-  const t = req.tenant, plan = await prisma.plan.findUnique({ where: { id: String(req.body?.planId) } });
-  if (!plan) throw bad('เลือกแพ็กเกจ');
+  const t = req.tenant, pricing = pricingOf(await prisma.platformConfig.findUnique({ where: { id: 1 } }));
+  const plan = allPlans(pricing).find((p) => p.id === String(req.body?.planId));
+  if (!plan) throw bad('แพ็กเกจนี้ไม่เปิดให้ชำระแล้ว กรุณารีเฟรชหน้าแล้วเลือกแพ็กเกจใหม่');
   if (!t.enabled) throw bad('บัญชีถูกระงับ กรุณาติดต่อทีมงาน');
   if (!isImageDataUrl(req.body?.slip)) throw bad('กรุณาแนบสลิปการโอน');
   if (await prisma.subscriptionPayment.count({ where: { tenantId: t.id, status: 'pending' } })) throw bad('มีสลิปรอตรวจอยู่แล้ว');

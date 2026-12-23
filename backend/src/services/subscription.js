@@ -1,5 +1,6 @@
 // สถานะการใช้งานของที่พัก (ทดลองใช้ / ใกล้หมด / รอตรวจสลิป / ใช้งาน / หมดอายุ / ระงับ)
 import { today, diffDays, addDays, th, money } from '../lib/dates.js';
+import { planInfo } from './pricing.js';
 
 export const ST_LABEL = { trial: 'ทดลองใช้', ending: 'ใกล้หมดอายุ', pending: 'รอตรวจสลิป', active: 'ใช้งาน', expired: 'หมดอายุ', off: 'ระงับโดยแอดมิน' };
 
@@ -29,7 +30,7 @@ export function pushInbox(t, text, bad) { return [{ at: today(), text, ...(bad ?
 // อนุมัติสลิปค่าแพ็กเกจ → ต่ออายุจากวันหมดอายุเดิม (หรือจากวันนี้ถ้าหมดไปแล้ว)
 export async function approvePayment(prisma, payment) {
   const t = await prisma.tenant.findUnique({ where: { id: payment.tenantId } });
-  const plan = (await prisma.plan.findUnique({ where: { id: payment.planId } })) || { days: 30, name: payment.planId };
+  const plan = planInfo(payment.planId) || (await prisma.plan.findUnique({ where: { id: payment.planId } })) || { days: 30, name: payment.planId };
   const base = daysLeft(t) < 0 ? today() : t.expiresAt;
   const expiresAt = addDays(base, plan.days);
   await prisma.$transaction([
@@ -38,8 +39,8 @@ export async function approvePayment(prisma, payment) {
       where: { id: t.id },
       data: {
         plan: payment.planId, expiresAt,
-        log: pushLog(t, `อนุมัติสลิป ${money(payment.amount)} · ต่ออายุ${plan.name} ${plan.days} วัน ถึง ${th(expiresAt)}`),
-        inbox: pushInbox(t, `ชำระเงินสำเร็จ แพ็กเกจ${plan.name} ใช้งานได้ถึง ${th(expiresAt)}`),
+        log: pushLog(t, `อนุมัติสลิป ${money(payment.amount)} · ต่ออายุ ${plan.name} ${plan.days} วัน ถึง ${th(expiresAt)}`),
+        inbox: pushInbox(t, `ชำระเงินสำเร็จ แพ็กเกจ ${plan.name} ใช้งานได้ถึง ${th(expiresAt)}`),
       },
     }),
   ]);

@@ -8,6 +8,7 @@ import { ah, bad, notFound, str, int } from '../lib/http.js';
 import { today, addDays, diffDays, th } from '../lib/dates.js';
 import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
 import { subStatus, stLabel, daysLeft, approvePayment, rejectPayment, pushLog, pushInbox } from '../services/subscription.js';
+import { pricingOf, parsePricing, planInfo } from '../services/pricing.js';
 import { settingsOf } from '../lib/defaults.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
 
@@ -231,6 +232,8 @@ r.get('/revenue', ah(async (req, res) => {
     prisma.subscriptionPayment.findMany({ where: { status: 'approved' }, include: { tenant: { select: { id: true, name: true, slug: true } } } }),
     prisma.plan.findMany({ orderBy: { sort: 'asc' } }),
   ]);
+  // แพ็กเกจแบบเดิม + แบบไซซ์ที่เคยมีการชำระ
+  const names = [...plans.map((p) => ({ id: p.id, name: p.name + ' (แบบเดิม)' })), ...[...new Set(pays.map((p) => p.planId))].sort().map(planInfo).filter(Boolean)];
   const at = (p) => p.decidedAt || p.createdAt;
   const inView = (p) => (view === 'day' ? at(p).slice(0, 7) === m : view === 'month' ? at(p).slice(0, 4) === y : true);
   const list = pays.filter(inView).sort((a, b) => at(b).localeCompare(at(a)))
@@ -246,8 +249,8 @@ r.get('/revenue', ah(async (req, res) => {
     view, month: m, year: y, today: d, rows, items: list,
     total: list.reduce((a, p) => a + p.amount, 0), totalAll: pays.reduce((a, p) => a + p.amount, 0),
     thisMonth: pays.filter((p) => at(p).slice(0, 7) === d.slice(0, 7)).reduce((a, p) => a + p.amount, 0),
-    byPlan: plans.map((pl) => { const ps = list.filter((p) => p.planId === pl.id); return { id: pl.id, name: pl.name, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; }),
-    plans: plans.map((p) => ({ id: p.id, name: p.name })),
+    byPlan: names.map((pl) => { const ps = list.filter((p) => p.planId === pl.id); return { id: pl.id, name: pl.name, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; }).filter((x) => x.count),
+    plans: names.map((p) => ({ id: p.id, name: p.name })),
   });
 }));
 
@@ -269,23 +272,16 @@ r.post('/payments/:id/reject', ah(async (req, res) => { await rejectPayment(pris
 
 // ---------- แพ็กเกจ / ตั้งค่าแพลตฟอร์ม ----------
 r.get('/plans', ah(async (_req, res) => {
-  const [plans, cfg] = await Promise.all([prisma.plan.findMany({ orderBy: { sort: 'asc' } }), prisma.platformConfig.findUnique({ where: { id: 1 } })]);
-  res.json({ plans, trialDays: cfg?.trialDays || 30, platformPay: cfg?.platformPay || {} });
+  const cfg = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  res.json({ pricing: pricingOf(cfg), trialDays: cfg?.trialDays || 30, platformPay: cfg?.platformPay || {} });
 }));
 
 r.put('/plans', ah(async (req, res) => {
-  const plans = (req.body?.plans || []).map((p, i) => ({ id: str(p.id, 20), name: str(p.name, 60), days: int(p.days), price: int(p.price), sort: i }));
-  if (plans.some((p) => !p.id || !p.name || p.days <= 0 || p.price < 0)) throw bad('ข้อมูลแพ็กเกจไม่ครบ');
+  const pricing = parsePricing(req.body?.pricing);
   const trialDays = Math.min(365, Math.max(1, int(req.body?.trialDays, 30)));
   const pay = req.body?.platformPay || {};
-  await prisma.$transaction([
-    ...plans.map((p) => prisma.plan.upsert({ where: { id: p.id }, create: p, update: p })),
-    prisma.platformConfig.upsert({
-      where: { id: 1 },
-      create: { id: 1, trialDays, platformPay: pay },
-      update: { trialDays, platformPay: { bank: str(pay.bank, 60), accNo: str(pay.accNo, 40), accName: str(pay.accName, 120), promptpay: str(pay.promptpay, 20), note: str(pay.note, 300) } },
-    }),
-  ]);
+  const data = { pricing, trialDays, platformPay: { bank: str(pay.bank, 60), accNo: str(pay.accNo, 40), accName: str(pay.accName, 120), promptpay: str(pay.promptpay, 20), note: str(pay.note, 300) } };
+  await prisma.platformConfig.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
   res.json({ message: 'บันทึกแพ็กเกจและบัญชีรับเงินแล้ว' });
 }));
 

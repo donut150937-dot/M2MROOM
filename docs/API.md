@@ -21,7 +21,7 @@
 
 | Method | Path | คำอธิบาย |
 |---|---|---|
-| GET | `/plans` | แพ็กเกจ + วันทดลองใช้ (หน้าแรก) |
+| GET | `/plans` | ไซซ์ S/M/L `{sizes,features,trialDays}` (หน้าแรก) |
 | GET | `/sites/:slug` | ข้อมูลที่พัก, การตั้งค่าสาธารณะ, หมวดห้อง · `today` = วันเช็คอินแรกสุดที่จองได้ · `lateNight {date,until}` เมื่ออยู่ในช่วงจองข้ามคืน (ไม่อยู่ = null) |
 | GET | `/sites/:slug/availability?ci&co&holdKey` | ห้องว่างรายเลขห้อง (`free`/`held`/`booked`) + ราคา |
 | POST | `/sites/:slug/holds` | ล็อกห้อง `{holdKey,roomIds,ci,co}` → ใบเสนอราคา + เวลาหมดล็อก |
@@ -88,7 +88,7 @@
 | POST/DELETE | `/settings/logo` | admin | โลโก้ที่พัก `{image}` (data URL) · เว็บจอง อีเมล และใบเสร็จถ้าไม่มีตราใบเสร็จ |
 | POST/DELETE | `/settings/doc-logo` | admin | ตรา/โลโก้บนใบเสร็จโดยเฉพาะ (`invoice.logo`) · ใบเสร็จแสดงโลโก้เดียว: ตรานี้ก่อน ไม่มีจึงใช้โลโก้ที่พัก |
 | POST/DELETE | `/settings/bank-qr` | admin | รูป QR ของบัญชีธนาคาร (`bankQr`, ไม่บังคับ) · แสดงให้ลูกค้าเฉพาะเมื่อเปิดใช้เลขบัญชี (เว็บจอง อีเมล และการ์ด LINE) |
-| GET | `/billing` | admin | แพ็กเกจ + ประวัติชำระ |
+| GET | `/billing` | admin | ไซซ์ + ราคาต่อระยะเวลา + ประวัติชำระ |
 | POST | `/billing/payments` | admin | แนบสลิปค่าแพ็กเกจ `{planId,slip}` |
 | GET/POST | `/users` | admin | รายการ / สร้าง Operator |
 | PATCH | `/users/:id` | admin | แก้ไข / เปิด-ปิดใช้งาน |
@@ -105,7 +105,7 @@
 | GET | `/payments?status` | สลิปค่าแพ็กเกจ |
 | POST | `/payments/:id/approve` | อนุมัติ → ต่ออายุอัตโนมัติ |
 | POST | `/payments/:id/reject` | ปฏิเสธ `{reason}` |
-| GET/PUT | `/plans` | แพ็กเกจ, วันทดลองใช้, บัญชีรับเงิน |
+| GET/PUT | `/plans` | `{pricing:{sizes,discounts,showPeriods,features},trialDays,platformPay}` |
 | GET | `/users?role&q` | ผู้ใช้ทั้งหมด (Admin + Operator ทุกที่พัก) |
 | POST | `/users/:id/impersonate` | เข้าใช้งานในนามผู้ใช้ |
 | PATCH | `/users/:id` | เปิด/ปิดใช้งาน Operator `{active}` |
@@ -114,6 +114,13 @@
 | PATCH/DELETE | `/supers/:id` | ปิด-เปิด `{active}` / ลบ (ทำกับบัญชีตัวเองไม่ได้) |
 | POST | `/supers/:id/reset-password` | สุ่มรหัสใหม่ให้ Super Admin คนอื่น |
 | GET | `/revenue?view=day&m` · `month&y` · `all` | รายได้ค่าแพ็กเกจ รายวัน / รายเดือน / รายปี |
+
+## แพ็กเกจ S / M / L (`PlatformConfig.pricing`)
+
+- ค่าเริ่มต้นและการคำนวณอยู่ที่ `backend/src/services/pricing.js` · ยังไม่เคยบันทึก (null) = ใช้ค่าเริ่มต้น · แก้ที่ Super Admin → แพ็กเกจและบัญชีรับเงิน
+- `price` = บาทต่อเดือน · `null` = ยังไม่ประกาศราคา (หน้าแรกขึ้น "แจ้งราคาเร็ว ๆ นี้" และชำระไม่ได้)
+- รหัสแพ็กเกจ `ไซซ์-ระยะเวลา` เช่น `s-m1`, `m-m6`, `l-y1` · ยอด = ราคาต่อเดือน × เดือน − ส่วนลด (ปัดเป็นบาท) · รหัสเดิม `m1/m6/y1` ใช้แสดงประวัติและอนุมัติสลิปเก่าเท่านั้น
+- จำนวนการจองต่อเดือนเป็นข้อมูลแสดงผล ระบบยังไม่นับหรือจำกัด
 
 ## เงื่อนไขการจอง และลิงก์แผนที่ (`settings.terms`, `settings.mapUrl`)
 

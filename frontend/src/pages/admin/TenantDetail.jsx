@@ -6,7 +6,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, Field, Loading, ErrorBox } from '../../components/ui.jsx';
-import { th, money, PY } from '../../utils/format.js';
+import { th, money, PY, planName } from '../../utils/format.js';
 
 // Super Admin ตั้งค่า LINE (Messaging API + LINE Login) แทนที่พัก
 function LineCard({ tenantId }) {
@@ -56,7 +56,7 @@ export default function TenantDetail() {
       <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
         <div className="card stack-sm"><h3>ข้อมูลบัญชี</h3>
           <KV k="ผู้ติดต่อ">{t.contact}</KV><KV k="เบอร์โทร">{t.phone || '-'}</KV><KV k="อีเมล">{t.email}</KV>
-          <KV k="แพ็กเกจ">{t.plan}</KV><KV k="หมดอายุ">{th(t.expiresAt)} ({t.daysLeft < 0 ? `เกิน ${-t.daysLeft} วัน` : `เหลือ ${t.daysLeft} วัน`})</KV>
+          <KV k="แพ็กเกจ">{planName(t.plan)}</KV><KV k="หมดอายุ">{th(t.expiresAt)} ({t.daysLeft < 0 ? `เกิน ${-t.daysLeft} วัน` : `เหลือ ${t.daysLeft} วัน`})</KV>
           <KV k="ห้อง / การจอง">{t.rooms} ห้อง · {t.bookings} การจอง</KV>
           <KV k="ผู้ใช้">{t.users.map((u) => u.email).join(', ')}</KV>
           <button className={'btn sm ' + (t.enabled ? 'danger' : '')} style={{ justifySelf: 'start' }} onClick={async () => (await confirm(t.enabled ? 'ระงับบัญชีนี้? เว็บจองจะปิดรับจองทันที' : 'เปิดใช้งานบัญชีนี้?', { danger: t.enabled })) && act(() => adminApi.updateTenant(t.id, { enabled: !t.enabled }))}>{t.enabled ? 'ระงับบัญชี' : 'เปิดใช้งานบัญชี'}</button>
@@ -69,7 +69,7 @@ export default function TenantDetail() {
       </div>
       <div className="grid" style={{ marginTop: 16, gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
         <div className="card flat"><div style={{ padding: '12px 16px' }}><b>การชำระค่าแพ็กเกจ</b></div>
-          {t.payments.length ? <table className="tbl"><tbody>{t.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{p.planId}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td></tr>)}</tbody></table> : <div className="empty">ยังไม่มี</div>}
+          {t.payments.length ? <table className="tbl"><tbody>{t.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td></tr>)}</tbody></table> : <div className="empty">ยังไม่มี</div>}
         </div>
         <div className="card stack-sm"><b>ประวัติบัญชี</b>{(t.log || []).map((l, i) => <div key={i} className="kv"><span>{l.text}</span><span className="muted sm" style={{ whiteSpace: 'nowrap' }}>{th(l.at)}</span></div>)}</div>
       </div>

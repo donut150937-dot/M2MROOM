@@ -6,6 +6,7 @@ import { today, diffDays, isDate, nightsList, addDays, th, bookDay, lateWindow }
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
+import { pricingOf, publicPricing } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
@@ -115,8 +116,8 @@ r.get('/line/callback', ah(async (req, res) => {
 }));
 
 r.get('/plans', ah(async (_req, res) => {
-  const [plans, cfg] = await Promise.all([prisma.plan.findMany({ orderBy: { sort: 'asc' } }), prisma.platformConfig.findUnique({ where: { id: 1 } })]);
-  res.json({ plans, trialDays: cfg?.trialDays || 30 });
+  const cfg = await prisma.platformConfig.findUnique({ where: { id: 1 } });
+  res.json({ ...publicPricing(pricingOf(cfg)), trialDays: cfg?.trialDays || 30 });
 }));
 
 r.get('/sites/:slug', ah(async (req, res) => {

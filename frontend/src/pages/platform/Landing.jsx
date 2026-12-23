@@ -13,7 +13,7 @@ const Ck = ({ children }) => <div className="row" style={{ gap: 10, flexWrap: 'n
 
 export default function Landing() {
   const { data } = useLoad(() => publicApi.plans(), []);
-  const plans = data?.plans || [], td = data?.trialDays || 30;
+  const sizes = data?.sizes || [], features = data?.features || [], td = data?.trialDays || 30;
   const { signup } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
@@ -76,14 +76,20 @@ export default function Landing() {
       </div></div></section>
       <section id="price" style={{ paddingBottom: 64 }}><div className="wrap">
         <h2 style={{ fontSize: 28 }}>แพ็กเกจหลังหมดทดลอง</h2><p className="muted" style={{ margin: '4px 0 24px' }}>ชำระผ่านพร้อมเพย์หรือโอน แนบสลิปแล้วใช้งานต่อได้ทันที</p>
-        <div className="grid">{plans.map((p, i) => (
-          <div key={p.id} className="card stack-sm" style={i === 1 ? { border: '2px solid var(--brand)' } : undefined}>
-            <div className="row between"><h3 style={{ fontSize: 19 }}>{p.name}</h3>{i === 1 && <span className="pill st-ending">ยอดนิยม</span>}</div>
-            <div><b style={{ fontSize: 32 }}>{money(p.price)}</b><span className="muted"> / {p.days} วัน</span></div>
-            <p className="muted">ทุกฟีเจอร์ · ไม่จำกัดการจอง · ≈ {money((p.price / p.days) * 30)}/เดือน</p>
-            <a className={'btn' + (i === 1 ? '' : ' sec')} href="#signup">เริ่มทดลองฟรี</a>
+        <div className="grid">{sizes.map((s) => (
+          <div key={s.id} className="card size">
+            <div className="row" style={{ gap: 12 }}><span className="size-b">{s.name}</span><div><h3 style={{ fontSize: 19 }}>ไซซ์ {s.name}</h3><span className="muted">เหมาะสำหรับที่พัก {s.rooms} ห้อง</span></div></div>
+            {s.price ? <div><b style={{ fontSize: 32 }}>{money(s.price)}</b><span className="muted"> / เดือน</span></div>
+              : <div><b style={{ fontSize: 24 }}>แจ้งราคาเร็ว ๆ นี้</b></div>}
+            <Ck>รับได้ <b>{s.bookings.toLocaleString()} การจองต่อเดือน</b></Ck>
+            {s.periods.map((p) => <div key={p.id} className="row between sm"><span className="muted">{p.periodName}{p.disc > 0 && ` (ลด ${p.disc}%)`}</span><b>{money(p.price)}</b></div>)}
+            <a className={'btn' + (s.price ? '' : ' sec')} href="#signup">เริ่มทดลองฟรี</a>
           </div>
         ))}</div>
+        {features.length > 0 && <div className="card stack" style={{ marginTop: 24 }}>
+          <h3 style={{ fontSize: 19 }}>ทุกไซซ์ใช้งานได้ครบทุกฟังก์ชัน</h3>
+          <div className="feats">{features.map((x, i) => <Ck key={i}>{x}</Ck>)}</div>
+        </div>}
         <div className="card row" style={{ marginTop: 24, background: 'var(--tint)', borderColor: '#C4DAD5' }}>
           <span style={{ color: 'var(--brand)' }}><Icon name="lock" /></span>
           <div style={{ flex: '1 1 300px' }}><b>ข้อมูลของแต่ละที่พักแยกจากกันโดยสมบูรณ์</b><p className="muted">ห้องพัก การจอง ข้อมูลแขก และการตั้งค่า เห็นได้เฉพาะที่พักของคุณเท่านั้น</p></div>

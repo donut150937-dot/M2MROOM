@@ -20,7 +20,13 @@ export const PY = { pending: 'รอตรวจ', approved: 'อนุมัต
 export const PM = { cash: 'เงินสด', transfer: 'โอนเงิน', card: 'บัตรเครดิต/เดบิต', promptpay: 'พร้อมเพย์' };
 export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเงินประกันไว้', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
 export const PROPERTY_TYPES = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];
-export const planName = (id, plans = []) => (id === 'trial' ? 'ทดลองใช้ฟรี' : (plans.find((p) => p.id === id) || {}).name || id);
+// แพ็กเกจ: ไซซ์-ระยะเวลา เช่น s-m6 → "S 6 เดือน" · แบบเดิม m1/m6/y1 ใช้ชื่อจาก plans (ถ้ามี)
+const PERIOD = { m1: 'รายเดือน', m6: '6 เดือน', y1: '1 ปี' };
+export const planName = (id, plans = []) => {
+  if (id === 'trial') return 'ทดลองใช้ฟรี';
+  const [s, p] = String(id).split('-');
+  return plans.find((x) => x.id === id)?.name || (PERIOD[p] ? `${s.toUpperCase()} ${PERIOD[p]}` : PERIOD[id] || id);
+};
 // ยอดค้างจ่าย: ค่าห้อง + เงินประกันที่ยังไม่เก็บ (b.dueAll / b.kdDue จาก API)
 export const dueBreak = (b) => (b.kdDue > 0 ? `ค่าห้อง ${money(b.due)} + ${b.keyDep?.label || 'เงินประกัน'} ${money(b.kdDue)}` : '');
 export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
