@@ -3,6 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import { config } from './config.js';
 import { HttpError } from './lib/http.js';
+import { langOf, trMessage } from './lib/i18n.js';
 import { prisma } from './db.js';
 import { sweep, sweepOnRequest } from './services/sweep.js';
 import authRoutes from './routes/auth.routes.js';
@@ -36,11 +37,12 @@ export function createApp() {
 
   // error handler กลาง: ตอบเป็น { error }
   // eslint-disable-next-line no-unused-vars
-  app.use((err, _req, res, _next) => {
-    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'ไฟล์ใหญ่เกินไป' });
+  app.use((err, req, res, _next) => {
+    const L = (m) => trMessage(langOf(req), m); // ข้อความตามภาษาที่ลูกค้าเลือก (หลังบ้าน = ไทย)
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: L('ไฟล์ใหญ่เกินไป') });
     const status = err.status || 500;
     if (status >= 500) console.error(err);
-    res.status(status).json({ error: status >= 500 && config.isProd ? 'เกิดข้อผิดพลาดในระบบ' : err.message, ...(err.extra || {}) });
+    res.status(status).json({ error: L(status >= 500 && config.isProd ? 'เกิดข้อผิดพลาดในระบบ' : err.message), ...(err.extra || {}) });
   });
   return app;
 }

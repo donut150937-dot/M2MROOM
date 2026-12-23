@@ -3,7 +3,8 @@
 //   /h/:slug/...    เว็บจองของแต่ละที่พัก (ลูกค้า)
 //   /app/...        หลังบ้านที่พัก (Admin/Operator)
 //   /admin/...      Super Admin
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
 import { Loading } from './components/ui.jsx';
 import Landing from './pages/platform/Landing.jsx';
@@ -34,6 +35,7 @@ import Plans from './pages/admin/Plans.jsx';
 import AdminUsers from './pages/admin/Users.jsx';
 import AdminSupers from './pages/admin/Supers.jsx';
 import AdminRevenue from './pages/admin/Revenue.jsx';
+import { HTML_LANG, t, useLang } from './i18n/index.js';
 
 function RequireRole({ roles, children }) {
   const { user, ready } = useAuth();
@@ -42,7 +44,13 @@ function RequireRole({ roles, children }) {
   return children;
 }
 
+const TITLE = document.title;
+
 export default function App() {
+  // เปลี่ยนภาษา = วาดใหม่ทั้งหน้า · บอกภาษาของหน้าให้เบราว์เซอร์/โปรแกรมอ่านหน้าจอด้วย
+  const lang = useLang();
+  useLocation();
+  useEffect(() => { document.documentElement.lang = HTML_LANG[lang]; document.title = t(TITLE); }, [lang]);
   return (
     <Routes>
       <Route path="/" element={<Landing />} />
@@ -84,7 +92,7 @@ export default function App() {
         <Route path="revenue" element={<AdminRevenue />} />
       </Route>
 
-      <Route path="*" element={<div className="wrap empty" style={{ padding: '80px 16px' }}><h1>ไม่พบหน้านี้</h1><p><a href="/">กลับหน้าแรก</a></p></div>} />
+      <Route path="*" element={<div className="wrap empty" style={{ padding: '80px 16px' }}><h1>{t('ไม่พบหน้านี้')}</h1><p><a href="/">{t('กลับหน้าแรก')}</a></p></div>} />
     </Routes>
   );
 }

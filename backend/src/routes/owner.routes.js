@@ -13,6 +13,7 @@ import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
+import { cleanI18n } from '../lib/i18n.js';
 import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -1350,6 +1351,7 @@ r.put('/settings', requireActive, admin, ah(async (req, res) => {
     if (patch.invoice.vat && !/^\d{13}$/.test(patch.invoice.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีของที่พักต้องเป็นตัวเลข 13 หลัก');
   }
   const data = { settings: mergeDeep(cur, patch) };
+  if (d.i18n !== undefined) data.settings.i18n = cleanI18n(d.i18n); // คำแปล EN/ZH: แทนที่ทั้งชุด (ลบช่องไหน = กลับไปใช้ภาษาไทย)
   if (d.name !== undefined) { if (!str(d.name)) throw bad('กรอกชื่อที่พัก'); data.name = str(d.name, 120); }
   if (d.type !== undefined && ROOM_TYPES_OF_PROPERTY.includes(d.type)) data.type = d.type;
   await prisma.tenant.update({ where: { id: t.id }, data });

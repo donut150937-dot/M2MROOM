@@ -8,11 +8,12 @@ import { Field, Select, Area, Check, Radios, Loading, ErrorBox, QR } from '../..
 import { promptpayTarget } from '../../utils/promptpay.js';
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import MailSettingsFields from '../../components/MailSettingsFields.jsx';
+import TranslationFields from '../../components/TranslationFields.jsx';
 import LogoUpload from '../../components/LogoUpload.jsx';
 import { photoUrl } from '../../api/client.js';
 import { bookingUrl, bookingShort } from '../../components/PlatformHeader.jsx';
 
-const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี']];
+const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี'], ['i18n', 'ภาษา EN / 中文']];
 
 export default function Settings() {
   const { reloadOverview } = useOutletContext();
@@ -39,7 +40,7 @@ export default function Settings() {
       info: ['name', 'type', 'color', 'welcome', 'address', 'mapUrl', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
       policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil', 'guestId'],
-      notify: ['notify', 'mail'], docs: ['invoice'],
+      notify: ['notify', 'mail'], docs: ['invoice'], i18n: ['i18n'],
     }[tab];
     try { const r = await ownerApi.saveSettings(Object.fromEntries(pick.map((k) => [k, f[k]]))); toast(r.message); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -154,6 +155,7 @@ export default function Settings() {
           <Area label="ที่อยู่บนใบเสร็จ / ใบกำกับภาษี (เว้นว่าง = ใช้ที่อยู่ที่พัก)" value={f.invoice.address} onChange={setIn('invoice', 'address')} />
           <p className="muted sm">ออกใบเสร็จ/ใบกำกับภาษีได้จากหน้ารายละเอียดการจอง → แท็บ “ใบเสร็จ / ใบกำกับภาษี” · โลโก้ตั้งได้ที่แท็บ “ข้อมูลที่พักและหน้าเว็บ”</p>
         </>}
+        {tab === 'i18n' && <TranslationFields value={f.i18n} onChange={(i18n) => setF({ ...f, i18n })} base={{ ...data.settings, name: data.name }} slug={data.slug} />}
         <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึก</button>
       </form>
     </>

@@ -12,6 +12,7 @@ import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
 import { docView } from '../services/documents.js';
+import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
 
 const r = Router();
@@ -38,18 +39,21 @@ r.use('/sites/:slug', ah(async (req, _res, next) => {
   if (!t) throw notFound('ไม่พบเว็บจองนี้');
   req.site = t;
   req.siteSettings = settingsOf(t);
+  // ข้อมูลที่ส่งกลับไปแสดง ใช้ชุดที่แปลแล้ว (loc) · ข้อมูลที่บันทึกลงการจองใช้ชุดเดิม (ไทย) เสมอ
+  req.lang = langOf(req);
+  req.loc = localSettings(req.siteSettings, req.lang);
   req.siteStatus = await tenantStatus(prisma, t);
   next();
 }));
 const requireOpen = (req) => { if (!req.siteStatus.canUse) throw bad('ที่พักปิดรับจองออนไลน์ชั่วคราว'); };
 
 // ข้อมูลที่ส่งให้ลูกค้า (เฉพาะส่วนสาธารณะของการตั้งค่า)
-function publicSettings(s) {
+function publicSettings(s, lang) {
   const { color, welcome, address, phone, mapUrl, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes } = s;
   return {
     color, welcome, address, phone, mapUrl, checkin, checkout, depositPct, cancelDays, minNights, maxAdvance, terms, holdMinutes,
     ...payOf(s), // เฉพาะช่องทางรับเงินที่เปิดใช้
-    keyDeposit: { mode: s.keyDeposit.mode, label: kdLabel(s), items: kdCalc(s, 1).items },
+    keyDeposit: { mode: s.keyDeposit.mode, label: tr(lang)(kdLabel(s)), items: kdCalc(s, 1).items },
     invoiceVat: s.invoice.vat,
     logo: s.logo || null,
     notify: {
@@ -97,7 +101,7 @@ r.get('/line/callback', ah(async (req, res) => {
     const t = await prisma.tenant.findUnique({ where: { slug: st.slug } });
     const n = settingsOf(t).notify;
     const u = await exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret);
-    payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic, slug: st.slug, ret: st.ret };
+    payload = { token: signLineToken(st.slug, u.uid, u.name, u.pic), name: u.name, pic: u.pic, slug: st.slug, ret: st.ret, ...(st.l ? { lang: st.l } : {}) };
     // เก็บผลไว้กับการล็อกห้อง: หน้าจองเดิม (ถ้ายังเปิดอยู่) ดึงผลได้ แม้มือถือกลับมาเป็นหน้าใหม่
     const hk = st.h ? openHold(st.h) : '';
     if (hk) {
@@ -110,7 +114,7 @@ r.get('/line/callback', ah(async (req, res) => {
     }
   } catch (e) {
     console.error('[line login]', e.message);
-    payload = { error: true, ...(st ? { slug: st.slug, ret: st.ret, ...(st.h && openHold(st.h) ? { hk: openHold(st.h) } : {}) } : {}) };
+    payload = { error: true, ...(st?.l ? { lang: st.l } : {}), ...(st ? { slug: st.slug, ret: st.ret, ...(st.h && openHold(st.h) ? { hk: openHold(st.h) } : {}) } : {}) };
   }
   res.set('Content-Type', 'text/html; charset=utf-8').send(callbackPage(payload));
 }));
@@ -123,10 +127,10 @@ r.get('/plans', ah(async (_req, res) => {
 r.get('/sites/:slug', ah(async (req, res) => {
   const t = req.site, s = req.siteSettings;
   const ctx = await loadCtx(prisma, t.id, { from: today(), to: today() });
-  const roomTypes = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => ({
+  const roomTypes = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => localType(x, s, req.lang)).map((x) => ({
     id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice, capacity: x.capacity, size: x.size, desc: x.desc, photos: x.photos || [], roomCount: rc(ctx, x),
   }));
-  res.json({ id: t.id, slug: t.slug, name: t.name, type: t.type, open: req.siteStatus.canUse, settings: publicSettings(s), roomTypes, today: bookDay(s.lateUntil), lateNight: lateWindow(s.lateUntil) });
+  res.json({ id: t.id, slug: t.slug, name: siteName(t, s, req.lang), type: t.type, open: req.siteStatus.canUse, settings: publicSettings(req.loc, req.lang), roomTypes, today: bookDay(s.lateUntil), lateNight: lateWindow(s.lateUntil) });
 }));
 
 // เริ่ม LINE Login (หน้าจองเปิดเป็น popup)
@@ -135,7 +139,7 @@ r.get('/sites/:slug/line/login', ah(async (req, res) => {
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
   const hk = str(req.query.hk, 64);
   if (hk && req.query.park === '1') await park(req.site.id, hk); // มือถือ (ออกจากหน้าจอง) · คอมพิวเตอร์ (หน้าต่างเล็ก) ยังล็อกไว้
-  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, hk));
+  res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, req.query.ret, hk, cleanLang(req.query.lang)));
 }));
 
 // ค้นหาห้องว่าง: ?ci=&co=&holdKey=
@@ -177,16 +181,16 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
 
   const lines = rooms.map((z) => {
     const x = ctx.typeById.get(z.typeId);
-    return { roomId: z.id, number: z.number, typeName: x.name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d) })) };
+    return { roomId: z.id, number: z.number, typeName: localType(x, s, req.lang).name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d) })) };
   });
   const total = lines.reduce((a, l) => a + l.total, 0);
   const roomDep = Math.round((total * s.depositPct) / 100);
-  const kd = kdCalc(s, rooms.length);
+  const kd = kdCalc(req.loc, rooms.length);
   const kdOnline = s.keyDeposit.mode === 'online' ? kd.amount : 0;
   res.json({
     until: hold.until, lines, total, roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep,
     capacity: lines.reduce((a, l) => a + l.capacity, 0),
-    keyDeposit: { amount: kd.amount, items: kd.items, label: kdLabel(s), online: kdOnline },
+    keyDeposit: { amount: kd.amount, items: kd.items, label: tr(req.lang)(kdLabel(req.loc)), online: kdOnline },
   });
 }));
 
@@ -278,7 +282,8 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
       data: {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
-        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
+        holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, lang: req.lang, // ภาษาที่ใช้ตอนจอง → อีเมล/LINE ภาษาเดียวกัน
+          ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
         keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') }], taxReq, createdAt: today(),
         items: { create: items },
       },
@@ -288,7 +293,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
     return created;
   });
   const sent = await notifyGuest(prisma, t, ctx, b, 'created');
-  res.status(201).json({ code: b.code, token: b.token, sent: channelsText(sent) });
+  res.status(201).json({ code: b.code, token: b.token, sent: channelsText(sent, req.lang) });
 }));
 
 async function bookingByToken(req) {
@@ -297,9 +302,10 @@ async function bookingByToken(req) {
   return b;
 }
 async function guestView(req, b) {
-  const ctx = await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout });
+  const s = req.siteSettings, lb = labelTxt(s, req.lang);
+  const ctx = localCtx(await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout }), s, req.lang);
   const out = serializeBooking(ctx, b, { full: true, guest: true });
-  const s = req.siteSettings;
+  if (out.keyDep?.label) out.keyDep = { ...out.keyDep, label: lb(out.keyDep.label), items: (out.keyDep.items || []).map((i) => ({ ...i, label: lb(i.label) })) };
   out.canCancel = ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && s.cancelDays > 0 && diffDays(today(), b.checkin) >= s.cancelDays && req.siteStatus.canUse;
   out.sentVia = [...new Set((await prisma.outboxMessage.findMany({ where: { tenantId: req.site.id, code: b.code }, select: { channel: true } })).map((m) => m.channel))];
   out.maskedEmail = b.email ? b.email.slice(0, 2) + '***@' + (b.email.split('@')[1] || '') : '';
@@ -333,7 +339,7 @@ r.post('/sites/:slug/forgot', ah(async (req, res) => {
   const ctx = await loadCtx(prisma, req.site.id);
   let sent = [];
   for (const b of list) sent = sent.concat(await notifyGuest(prisma, req.site, ctx, b, 'lookup', { forceEmail: email && b.email.toLowerCase() === email }));
-  res.json({ count: sent.length ? list.length : 0, via: channelsText(sent) });
+  res.json({ count: sent.length ? list.length : 0, via: channelsText(sent, req.lang) });
 }));
 
 r.post('/sites/:slug/bookings/:token/slip', ah(async (req, res) => {
@@ -346,7 +352,7 @@ r.post('/sites/:slug/bookings/:token/slip', ah(async (req, res) => {
   });
   const ctx = await loadCtx(prisma, req.site.id);
   const sent = await notifyGuest(prisma, req.site, ctx, upd, 'slip');
-  res.json({ ok: true, sent: channelsText(sent) });
+  res.json({ ok: true, sent: channelsText(sent, req.lang) });
 }));
 
 r.post('/sites/:slug/bookings/:token/cancel', ah(async (req, res) => {
@@ -359,7 +365,7 @@ r.post('/sites/:slug/bookings/:token/cancel', ah(async (req, res) => {
   });
   const ctx = await loadCtx(prisma, req.site.id);
   const sent = await notifyGuest(prisma, req.site, ctx, upd, 'cancelled');
-  res.json({ ok: true, sent: channelsText(sent) });
+  res.json({ ok: true, sent: channelsText(sent, req.lang) });
 }));
 
 r.post('/sites/:slug/bookings/:token/tax-request', ah(async (req, res) => {

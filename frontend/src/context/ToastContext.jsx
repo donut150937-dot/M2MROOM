@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { t } from '../i18n/index.js';
 
 // แจ้งเตือนแบบ Alert ทั้งระบบ
 //   const toast = useToast();    toast('บันทึกแล้ว') · toast('ผิดพลาด', true)   → แถบ Alert มีไอคอน ✓ / ✕ ปิดเองได้
@@ -27,8 +28,8 @@ function AlertDialog({ d, onDone }) {
         <p className="alert-tx">{d.text}</p>
         {d.input && <input ref={inRef} value={v} onChange={(e) => setV(e.target.value)} maxLength={300} aria-label={d.text} />}
         <div className="alert-bt">
-          <button type="button" className="btn ghost" onClick={() => onDone(d.input ? null : false)}>{d.cancel || 'ยกเลิก'}</button>
-          <button ref={okRef} className={'btn' + (d.danger ? ' danger' : '')}>{d.ok || 'ยืนยัน'}</button>
+          <button type="button" className="btn ghost" onClick={() => onDone(d.input ? null : false)}>{d.cancel || t('ยกเลิก')}</button>
+          <button ref={okRef} className={'btn' + (d.danger ? ' danger' : '')}>{d.ok || t('ยืนยัน')}</button>
         </div>
       </form>
     </div>
@@ -54,11 +55,11 @@ export function ToastProvider({ children }) {
         {children}
         {dlg && <AlertDialog d={dlg} onDone={done} />}
         <div id="toasts" aria-live="polite">
-          {items.map((t) => (
-            <div key={t.id} className={'toast ' + (t.err ? 'err' : 'ok')} role={t.err ? 'alert' : 'status'}>
-              <span className="alert-ic" aria-hidden="true">{t.err ? '✕' : '✓'}</span>
-              <span className="toast-tx">{t.text}</span>
-              <button type="button" className="toast-x" onClick={() => close(t.id)} aria-label="ปิดการแจ้งเตือน">×</button>
+          {items.map((n) => (
+            <div key={n.id} className={'toast ' + (n.err ? 'err' : 'ok')} role={n.err ? 'alert' : 'status'}>
+              <span className="alert-ic" aria-hidden="true">{n.err ? '✕' : '✓'}</span>
+              <span className="toast-tx">{n.text}</span>
+              <button type="button" className="toast-x" onClick={() => close(n.id)} aria-label={t('ปิดการแจ้งเตือน')}>×</button>
             </div>
           ))}
         </div>

@@ -18,6 +18,7 @@ export function defaultSettings() {
     // ข้อมูลบัตรผู้เข้าพักตอนเช็คอิน: required = ต้องกรอกเลขบัตร · optional = กรอกหรือไม่ก็ได้ · off = ไม่เก็บ (ไม่มีช่องเลขบัตรและรูปบัตร)
     guestId: 'required',
     keyDeposit: { enabled: true, mode: 'checkin', items: [{ id: 'kd1', label: 'ค่าประกันกุญแจ', amount: 200, per: 'room', enabled: true }] },
+    i18n: {}, // คำแปลของข้อความที่ที่พักพิมพ์เอง { en, zh } (ดู lib/i18n.js) · ว่าง = แสดงภาษาไทย
     logo: null, // { id } รูปในตาราง Photo
     // อีเมลผู้ส่งของที่พัก: platform = ใช้ระบบของแพลตฟอร์ม · smtp = ส่งจากอีเมลของที่พักเอง (เช่น Gmail + App Password)
     mail: { mode: 'platform', host: 'smtp.gmail.com', port: 465, user: '', pass: '' },

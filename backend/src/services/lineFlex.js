@@ -3,9 +3,9 @@
 // ถ้า LINE ไม่รับการ์ด (เช่นรูปแบบผิด) notify.js จะส่งเป็นข้อความธรรมดาแทน
 import { config } from '../config.js';
 import { BK } from '../lib/constants.js';
-import { th, money } from '../lib/dates.js';
-import { discText } from './bookings.js';
-import { STATUS_COLOR } from './email.js';
+import { money } from '../lib/dates.js';
+import { tr, fmtDate } from '../lib/i18n.js';
+import { STATUS_COLOR, discTxt } from './email.js';
 
 const INK = '#1B2B2A', GRAY = '#55625F', LINE_C = '#EFEBE0', RED = '#9B2C1F';
 const https = (u) => /^https:\/\//i.test(u || '');
@@ -28,7 +28,7 @@ const row = (k, v, o = {}) => ({
 const twoLine = (a, b) => ({ type: 'box', layout: 'vertical', contents: [txt(a, { align: 'end' }), txt(b, { align: 'end', weight: 'bold' })] });
 
 export function bookingFlex(d) {
-  const { tenant, s, b } = d;
+  const { tenant, s, b } = d, L = tr(d.lang), D = fmtDate(d.lang);
   const color = /^#[0-9a-f]{6}$/i.test(s.color || '') ? s.color : '#0F6B63';
   const logo = s.logo?.id ? `${config.apiUrl}/api/public/photos/${s.logo.id}` : '';
   const [sbg, sfg] = STATUS_COLOR[b.status] || ['#EFEBE0', '#3d4644'];
@@ -48,41 +48,41 @@ export function bookingFlex(d) {
 
   const card = [
     { type: 'box', layout: 'horizontal', alignItems: 'center', contents: [
-      { type: 'box', layout: 'vertical', flex: 1, contents: [txt('รหัสการจอง', { size: 'xs', color: GRAY }), txt(b.code, { size: 'xxl', weight: 'bold', wrap: false })] },
+      { type: 'box', layout: 'vertical', flex: 1, contents: [txt(L('รหัสการจอง'), { size: 'xs', color: GRAY }), txt(b.code, { size: 'xxl', weight: 'bold', wrap: false })] },
       { type: 'box', layout: 'vertical', flex: 0, backgroundColor: sbg, cornerRadius: '99px', paddingTop: '4px', paddingBottom: '4px', paddingStart: '12px', paddingEnd: '12px',
-        contents: [txt(BK[b.status] || b.status, { size: 'xs', weight: 'bold', color: sfg, wrap: false })] },
+        contents: [txt(L(BK[b.status] || b.status), { size: 'xs', weight: 'bold', color: sfg, wrap: false })] },
     ] },
     sep(),
-    row('ผู้จอง', cut(b.name, 80)),
-    row('เช็คอิน', twoLine(th(b.checkin), b.createdAt > b.checkin ? 'เข้าพักได้ทันที' : `ตั้งแต่ ${s.checkin} น.`)),
-    row('เช็คเอาท์', twoLine(th(b.checkout), `ก่อน ${s.checkout} น.`)),
-    row('จำนวน', `${nights} คืน · ${d.rooms.length} ห้อง · ${b.guests} ท่าน`),
+    row(L('ผู้จอง'), cut(b.name, 80)),
+    row(L('เช็คอิน'), twoLine(D(b.checkin), b.createdAt > b.checkin ? L('เข้าพักได้ทันที') : L('ตั้งแต่ {0} น.', [s.checkin]))),
+    row(L('เช็คเอาท์'), twoLine(D(b.checkout), L('ก่อน {0} น.', [s.checkout]))),
+    row(L('จำนวน'), L('{0} คืน · {1} ห้อง · {2} ท่าน', [nights, d.rooms.length, b.guests])),
     sep(),
     ...d.rooms.slice(0, 12).map((r) => ({
       type: 'box', layout: 'horizontal', margin: 'md', spacing: 'md', contents: [
-        { type: 'text', wrap: true, size: 'sm', color: INK, flex: 7, contents: [span(`ห้อง ${r.roomNo} `, { weight: 'bold' }), span(r.typeName, { color: GRAY })] },
+        { type: 'text', wrap: true, size: 'sm', color: INK, flex: 7, contents: [span(L('ห้อง {0}', [r.roomNo]), { weight: 'bold' }), span(' ' + r.typeName, { color: GRAY })] },
         txt(money(r.total), { flex: 3, align: 'end' }),
       ],
     })),
-    ...(d.rooms.length > 12 ? [txt(`และอีก ${d.rooms.length - 12} ห้อง`, { size: 'xs', color: GRAY, margin: 'sm' })] : []),
+    ...(d.rooms.length > 12 ? [txt(L('และอีก {0} ห้อง', [d.rooms.length - 12]), { size: 'xs', color: GRAY, margin: 'sm' })] : []),
     sep(),
-    ...(b.discount ? [row(`ส่วนลด (${discText(b.discount)})`, '-' + money(b.discount.amount), { color: RED })] : []),
-    row('ยอดรวม', money(b.total), { big: true }),
-    ...(d.paidInfo ? [row('ชำระแล้ว', money(d.paidInfo.all), { bold: true })] : []),
+    ...(b.discount ? [row(L('ส่วนลด ({0})', [discTxt(L, b.discount)]), '-' + money(b.discount.amount), { color: RED })] : []),
+    row(L('ยอดรวม'), money(b.total), { big: true }),
+    ...(d.paidInfo ? [row(L('ชำระแล้ว'), money(d.paidInfo.all), { bold: true })] : []),
     ...(d.paidInfo?.note ? [txt(d.paidInfo.note, { size: 'xs', color: GRAY, align: 'end', margin: 'xs' })] : []),
-    ...(d.paidInfo?.due ? [row(b.status === 'checked_in' ? 'คงเหลือชำระ' : 'คงเหลือชำระตอนเช็คอิน', money(d.paidInfo.due), { bold: true, color: '#A35A00' })] : []),
-    ...(d.doc ? [row('เอกสาร', twoLine(d.doc.title, d.doc.no))] : []),
+    ...(d.paidInfo?.due ? [row(b.status === 'checked_in' ? L('คงเหลือชำระ') : L('คงเหลือชำระตอนเช็คอิน'), money(d.paidInfo.due), { bold: true, color: '#A35A00' })] : []),
+    ...(d.doc ? [row(L('เอกสาร'), twoLine(d.doc.title, d.doc.no))] : []),
   ];
 
   const pay = d.payInfo ? [{
     type: 'box', layout: 'vertical', margin: 'lg', backgroundColor: '#FBF3E4', borderColor: '#EBD3A6', borderWidth: '1px', cornerRadius: '10px', paddingAll: '12px', spacing: 'xs',
     contents: [
-      txt(`ชำระตอนนี้ ${money(d.payInfo.amount)}`, { size: 'md', weight: 'bold' }),
+      txt(L('ชำระตอนนี้ {0}', [money(d.payInfo.amount)]), { size: 'md', weight: 'bold' }),
       ...(d.payInfo.note ? [txt(d.payInfo.note, { size: 'xs', color: GRAY })] : []),
-      ...(d.payInfo.promptpay ? [{ type: 'text', wrap: true, size: 'sm', color: INK, contents: [span('พร้อมเพย์: '), span(d.payInfo.promptpay, { weight: 'bold' })] }] : []),
+      ...(d.payInfo.promptpay ? [{ type: 'text', wrap: true, size: 'sm', color: INK, contents: [span(L('พร้อมเพย์:')), span(' ' + d.payInfo.promptpay, { weight: 'bold' })] }] : []),
       ...(d.payInfo.bank ? [txt(d.payInfo.bank)] : []),
       ...(/^https:\/\//.test(d.payInfo.bankQr || '') ? [{ type: 'image', url: d.payInfo.bankQr, size: 'lg', aspectMode: 'fit', aspectRatio: '1:1', margin: 'sm' }] : []),
-      ...(d.payInfo.deadline ? [txt(`แนบสลิปภายใน ${d.payInfo.deadline} มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ`, { size: 'xs', color: RED })] : []),
+      ...(d.payInfo.deadline ? [txt(L('แนบสลิปภายใน {0} มิฉะนั้นการจองจะถูกยกเลิกอัตโนมัติ', [d.payInfo.deadline]), { size: 'xs', color: RED })] : []),
     ],
   }] : [];
 
@@ -93,7 +93,7 @@ export function bookingFlex(d) {
       { type: 'box', layout: 'vertical', margin: 'lg', borderWidth: '2px', borderColor: color, cornerRadius: '12px', paddingAll: '14px', contents: [...card, ...pay] },
       ...((d.terms || []).length ? [{
         type: 'box', layout: 'vertical', margin: 'lg', backgroundColor: '#F6F4EE', cornerRadius: '10px', paddingAll: '12px', spacing: 'xs',
-        contents: [txt('เงื่อนไขการจอง', { weight: 'bold' }), ...d.terms.slice(0, 15).map((x, i) => ({
+        contents: [txt(L('เงื่อนไขการจอง'), { weight: 'bold' }), ...d.terms.slice(0, 15).map((x, i) => ({
           type: 'box', layout: 'horizontal', spacing: 'sm', contents: [txt(`${i + 1}.`, { size: 'xs', color: GRAY, flex: 0 }), txt(cut(x, 300), { size: 'xs', color: GRAY, flex: 1 })],
         }))],
       }] : []),
@@ -104,15 +104,15 @@ export function bookingFlex(d) {
     type: 'box', layout: 'vertical', spacing: 'sm', paddingAll: '16px', paddingTop: '4px',
     contents: [
       ...(https(d.linkUrl) ? [
-        { type: 'button', style: 'primary', color, height: 'sm', action: { type: 'uri', label: d.doc ? 'เปิดดูเอกสาร' : 'เปิดดูการจอง', uri: d.linkUrl } },
-        txt('กดปุ่มเพื่อดูการจอง แนบสลิป หรือดาวน์โหลดเอกสาร — ไม่ต้องจำรหัส', { size: 'xxs', color: GRAY, align: 'center' }),
+        { type: 'button', style: 'primary', color, height: 'sm', action: { type: 'uri', label: d.doc ? L('เปิดดูเอกสาร') : L('เปิดดูการจอง'), uri: d.linkUrl } },
+        txt(L('กดปุ่มเพื่อดูการจอง แนบสลิป หรือดาวน์โหลดเอกสาร — ไม่ต้องจำรหัส'), { size: 'xxs', color: GRAY, align: 'center' }),
       ] : []),
-      ...(/^https?:\/\//i.test(d.map || '') ? [{ type: 'button', style: 'secondary', height: 'sm', action: { type: 'uri', label: 'เปิดแผนที่ที่พัก', uri: d.map } }] : []),
-      ...(s.phone && /^[0-9+\-\s()]{6,}$/.test(s.phone) ? [{ type: 'button', style: 'link', color, height: 'sm', action: { type: 'uri', label: 'โทรหาที่พัก', uri: 'tel:' + s.phone.replace(/[^\d+]/g, '') } }] : []),
+      ...(/^https?:\/\//i.test(d.map || '') ? [{ type: 'button', style: 'secondary', height: 'sm', action: { type: 'uri', label: L('เปิดแผนที่ที่พัก'), uri: d.map } }] : []),
+      ...(s.phone && /^[0-9+\-\s()]{6,}$/.test(s.phone) ? [{ type: 'button', style: 'link', color, height: 'sm', action: { type: 'uri', label: L('โทรหาที่พัก'), uri: 'tel:' + s.phone.replace(/[^\d+]/g, '') } }] : []),
       sep('md'),
       txt(cut(tenant.name, 80), { size: 'sm', weight: 'bold', margin: 'md' }),
       ...(s.address ? [txt(cut(s.address, 200), { size: 'xs', color: GRAY })] : []),
-      ...(s.phone ? [txt('โทร ' + s.phone, { size: 'xs', color: GRAY })] : []),
+      ...(s.phone ? [txt(L('โทร {0}', [s.phone]), { size: 'xs', color: GRAY })] : []),
     ],
   };
 

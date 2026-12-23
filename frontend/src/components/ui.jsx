@@ -5,6 +5,7 @@ import { BK } from '../utils/format.js';
 import QRCode from 'qrcode';
 import { resizeImage, fakeSlip } from '../utils/images.js';
 import { promptpayPayload } from '../utils/promptpay.js';
+import { curLang, t, tx } from '../i18n/index.js';
 
 export function Field({ label, type = 'text', ...props }) {
   const id = useId();
@@ -33,7 +34,7 @@ export function Radios({ name, value, onChange, options }) {
   );
 }
 export function KV({ k, children }) { return <div className="kv"><span className="muted">{k}</span><span style={{ textAlign: 'right' }}>{children}</span></div>; }
-export const BkPill = ({ status, noRefund, style }) => <span className={'pill bk-' + status} style={style}>{BK[status]}{status === 'cancelled' && noRefund ? ' · ไม่คืนเงิน' : ''}</span>;
+export const BkPill = ({ status, noRefund, style }) => <span className={'pill bk-' + status} style={style}>{status === 'cancelled' && curLang() !== 'th' ? t('สถานะยกเลิก') : t(BK[status])}{status === 'cancelled' && noRefund ? t(' · ไม่คืนเงิน') : ''}</span>;
 
 export function Icon({ name, size = 18 }) {
   const p = {
@@ -47,13 +48,13 @@ export function Icon({ name, size = 18 }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">{p}</svg>;
 }
 
-export function Loading() { return <div className="empty">กำลังโหลด…</div>; }
+export function Loading() { return <div className="empty">{t('กำลังโหลด…')}</div>; }
 export function ErrorBox({ error, onRetry }) {
   if (!error) return null;
-  if (error.data?.locked) return <LockCard title="ระบบถูกล็อกชั่วคราว" text={error.message} action={<Link className="btn" to="/app/billing">ไปหน้าชำระเงิน</Link>} />;
+  if (error.data?.locked) return <LockCard title={t('ระบบถูกล็อกชั่วคราว')} text={error.message} action={<Link className="btn" to="/app/billing">{t('ไปหน้าชำระเงิน')}</Link>} />;
   return (
     <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14' }}>
-      <span>{error.message}</span>{onRetry && <button className="btn sec sm" onClick={() => onRetry()}>ลองใหม่</button>}
+      <span>{error.message}</span>{onRetry && <button className="btn sec sm" onClick={() => onRetry()}>{t('ลองใหม่')}</button>}
     </div>
   );
 }
@@ -75,7 +76,7 @@ export function Modal({ title, onClose, children, wide }) {
   return (
     <div className="ov" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dlg" role="dialog" aria-modal="true" aria-label={title} style={wide ? { maxWidth: 860 } : undefined}>
-        <div className="hd"><h2 style={{ fontSize: 21 }}>{title}</h2><button className="x" onClick={onClose} aria-label="ปิด">×</button></div>
+        <div className="hd"><h2 style={{ fontSize: 21 }}>{title}</h2><button className="x" onClick={onClose} aria-label={t('ปิด')}>×</button></div>
         {children}
       </div>
     </div>
@@ -112,11 +113,11 @@ export function SlipInput({ value, onChange, label = 'แนบสลิปก�
   return (
     <div className="drop">
       <span style={{ color: 'var(--brand)' }}><Icon name="upload" size={30} /></span>
-      <label className="btn sec sm" htmlFor={id}>{label}</label>
+      <label className="btn sec sm" htmlFor={id}>{t(label)}</label>
       <input id={id} type="file" accept="image/*" onChange={pick} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
-      <span className="muted sm">JPG / PNG{demo && <> · หรือ <button type="button" className="btn ghost sm" style={{ minHeight: 28, padding: '0 4px', textDecoration: 'underline' }} onClick={() => onChange(fakeSlip(demo.amount, demo.from, demo.to))}>ใช้สลิปตัวอย่าง</button></>}</span>
+      <span className="muted sm">JPG / PNG{demo && <>{tx(' · หรือ {0}', [<button type="button" className="btn ghost sm" style={{ minHeight: 28, padding: '0 4px', textDecoration: 'underline' }} onClick={() => onChange(fakeSlip(demo.amount, demo.from, demo.to))}>{t('ใช้สลิปตัวอย่าง')}</button>])}</>}</span>
       {err && <span className="sm" style={{ color: 'var(--danger)' }}>{err}</span>}
-      {value && <div><img src={value} alt="ตัวอย่างรูปที่แนบ" /><div className="sm" style={{ color: 'var(--brand)', fontWeight: 600, marginTop: 6 }}>✓ แนบแล้ว <button type="button" className="btn ghost sm" style={{ minHeight: 24 }} onClick={() => onChange(null)}>ลบ</button></div></div>}
+      {value && <div><img src={value} alt={t('ตัวอย่างรูปที่แนบ')} /><div className="sm" style={{ color: 'var(--brand)', fontWeight: 600, marginTop: 6 }}>{tx('✓ แนบแล้ว {0}', [<button type="button" className="btn ghost sm" style={{ minHeight: 24 }} onClick={() => onChange(null)}>{t('ลบ')}</button>])}</div></div>}
     </div>
   );
 }
@@ -132,13 +133,13 @@ export function QR({ promptpay, amount, size = 168 }) {
       .then((s) => alive && setSvg(s)).catch(() => alive && setSvg(''));
     return () => { alive = false; };
   }, [payload]);
-  if (!payload) return <span className="muted sm">เลขพร้อมเพย์ไม่ถูกต้อง (ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลข 13 หลัก)</span>;
+  if (!payload) return <span className="muted sm">{t('เลขพร้อมเพย์ไม่ถูกต้อง (ต้องเป็นเบอร์มือถือ 10 หลัก หรือเลข 13 หลัก)')}</span>;
   return (
     <div style={{ display: 'grid', justifyItems: 'center', gap: 4 }}>
-      <div role="img" aria-label={`QR พร้อมเพย์ ${amount ? 'ยอด ' + Number(amount).toLocaleString() + ' บาท' : ''}`}
+      <div role="img" aria-label={amount ? t('QR พร้อมเพย์ ยอด {0} บาท', [Number(amount).toLocaleString()]) : t('QR พร้อมเพย์')}
         style={{ width: size, height: size, background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 6, boxSizing: 'content-box' }}
         dangerouslySetInnerHTML={{ __html: svg }} />
-      <span style={{ fontSize: 11, fontWeight: 700, color: '#113566', letterSpacing: 0.5 }}>PromptPay · พร้อมเพย์</span>
+      <span style={{ fontSize: 11, fontWeight: 700, color: '#113566', letterSpacing: 0.5 }}>{t('PromptPay · พร้อมเพย์')}</span>
     </div>
   );
 }
@@ -160,7 +161,7 @@ export function Countdown({ until, onEnd }) {
 }
 
 export function copyText(text, toast) {
-  navigator.clipboard?.writeText(text).then(() => toast && toast('คัดลอกแล้ว'), () => toast && toast('คัดลอกไม่สำเร็จ', true));
+  navigator.clipboard?.writeText(text).then(() => toast && toast(t('คัดลอกแล้ว')), () => toast && toast(t('คัดลอกไม่สำเร็จ'), true));
 }
 
 // โปรไฟล์ LINE ของลูกค้า (รูป + ชื่อ) · ไม่มีรูป = วงกลมสีเขียวพร้อมตัวอักษรแรก

@@ -1,6 +1,7 @@
 // ปลายทางหลังเชื่อมต่อ LINE: ส่งผลให้หน้าจอง (localStorage) แล้วปิดหน้าต่างนี้ หรือพากลับหน้าจองเดิม
 import { useEffect, useState } from 'react';
 import { saveLineResult } from '../../utils/lineConnect.js';
+import { setLang, t } from '../../i18n/index.js';
 
 export default function LineDone() {
   const [d] = useState(() => {
@@ -8,6 +9,7 @@ export default function LineDone() {
   });
   const slug = typeof d.slug === 'string' ? d.slug : '';
   const ret = typeof d.ret === 'string' && slug && d.ret.startsWith('/h/' + slug) ? d.ret : slug ? '/h/' + slug : '/';
+  if (typeof d.lang === 'string') setLang(d.lang); // มือถืออาจกลับมาอีกเบราว์เซอร์หนึ่ง: ใช้ภาษาเดิมต่อ
   useEffect(() => {
     window.history.replaceState(null, '', window.location.pathname); // ไม่เก็บ token ไว้ในประวัติ
     if (slug) saveLineResult({ slug, error: !!d.error, token: d.token || '', name: d.name || '', pic: d.pic || '' });
@@ -20,9 +22,9 @@ export default function LineDone() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="wrap lock" style={{ textAlign: 'center' }}>
-      <h1 style={{ fontSize: 22 }}>{d.error ? 'เชื่อมต่อ LINE ไม่สำเร็จ' : 'เชื่อมต่อ LINE แล้ว'}</h1>
-      <p className="muted">กำลังกลับไปหน้าจอง… ข้อมูลที่กรอกไว้ไม่หาย</p>
-      <a className="btn" href={ret}>กลับไปหน้าจอง</a>
+      <h1 style={{ fontSize: 22 }}>{d.error ? t('เชื่อมต่อ LINE ไม่สำเร็จ') : t('เชื่อมต่อ LINE แล้ว')}</h1>
+      <p className="muted">{t('กำลังกลับไปหน้าจอง… ข้อมูลที่กรอกไว้ไม่หาย')}</p>
+      <a className="btn" href={ret}>{t('กลับไปหน้าจอง')}</a>
     </div>
   );
 }

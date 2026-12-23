@@ -6,13 +6,14 @@
 //            ส่งได้เมื่อลูกค้าเข้าสู่ระบบด้วย LINE ตอนจอง (ได้ userId) และเพิ่ม OA เป็นเพื่อนแล้ว
 // ถ้ายังไม่ได้ตั้งค่า ข้อความจะมีสถานะ "simulated" (บันทึกไว้ดูได้ในหลังบ้าน แต่ไม่ได้ส่งออกไป)
 import { config } from '../config.js';
-import { today, th, diffDays, hhmm, money } from '../lib/dates.js';
+import { today, diffDays, hhmm, money } from '../lib/dates.js';
 import { settingsOf, payOf } from '../lib/defaults.js';
-import { payNow, onlineKd, paidSummary, discText, paidSum } from './bookings.js';
-import { bookingTerms, mapLink } from '../lib/terms.js';
+import { payNow, onlineKd, paidSummary, paidSum } from './bookings.js';
+import { termsList, mapLink } from '../lib/terms.js';
+import { cleanLang, tr, fmtDate, bankTxt, siteName, labelTxt, localSettings, localCtx } from '../lib/i18n.js';
 import { roomNo, typeName } from './inventory.js';
 import { lineReady, lineLoginReady, lineAccessToken } from './lineSettings.js';
-import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp } from './email.js';
+import { sendMail, bookingEmailHtml, tenantSmtp, platformSmtp, discTxt } from './email.js';
 import { bookingFlex } from './lineFlex.js';
 export { emailReady, smtpReady } from './email.js';
 
@@ -51,9 +52,12 @@ async function sendLine(token, userId, msg, linkUrl, flex) {
 }
 
 /** ส่งแจ้งเตือนตามช่องทางที่ลูกค้าเลือกและที่พักเปิดไว้ · คืนรายการข้อความที่ส่ง */
-export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
+export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
   if (!b) return [];
-  const s = settingsOf(tenant), n = s.notify, pref = b.notify || {};
+  // ภาษาที่ลูกค้าใช้ตอนจอง (notify.lang) · ข้อความของที่พักใช้คำแปลที่ที่พักกรอกไว้ ถ้ามี
+  const s0 = settingsOf(tenant0), pref = b.notify || {}, lang = cleanLang(pref.lang);
+  const s = localSettings(s0, lang), ctx = localCtx(ctx0, s0, lang), tenant = { ...tenant0, name: siteName(tenant0, s0, lang) };
+  const n = s.notify, L = tr(lang), D = fmtDate(lang), lb = labelTxt(s0, lang), title = L(EV[ev] || ev);
   if (['created', 'slip', 'confirmed', 'cancelled', 'reminder'].includes(ev) && !n.events[ev]) return [];
   if (ev === 'expired' && !n.events.cancelled) return [];
   const ch = [];
@@ -64,52 +68,52 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
 
   const doc = extra.doc;
   const intro = {
-    created: b.status === 'paid_review' ? 'ได้รับการจองและสลิปของคุณแล้ว ที่พักกำลังตรวจสอบการชำระเงิน'
-      : `ได้รับการจองของคุณแล้ว กรุณาชำระเงินและแนบสลิปภายใน ${b.holdUntil ? hhmm(b.holdUntil) + ' น.' : 'เวลาที่กำหนด'} มิฉะนั้นห้องจะถูกปล่อยว่าง`,
-    slip: 'ได้รับสลิปการชำระเงินแล้ว ที่พักกำลังตรวจสอบ',
-    confirmed: 'ที่พักยืนยันการจองของคุณเรียบร้อยแล้ว แล้วพบกันนะคะ',
-    cancelled: b.noRefund ? `การจองของคุณถูกยกเลิกแล้ว · ตามเงื่อนไขการยกเลิก ที่พักไม่คืนเงินที่ชำระแล้ว ${money(paidSum(b))}` : 'การจองของคุณถูกยกเลิกแล้ว',
-    expired: 'การจองถูกยกเลิกอัตโนมัติ เนื่องจากไม่ได้ชำระเงิน/แนบสลิปภายในเวลาที่กำหนด หากยังต้องการเข้าพัก กรุณาจองใหม่',
-    reminder: `อีก ${diffDays(today(), b.checkin)} วันถึงวันเข้าพัก เช็คอินได้ตั้งแต่ ${s.checkin} น.`,
-    lookup: 'มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง',
-    resend: 'รายละเอียดการจองของคุณ',
-    changed: 'ที่พักได้เปลี่ยนรายละเอียดการจองของคุณแล้ว (วันเข้าพัก / ห้อง) กรุณาตรวจสอบรายละเอียดใหม่ด้านล่าง',
-    doc: doc ? `${doc.title} เลขที่ ${doc.no} ยอด ${money(doc.total)} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง` : '',
+    created: b.status === 'paid_review' ? L('ได้รับการจองและสลิปของคุณแล้ว ที่พักกำลังตรวจสอบการชำระเงิน')
+      : L('ได้รับการจองของคุณแล้ว กรุณาชำระเงินและแนบสลิปภายใน {0} มิฉะนั้นห้องจะถูกปล่อยว่าง', [b.holdUntil ? L('{0} น.', [hhmm(b.holdUntil)]) : L('เวลาที่กำหนด')]),
+    slip: L('ได้รับสลิปการชำระเงินแล้ว ที่พักกำลังตรวจสอบ'),
+    confirmed: L('ที่พักยืนยันการจองของคุณเรียบร้อยแล้ว แล้วพบกันนะคะ'),
+    cancelled: b.noRefund ? L('การจองของคุณถูกยกเลิกแล้ว · ตามเงื่อนไขการยกเลิก ที่พักไม่คืนเงินที่ชำระแล้ว {0}', [money(paidSum(b))]) : L('การจองของคุณถูกยกเลิกแล้ว'),
+    expired: L('การจองถูกยกเลิกอัตโนมัติ เนื่องจากไม่ได้ชำระเงิน/แนบสลิปภายในเวลาที่กำหนด หากยังต้องการเข้าพัก กรุณาจองใหม่'),
+    reminder: L('อีก {0} วันถึงวันเข้าพัก เช็คอินได้ตั้งแต่ {1} น.', [diffDays(today(), b.checkin), s.checkin]),
+    lookup: L('มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง'),
+    resend: L('รายละเอียดการจองของคุณ'),
+    changed: L('ที่พักได้เปลี่ยนรายละเอียดการจองของคุณแล้ว (วันเข้าพัก / ห้อง) กรุณาตรวจสอบรายละเอียดใหม่ด้านล่าง'),
+    doc: doc ? L('{0} เลขที่ {1} ยอด {2} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง', [L(doc.title), doc.no, money(doc.total)]) : '',
   }[ev] || '';
-  const lines = [intro, '', `รหัสการจอง: ${b.code}`, `เช็คอิน: ${th(b.checkin)} ${b.createdAt > b.checkin ? '· เข้าพักได้ทันที (จองหลังเที่ยงคืน)' : 'ตั้งแต่ ' + s.checkin + ' น.'}`, `เช็คเอาท์: ${th(b.checkout)} ก่อน ${s.checkout} น.`, `จำนวน: ${diffDays(b.checkin, b.checkout)} คืน · ${b.items.length} ห้อง · ${b.guests} ท่าน`,
-    ...b.items.map((i) => `• ${typeName(ctx, i.typeId)} · ห้อง ${roomNo(ctx, i.roomId)}`),
-    ...(b.discount ? [`ค่าห้อง: ${money(b.discount.sub)}`, `ส่วนลด (${discText(b.discount)}): -${money(b.discount.amount)}`] : []), `ยอดรวม: ${money(b.total)}`];
+  const lines = [intro, '', L('รหัสการจอง: {0}', [b.code]), b.createdAt > b.checkin ? L('เช็คอิน: {0} · เข้าพักได้ทันที (จองหลังเที่ยงคืน)', [D(b.checkin)]) : L('เช็คอิน: {0} ตั้งแต่ {1} น.', [D(b.checkin), s.checkin]), L('เช็คเอาท์: {0} ก่อน {1} น.', [D(b.checkout), s.checkout]), L('จำนวน: {0} คืน · {1} ห้อง · {2} ท่าน', [diffDays(b.checkin, b.checkout), b.items.length, b.guests]),
+    ...b.items.map((i) => L('• {0} · ห้อง {1}', [typeName(ctx, i.typeId), roomNo(ctx, i.roomId)])),
+    ...(b.discount ? [L('ค่าห้อง: {0}', [money(b.discount.sub)]), L('ส่วนลด ({0}): -{1}', [discTxt(L, b.discount), money(b.discount.amount)])] : []), L('ยอดรวม: {0}', [money(b.total)])];
   if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev)) {
-    lines.push(`ชำระตอนนี้: ${money(payNow(b))}${onlineKd(b) ? ` (รวม${b.keyDep.label} ${money(onlineKd(b))} ได้คืนหลังเช็คเอาท์)` : ''}`);
+    lines.push(onlineKd(b) ? L('ชำระตอนนี้: {0} (รวม{1} {2} ได้คืนหลังเช็คเอาท์)', [money(payNow(b)), lb(b.keyDep.label), money(onlineKd(b))]) : L('ชำระตอนนี้: {0}', [money(payNow(b))]));
     const pm = payOf(s);
-    if (pm.promptpay) lines.push('พร้อมเพย์: ' + pm.promptpay);
-    if (pm.bankAcc) lines.push(`${pm.bank} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}`);
+    if (pm.promptpay) lines.push(L('พร้อมเพย์: {0}', [pm.promptpay]));
+    if (pm.bankAcc) lines.push(`${bankTxt(lang, pm.bank)} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}`);
   }
   // ยอดที่จ่ายแล้ว (รวมเงินประกัน) และคงเหลือ — สำหรับการจองที่ไม่ได้รอชำระ
   const ps = paidSummary(b);
   const paidInfo = !['pending_payment', 'cancelled'].includes(b.status) && ps.all > 0 ? {
-    all: ps.all, note: ps.kd ? `ค่าห้อง ${money(ps.room)} + ${ps.label} ${money(ps.kd)} · ${ps.label}ได้คืนหลังเช็คเอาท์` : '',
+    all: ps.all, note: ps.kd ? L('ค่าห้อง {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์', [money(ps.room), lb(ps.label), money(ps.kd), lb(ps.label)]) : '',
     due: ['confirmed', 'paid_review', 'checked_in'].includes(b.status) ? ps.due : 0,
   } : null;
   if (paidInfo) {
-    lines.push(`ชำระแล้ว: ${money(paidInfo.all)}${paidInfo.note ? ` (${paidInfo.note})` : ''}`);
-    if (paidInfo.due) lines.push(`คงเหลือชำระ${b.status === 'checked_in' ? '' : 'ตอนเช็คอิน'}: ${money(paidInfo.due)}`);
+    lines.push(L('ชำระแล้ว: {0}', [money(paidInfo.all)]) + (paidInfo.note ? ` (${paidInfo.note})` : ''));
+    if (paidInfo.due) lines.push(b.status === 'checked_in' ? L('คงเหลือชำระ: {0}', [money(paidInfo.due)]) : L('คงเหลือชำระตอนเช็คอิน: {0}', [money(paidInfo.due)]));
   }
   // เงื่อนไขการจอง (ข้อความรายละเอียดการจอง) + ลิงก์แผนที่ (ทุกข้อความที่ยังไม่ยกเลิก)
-  const terms = ['created', 'slip', 'confirmed', 'reminder', 'lookup', 'resend', 'changed'].includes(ev) ? bookingTerms(s) : [];
+  const terms = ['created', 'slip', 'confirmed', 'reminder', 'lookup', 'resend', 'changed'].includes(ev) ? [s.cancelDays > 0 ? L('ยกเลิกฟรีก่อนเข้าพัก {0} วัน', [s.cancelDays]) : L('ไม่สามารถยกเลิก/คืนเงินได้'), ...termsList(s.terms)] : [];
   const map = ['cancelled', 'expired'].includes(ev) ? '' : mapLink(s);
-  if (terms.length) lines.push('', 'เงื่อนไขการจอง', ...terms.map((x, i) => `${i + 1}. ${x}`));
-  lines.push('', `${tenant.name}${s.phone ? ' · โทร ' + s.phone : ''}`);
+  if (terms.length) lines.push('', L('เงื่อนไขการจอง'), ...terms.map((x, i) => `${i + 1}. ${x}`));
+  lines.push('', tenant.name + (s.phone ? L(' · โทร {0}', [s.phone]) : ''));
   if (s.address) lines.push(s.address);
-  if (map) lines.push('แผนที่: ' + map);
+  if (map) lines.push(L('แผนที่: {0}', [map]));
   const link = doc ? `/h/${tenant.slug}/doc/${b.token}/${doc.no}` : `/h/${tenant.slug}/my/${b.token}`;
-  const linkUrl = (config.appUrl || '') + link;
+  const linkUrl = (config.appUrl || '') + link + (lang === 'th' ? '' : '?lang=' + lang); // เปิดแล้วหน้าเว็บเป็นภาษาเดียวกับข้อความ
 
   const rooms = b.items.map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total }));
   const payInfo = b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev) ? {
-    amount: payNow(b), note: onlineKd(b) ? `รวม${b.keyDep.label} ${money(onlineKd(b))} (ได้คืนหลังเช็คเอาท์)` : '',
-    ...(() => { const pm = payOf(s); return { promptpay: pm.promptpay, bank: pm.bankAcc ? `${pm.bank} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}` : '', bankQr: pm.bankQr ? `${config.apiUrl}/api/public/photos/${pm.bankQr.id}` : '' }; })(),
-    deadline: b.holdUntil ? hhmm(b.holdUntil) + ' น.' : '',
+    amount: payNow(b), note: onlineKd(b) ? L('รวม{0} {1} (ได้คืนหลังเช็คเอาท์)', [lb(b.keyDep.label), money(onlineKd(b))]) : '',
+    ...(() => { const pm = payOf(s); return { promptpay: pm.promptpay, bank: pm.bankAcc ? `${bankTxt(lang, pm.bank)} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}` : '', bankQr: pm.bankQr ? `${config.apiUrl}/api/public/photos/${pm.bankQr.id}` : '' }; })(),
+    deadline: b.holdUntil ? L('{0} น.', [hhmm(b.holdUntil)]) : '',
   } : null;
   const emailFrom = (tenantSmtp(s) || platformSmtp() || {}).user || config.emailFrom || 'no-reply@' + config.domain;
 
@@ -118,9 +122,9 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
     const msg = {
       channel: chn, lines, fromName: tenant.name,
       to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
-      subject: `[${tenant.name}] ${EV[ev] || ev} · ${b.code}`,
+      subject: `[${tenant.name}] ${title} · ${b.code}`,
     };
-    const card = { tenant, s, b, rooms, title: EV[ev] || ev, intro, linkUrl, linkLabel: doc ? 'เปิด / ดาวน์โหลดเอกสาร' : 'เปิดดูการจอง', payInfo, paidInfo, doc, terms, map };
+    const card = { tenant, s, b, rooms, lang, title, intro, linkUrl, linkLabel: doc ? L('เปิด / ดาวน์โหลดเอกสาร') : L('เปิดดูการจอง'), payInfo, paidInfo, doc: doc && { ...doc, title: L(doc.title) }, terms, map };
     let result;
     try {
       result = chn === 'email'
@@ -140,6 +144,7 @@ export async function notifyGuest(prisma, tenant, ctx, b, ev, extra = {}) {
   return sent;
 }
 
-export function channelsText(ms) {
-  return [...new Set(ms.map((m) => m.channel))].map((x) => (x === 'email' ? 'อีเมล' : 'LINE')).join(' และ ');
+export function channelsText(ms, lang = 'th') {
+  const L = tr(lang);
+  return [...new Set(ms.map((m) => m.channel))].map((x) => (x === 'email' ? L('อีเมล') : 'LINE')).join(L(' และ '));
 }

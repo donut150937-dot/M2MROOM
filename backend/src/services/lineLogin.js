@@ -8,6 +8,7 @@
 import jwt from 'jsonwebtoken';
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from 'node:crypto';
 import { config } from '../config.js';
+import { HTML_LANG, cleanLang, tr } from '../lib/i18n.js';
 
 const CALLBACK = () => config.apiUrl + '/api/public/line/callback';
 
@@ -34,11 +35,12 @@ export function openHold(v) {
   } catch { return ''; }
 }
 
-export function lineLoginUrl(slug, channelId, ret, hk) {
-  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex'), ...(hk ? { h: sealHold(hk) } : {}) }, config.jwtSecret, { expiresIn: '15m' });
+export function lineLoginUrl(slug, channelId, ret, hk, lang = 'th') {
+  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex'), ...(hk ? { h: sealHold(hk) } : {}), ...(lang !== 'th' ? { l: lang } : {}) }, config.jwtSecret, { expiresIn: '15m' });
   const q = new URLSearchParams({
     response_type: 'code', client_id: channelId, redirect_uri: CALLBACK(), state,
     scope: 'profile openid', bot_prompt: 'aggressive', // ชวนเพิ่ม OA เป็นเพื่อน (จำเป็นเพื่อรับข้อความ)
+    ...(lang !== 'th' ? { ui_locales: HTML_LANG[lang] } : {}), // หน้า LINE เป็นภาษาเดียวกับหน้าจอง
   });
   return 'https://access.line.me/oauth2/v2.1/authorize?' + q;
 }
@@ -75,10 +77,11 @@ export function verifyLineToken(token, slug) {
 // หน้า HTML เล็ก ๆ: ส่งผลไปหน้า /line-done ของเว็บจอง (โดเมนเดียวกับหน้าจอง) ซึ่งจะพากลับไปที่การจองเดิม
 export function callbackPage(payload) {
   const url = config.appUrl + '/line-done#' + encodeURIComponent(JSON.stringify(payload));
+  const L = tr(cleanLang(payload.lang));
   const js = JSON.stringify(url).replace(/</g, '\\u003c');
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>LINE</title>
 <body style="font-family:sans-serif;text-align:center;padding:40px">
-<p>${payload.error ? 'เชื่อมต่อ LINE ไม่สำเร็จ' : 'เชื่อมต่อ LINE แล้ว'} กำลังกลับไปหน้าจอง…</p>
-<p><a href="${url.replace(/"/g, '&quot;')}">กดที่นี่ ถ้ายังไม่กลับไปหน้าจอง</a></p>
+<p>${payload.error ? L('เชื่อมต่อ LINE ไม่สำเร็จ') : L('เชื่อมต่อ LINE แล้ว')} ${L('กำลังกลับไปหน้าจอง…')}</p>
+<p><a href="${url.replace(/"/g, '&quot;')}">${L('กดที่นี่ ถ้ายังไม่กลับไปหน้าจอง')}</a></p>
 <script>location.replace(${js});</script></body>`;
 }

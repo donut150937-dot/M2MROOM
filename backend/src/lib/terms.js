@@ -13,7 +13,5 @@ export function termsList(text) {
   }
   return out;
 }
-export const cancelText = (s) => (s.cancelDays > 0 ? `ยกเลิกฟรีก่อนเข้าพัก ${s.cancelDays} วัน` : 'ไม่สามารถยกเลิก/คืนเงินได้');
-export const bookingTerms = (s) => [cancelText(s), ...termsList(s.terms)];
 // ลิงก์แผนที่ของที่พัก (Google Maps ฯลฯ) — ต้องเป็น http(s)
 export const mapLink = (s) => (/^https?:\/\/\S+$/i.test(s.mapUrl || '') ? s.mapUrl : '');

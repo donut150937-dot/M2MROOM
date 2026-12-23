@@ -1,17 +1,18 @@
 // รูปภาพ: ย่อขนาดก่อนอัปโหลด, สลิปตัวอย่าง และ QR จำลอง
 
+import { t } from '../i18n/index.js';
 export const MAX_UPLOAD_MB = 15;
 
 // ย่อรูปให้ด้านยาวไม่เกิน max px แล้วแปลงเป็น JPEG data URL (ลดขนาดก่อนส่งให้ API)
 export function resizeImage(file, max = 1280, q = 0.8) {
   return new Promise((resolve, reject) => {
-    if (!/^image\//.test(file.type)) return reject(new Error('ไฟล์ ' + file.name + ' ไม่ใช่รูปภาพ'));
-    if (file.size > MAX_UPLOAD_MB * 1048576) return reject(new Error('ไฟล์ ' + file.name + ' ใหญ่เกิน ' + MAX_UPLOAD_MB + ' MB'));
+    if (!/^image\//.test(file.type)) return reject(new Error(t('ไฟล์ {0} ไม่ใช่รูปภาพ', [file.name])));
+    if (file.size > MAX_UPLOAD_MB * 1048576) return reject(new Error(t('ไฟล์ {0} ใหญ่เกิน {1} MB', [file.name, MAX_UPLOAD_MB])));
     const fr = new FileReader();
-    fr.onerror = () => reject(new Error('อ่านไฟล์ไม่ได้'));
+    fr.onerror = () => reject(new Error(t('อ่านไฟล์ไม่ได้')));
     fr.onload = () => {
       const img = new Image();
-      img.onerror = () => reject(new Error('เปิดรูป ' + file.name + ' ไม่ได้'));
+      img.onerror = () => reject(new Error(t('เปิดรูป {0} ไม่ได้', [file.name])));
       img.onload = () => {
         const sc = Math.min(1, max / Math.max(img.width, img.height));
         const w = Math.round(img.width * sc), h = Math.round(img.height * sc);

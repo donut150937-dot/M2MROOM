@@ -1,5 +1,6 @@
 // ตัวเรียก REST API กลาง — ทุกหน้าคุยกับ backend ผ่านไฟล์นี้
 // แนบ JWT อัตโนมัติ · ตอบกลับเป็น JSON · error จะ throw เป็น ApiError พร้อมข้อความภาษาไทยจาก backend
+import { curLang, t } from '../i18n/index.js';
 const BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '') + '/api';
 const TOKEN_KEY = 'hotelhub_token';
 
@@ -16,7 +17,7 @@ let onUnauthorized = () => {};
 export function setUnauthorizedHandler(fn) { onUnauthorized = fn; }
 
 async function request(method, path, body, { auth = true } = {}) {
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', 'Accept-Language': curLang() }; // ข้อความจาก backend ตามภาษาที่ลูกค้าเลือก (หลังบ้าน = ไทย)
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = auth ? tokenStore.get() : null;
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -24,12 +25,12 @@ async function request(method, path, body, { auth = true } = {}) {
   try {
     res = await fetch(BASE + path, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch {
-    throw new ApiError(0, 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่');
+    throw new ApiError(0, t('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาลองใหม่'));
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) onUnauthorized();
-    throw new ApiError(res.status, data.error || 'เกิดข้อผิดพลาด', data);
+    throw new ApiError(res.status, data.error || t('เกิดข้อผิดพลาด'), data);
   }
   return data;
 }

@@ -3,6 +3,7 @@
 import { QR, Icon, copyText } from './ui.jsx';
 import { photoUrl } from '../api/client.js';
 import { useToast } from '../context/ToastContext.jsx';
+import { t, tx, bankTxt } from '../i18n/index.js';
 
 export const hasPay = (s) => !!(s?.promptpay || s?.bankAcc);
 
@@ -13,26 +14,26 @@ export default function PayMethods({ s, amount, name, qrSize = 160 }) {
   const acc = s.accName || name;
   return (
     <div className="stack-sm">
-      {both && <span className="muted sm">เลือกชำระช่องทางใดช่องทางหนึ่ง</span>}
+      {both && <span className="muted sm">{t('เลือกชำระช่องทางใดช่องทางหนึ่ง')}</span>}
       <div className="paym">
         {s.promptpay && (
           <div className="paym-box">
-            <span className="paym-h">พร้อมเพย์</span>
+            <span className="paym-h">{t('พร้อมเพย์')}</span>
             <QR promptpay={s.promptpay} amount={amount} size={qrSize} />
-            <span className="muted sm">สแกนแล้วยอดเงินขึ้นให้อัตโนมัติ</span>
-            <span>พร้อมเพย์ <b>{s.promptpay}</b></span>
-            {acc && <span className="muted sm">ชื่อบัญชี {acc}</span>}
+            <span className="muted sm">{t('สแกนแล้วยอดเงินขึ้นให้อัตโนมัติ')}</span>
+            <span>{tx('พร้อมเพย์ {0}', [<b>{s.promptpay}</b>])}</span>
+            {acc && <span className="muted sm">{tx('ชื่อบัญชี {0}', [acc])}</span>}
           </div>
         )}
         {s.bankAcc && (
           <div className="paym-box">
-            <span className="paym-h">โอนเข้าบัญชีธนาคาร</span>
-            {s.bankQr?.id && <img src={photoUrl(s.bankQr)} alt={'QR บัญชี ' + (s.bank || '')} style={{ width: qrSize, height: qrSize, objectFit: 'contain', background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 6, boxSizing: 'content-box' }} />}
-            {s.bank && <span>{s.bank}</span>}
+            <span className="paym-h">{t('โอนเข้าบัญชีธนาคาร')}</span>
+            {s.bankQr?.id && <img src={photoUrl(s.bankQr)} alt={t('QR บัญชี {0}', [bankTxt(s.bank)])} style={{ width: qrSize, height: qrSize, objectFit: 'contain', background: '#fff', border: '1px solid var(--line)', borderRadius: 10, padding: 6, boxSizing: 'content-box' }} />}
+            {s.bank && <span>{bankTxt(s.bank)}</span>}
             <span className="row" style={{ gap: 6, justifyContent: 'center' }}><b style={{ fontSize: 18, letterSpacing: 0.5 }}>{s.bankAcc}</b>
-              <button type="button" className="btn ghost sm" onClick={() => copyText(s.bankAcc.replace(/\D/g, '') || s.bankAcc, toast)} aria-label="คัดลอกเลขบัญชี"><Icon name="copy" size={16} /> คัดลอก</button>
+              <button type="button" className="btn ghost sm" onClick={() => copyText(s.bankAcc.replace(/\D/g, '') || s.bankAcc, toast)} aria-label={t('คัดลอกเลขบัญชี')}>{tx('{0} คัดลอก', [<Icon name="copy" size={16} />])}</button>
             </span>
-            {acc && <span className="muted sm">ชื่อบัญชี {acc}</span>}
+            {acc && <span className="muted sm">{tx('ชื่อบัญชี {0}', [acc])}</span>}
           </div>
         )}
       </div>

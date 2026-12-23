@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast } from '../../context/ToastContext.jsx';
 import { authApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
+import { t, tx } from '../../i18n/index.js';
 
 export default function Login() {
   const { user, login } = useAuth();
@@ -26,16 +27,16 @@ export default function Login() {
       <PlatformHeader />
       <div className="wrap" style={{ maxWidth: 520, paddingTop: 48, paddingBottom: 48 }}>
         <form className="card stack" onSubmit={submit}>
-          <h1 style={{ fontSize: 24 }}>เข้าสู่ระบบ</h1>
-          <Field label="อีเมล" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" />
-          <Field label="รหัสผ่าน" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
-          <button className="btn block" disabled={busy}>เข้าสู่ระบบ</button>
-          <p className="muted sm">ยังไม่มีบัญชี? <a href="/#signup">สมัครทดลองใช้ฟรี</a></p>
+          <h1 style={{ fontSize: 24 }}>{t('เข้าสู่ระบบ')}</h1>
+          <Field label={t('อีเมล')} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="username" />
+          <Field label={t('รหัสผ่าน')} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
+          <button className="btn block" disabled={busy}>{t('เข้าสู่ระบบ')}</button>
+          <p className="muted sm">{tx('ยังไม่มีบัญชี? {0}', [<a href="/#signup">{t('สมัครทดลองใช้ฟรี')}</a>])}</p>
         </form>
         {demo?.length > 0 && (
           <div className="card" style={{ marginTop: 16 }}>
-            <b>บัญชีทดลอง (เฉพาะตอนพัฒนา)</b>
-            <p className="muted sm" style={{ marginBottom: 8 }}>คลิกเพื่อกรอกอัตโนมัติ</p>
+            <b>{t('บัญชีทดลอง (เฉพาะตอนพัฒนา)')}</b>
+            <p className="muted sm" style={{ marginBottom: 8 }}>{t('คลิกเพื่อกรอกอัตโนมัติ')}</p>
             {demo.map((d) => (
               <button key={d.email} type="button" className="btn ghost sm" style={{ display: 'flex', width: '100%', justifyContent: 'space-between', whiteSpace: 'normal', textAlign: 'left' }} onClick={() => { setEmail(d.email); setPassword(d.password); }}>
                 <span>{d.label}</span><span className="muted sm">{d.email}</span>
