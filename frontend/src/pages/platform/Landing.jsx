@@ -15,7 +15,7 @@ const Tick = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" s
 
 export default function Landing() {
   const { data } = useLoad(() => publicApi.plans(), []);
-  const sizes = data?.sizes || [], features = data?.features || [], td = data?.trialDays || 30;
+  const sizes = data?.sizes || [], features = data?.features || [], td = data?.trialDays || 30, tdTxt = td === 30 ? '1 เดือน' : `${td} วัน`;
   const { signup } = useAuth();
   const toast = useToast();
   const nav = useNavigate();
@@ -97,6 +97,13 @@ export default function Landing() {
         ))}</div>
         {data?.vat > 0 && <p className="pz-note">หมายเหตุ: ราคาแพ็กเกจยังไม่รวมภาษีมูลค่าเพิ่ม (VAT) {data.vat}%</p>}
         <div className="pz-safe"><Icon name="lock" size={22} /><div><b>ข้อมูลของแต่ละที่พักแยกจากกันโดยสมบูรณ์</b><p>ห้องพัก การจอง ข้อมูลแขก และการตั้งค่า เห็นได้เฉพาะที่พักของคุณเท่านั้น</p></div></div>
+      </div></section>
+      <section className="cta"><div className="wrap">
+        <div><h2>พร้อมรับจองตรงแล้วหรือยัง?</h2><p>ทดลองใช้ฟรี {tdTxt} เปิดบัญชีทดลองให้ที่พักของคุณ ใช้ได้ทุกฟีเจอร์ก่อนตัดสินใจ</p></div>
+        <div className="cta-bt">
+          <a className="btn go" href="#signup">ทดลองใช้ฟรี {tdTxt}</a>
+          {data?.phone && <a className="btn tel" href={'tel:' + data.phone.replace(/[^\d+]/g, '')}>โทร {data.phone}</a>}
+        </div>
       </div></section>
       <footer className="pf">© {PLATFORM}</footer>
     </>

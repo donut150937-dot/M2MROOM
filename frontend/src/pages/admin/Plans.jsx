@@ -47,6 +47,9 @@ export default function Plans() {
         </div>
         <Check label="แสดงราคา 6 เดือน และ 1 ปี บนหน้าแรกด้วย" checked={pr.showPeriods} onChange={(e) => setPr({ showPeriods: e.target.checked })} />
       </div>
+      <div className="card stack-sm"><h3>เบอร์ติดต่อบนหน้าแรก</h3>
+        <Field label="เบอร์โทร (เว้นว่าง = ไม่แสดงปุ่มโทร)" type="tel" maxLength={20} value={pr.phone} onChange={(e) => setPr({ phone: e.target.value })} />
+      </div>
       <div className="card stack-sm"><h3>ฟังก์ชันที่ลูกค้าได้รับ</h3>
         <Area label="1 บรรทัด = 1 ข้อ (แสดงที่หน้าแรก ในการ์ดทุกไซซ์)" rows={12} value={pr.features.join('\n')} onChange={(e) => setPr({ features: e.target.value.split('\n') })} />
       </div>

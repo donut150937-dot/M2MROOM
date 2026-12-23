@@ -18,6 +18,7 @@ export const DEFAULT_PRICING = {
   ],
   discounts: { m6: 10, y1: 15 }, // ส่วนลด %
   vat: 7, // VAT % บวกเพิ่มจากราคาแพ็กเกจตอนชำระ · 0 = ไม่คิด
+  phone: '063 187 9000', // เบอร์ติดต่อบนหน้าแรก · ว่าง = ไม่แสดงปุ่มโทร
   showPeriods: false, // แสดงราคา 6 เดือน / 1 ปี บนหน้าแรกหรือไม่
   features: [
     'เว็บจองห้องพักของที่พักเอง พร้อมลิงก์เฉพาะ ไม่เสียค่าคอมมิชชั่น',
@@ -69,7 +70,14 @@ export function publicPricing(pricing) {
     sizes: pricing.sizes.map((s) => ({ ...s, periods: pricing.showPeriods ? periodPrices(pricing, s).filter((p) => p.months > 1) : [] })),
     features: pricing.features,
     vat: pricing.vat,
+    phone: pricing.phone,
   };
+}
+
+function parsePhone(v) {
+  const s = str(v, 20);
+  if (s && (!/^\+?[\d\s-]+$/.test(s) || s.replace(/\D/g, '').length < 9)) throw bad('เบอร์โทรหน้าแรกไม่ถูกต้อง');
+  return s;
 }
 
 // ตรวจค่าที่ Super Admin ส่งมา
@@ -89,6 +97,7 @@ export function parsePricing(b) {
     }),
     discounts: { m6: num(b?.discounts?.m6, 'ส่วนลด 6 เดือน', 0, 90), y1: num(b?.discounts?.y1, 'ส่วนลด 1 ปี', 0, 90) },
     vat: num(b?.vat, 'VAT', 0, 30),
+    phone: parsePhone(b?.phone),
     showPeriods: !!b?.showPeriods,
     features: (Array.isArray(b?.features) ? b.features : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 40),
   };
