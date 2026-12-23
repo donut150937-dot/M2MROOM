@@ -11,6 +11,8 @@ import { money, PROPERTY_TYPES } from '../../utils/format.js';
 
 const Ck = ({ children }) => <div className="row" style={{ gap: 10, flexWrap: 'nowrap' }}><span style={{ color: 'var(--amber)' }}><Icon name="check" /></span><span>{children}</span></div>;
 
+const Tick = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5" /><path d="M8 12.2l2.8 2.8L16 9.5" /></svg>;
+
 export default function Landing() {
   const { data } = useLoad(() => publicApi.plans(), []);
   const sizes = data?.sizes || [], features = data?.features || [], td = data?.trialDays || 30;
@@ -74,26 +76,27 @@ export default function Landing() {
           <div key={i} className="card stack-sm"><span className="dot" style={{ background: 'var(--brand)', color: '#fff' }}>{i + 1}</span><h3 style={{ fontSize: 19 }}>{s[0]}</h3><p className="muted">{s[1]}</p></div>
         ))}
       </div></div></section>
-      <section id="price" style={{ paddingBottom: 64 }}><div className="wrap">
-        <h2 style={{ fontSize: 28 }}>แพ็กเกจหลังหมดทดลอง</h2><p className="muted" style={{ margin: '4px 0 24px' }}>ชำระผ่านพร้อมเพย์หรือโอน แนบสลิปแล้วใช้งานต่อได้ทันที</p>
-        <div className="grid">{sizes.map((s) => (
-          <div key={s.id} className="card size">
-            <div className="row" style={{ gap: 12 }}><span className="size-b">{s.name}</span><div><h3 style={{ fontSize: 19 }}>ไซซ์ {s.name}</h3><span className="muted">เหมาะสำหรับที่พัก {s.rooms} ห้อง</span></div></div>
-            {s.price ? <div><b style={{ fontSize: 32 }}>{money(s.price)}</b><span className="muted"> / เดือน</span></div>
-              : <div><b style={{ fontSize: 24 }}>แจ้งราคาเร็ว ๆ นี้</b></div>}
-            <Ck>รับได้ <b>{s.bookings.toLocaleString()} การจองต่อเดือน</b></Ck>
-            {s.periods.map((p) => <div key={p.id} className="row between sm"><span className="muted">{p.periodName}{p.disc > 0 && ` (ลด ${p.disc}%)`}</span><b>{money(p.price)}</b></div>)}
-            <a className={'btn' + (s.price ? '' : ' sec')} href="#signup">เริ่มทดลองฟรี</a>
-          </div>
-        ))}</div>
-        {features.length > 0 && <div className="card stack" style={{ marginTop: 24 }}>
-          <h3 style={{ fontSize: 19 }}>ทุกไซซ์ใช้งานได้ครบทุกฟังก์ชัน</h3>
-          <div className="feats">{features.map((x, i) => <Ck key={i}>{x}</Ck>)}</div>
-        </div>}
-        <div className="card row" style={{ marginTop: 24, background: 'var(--tint)', borderColor: '#C4DAD5' }}>
-          <span style={{ color: 'var(--brand)' }}><Icon name="lock" /></span>
-          <div style={{ flex: '1 1 300px' }}><b>ข้อมูลของแต่ละที่พักแยกจากกันโดยสมบูรณ์</b><p className="muted">ห้องพัก การจอง ข้อมูลแขก และการตั้งค่า เห็นได้เฉพาะที่พักของคุณเท่านั้น</p></div>
+      <section id="price" className="pz"><div className="wrap">
+        <div className="pz-head">
+          <h2>เลือกแพ็กเกจที่เหมาะกับที่พักของคุณ</h2>
+          <p>ทุกไซซ์ใช้ได้ครบทุกฟังก์ชัน ต่างกันแค่จำนวนการจองต่อเดือน<br />ทดลองใช้ฟรี {td} วันก่อน แล้วค่อยเลือกแพ็กเกจ</p>
         </div>
+        <div className="pz-grid">{sizes.map((s) => (
+          <article key={s.id} className="pz-card">
+            <header><h3 aria-label={'ไซซ์ ' + s.name}>{s.name}</h3><span>เหมาะสำหรับที่พัก {s.rooms} ห้อง</span></header>
+            <div className="pz-price">
+              {s.price ? <><div><b>{money(s.price)}</b> / เดือน</div>{data.vat > 0 && <span className="muted sm">ยังไม่รวม VAT {data.vat}%</span>}</> : <b className="soon">แจ้งราคาเร็ว ๆ นี้</b>}
+            </div>
+            {s.periods.length > 0 && <div className="pz-per">{s.periods.map((p) => <div key={p.id} className="row between"><span>{p.periodName}{p.disc > 0 && <em>ลด {p.disc}%</em>}</span><b>{money(p.price)}</b></div>)}</div>}
+            <ul>
+              <li className="q"><Tick />รับได้ {s.bookings.toLocaleString()} การจอง/เดือน</li>
+              {features.map((x, i) => <li key={i}><Tick />{x}</li>)}
+            </ul>
+            <a className={'btn' + (s.price ? '' : ' sec')} href="#signup">เริ่มทดลองฟรี</a>
+          </article>
+        ))}</div>
+        {data?.vat > 0 && <p className="pz-note">หมายเหตุ: ราคาแพ็กเกจยังไม่รวมภาษีมูลค่าเพิ่ม (VAT) {data.vat}%</p>}
+        <div className="pz-safe"><Icon name="lock" size={22} /><div><b>ข้อมูลของแต่ละที่พักแยกจากกันโดยสมบูรณ์</b><p>ห้องพัก การจอง ข้อมูลแขก และการตั้งค่า เห็นได้เฉพาะที่พักของคุณเท่านั้น</p></div></div>
       </div></section>
       <footer className="pf">© {PLATFORM}</footer>
     </>

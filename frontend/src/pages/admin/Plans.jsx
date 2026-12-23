@@ -25,7 +25,7 @@ export default function Plans() {
   return (
     <form className="stack" onSubmit={save} style={{ maxWidth: 760 }}>
       <h1 className="ph1">แพ็กเกจและบัญชีรับเงิน</h1>
-      <div className="card stack"><div><h3>ไซซ์และราคา</h3><p className="muted sm">แสดงที่หน้าแรกและหน้าชำระเงินของที่พัก · เว้นราคาว่าง = ขึ้น “แจ้งราคาเร็ว ๆ นี้” และที่พักยังเลือกชำระไม่ได้</p></div>
+      <div className="card stack"><div><h3>ไซซ์และราคา</h3><p className="muted sm">แสดงที่หน้าแรกและหน้าชำระเงินของที่พัก · ใส่ราคาก่อน VAT · เว้นราคาว่าง = ขึ้น “แจ้งราคาเร็ว ๆ นี้” และที่พักยังเลือกชำระไม่ได้</p></div>
         {pr.sizes.map((s) => (
           <div key={s.id} className="row" style={{ gap: 14, alignItems: 'flex-start', flexWrap: 'nowrap' }}>
             <span className="size-b">{s.name}</span>
@@ -35,19 +35,20 @@ export default function Plans() {
                 <Field label="การจองต่อเดือน" type="number" min={1} required value={s.bookings} onChange={setSize(s.id, 'bookings')} />
                 <Field label="เหมาะกับที่พัก (ห้อง)" required maxLength={30} value={s.rooms} onChange={setSize(s.id, 'rooms')} />
               </div>
-              {+s.price > 0 && <span className="muted sm">6 เดือน {total(s, 'm6')} · 1 ปี {total(s, 'y1')}</span>}
+              {+s.price > 0 && <span className="muted sm">6 เดือน {total(s, 'm6')} · 1 ปี {total(s, 'y1')}{+pr.vat > 0 && ' (ยังไม่รวม VAT)'}</span>}
             </div>
           </div>
         ))}
         <div className="grid-s">
           <Field label="ส่วนลดเมื่อจ่าย 6 เดือน (%)" type="number" min={0} max={90} required value={pr.discounts.m6} onChange={setDisc('m6')} />
           <Field label="ส่วนลดเมื่อจ่าย 1 ปี (%)" type="number" min={0} max={90} required value={pr.discounts.y1} onChange={setDisc('y1')} />
+          <Field label="VAT (%) บวกเพิ่มตอนชำระ" type="number" min={0} max={30} required value={pr.vat} onChange={(e) => setPr({ vat: e.target.value })} />
           <Field label="วันทดลองใช้ฟรี (ที่พักใหม่)" type="number" min={1} value={f.trialDays} onChange={(e) => setF({ ...f, trialDays: e.target.value })} />
         </div>
         <Check label="แสดงราคา 6 เดือน และ 1 ปี บนหน้าแรกด้วย" checked={pr.showPeriods} onChange={(e) => setPr({ showPeriods: e.target.checked })} />
       </div>
       <div className="card stack-sm"><h3>ฟังก์ชันที่ลูกค้าได้รับ</h3>
-        <Area label="1 บรรทัด = 1 ข้อ (แสดงที่หน้าแรก ใต้ราคา)" rows={12} value={pr.features.join('\n')} onChange={(e) => setPr({ features: e.target.value.split('\n') })} />
+        <Area label="1 บรรทัด = 1 ข้อ (แสดงที่หน้าแรก ในการ์ดทุกไซซ์)" rows={12} value={pr.features.join('\n')} onChange={(e) => setPr({ features: e.target.value.split('\n') })} />
       </div>
       <div className="card stack-sm"><h3>บัญชีรับเงินค่าแพ็กเกจ (ที่พักทุกแห่งเห็นบัญชีนี้)</h3>
         <div className="grid">

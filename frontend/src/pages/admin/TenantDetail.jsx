@@ -6,7 +6,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, Field, Loading, ErrorBox } from '../../components/ui.jsx';
-import { th, money, PY, planName } from '../../utils/format.js';
+import { th, money2, PY, planName } from '../../utils/format.js';
 
 // Super Admin ตั้งค่า LINE (Messaging API + LINE Login) แทนที่พัก
 function LineCard({ tenantId }) {
@@ -69,7 +69,7 @@ export default function TenantDetail() {
       </div>
       <div className="grid" style={{ marginTop: 16, gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))', alignItems: 'start' }}>
         <div className="card flat"><div style={{ padding: '12px 16px' }}><b>การชำระค่าแพ็กเกจ</b></div>
-          {t.payments.length ? <table className="tbl"><tbody>{t.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td></tr>)}</tbody></table> : <div className="empty">ยังไม่มี</div>}
+          {t.payments.length ? <table className="tbl"><tbody>{t.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId)}</td><td>{money2(p.amount + p.vat)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td></tr>)}</tbody></table> : <div className="empty">ยังไม่มี</div>}
         </div>
         <div className="card stack-sm"><b>ประวัติบัญชี</b>{(t.log || []).map((l, i) => <div key={i} className="kv"><span>{l.text}</span><span className="muted sm" style={{ whiteSpace: 'nowrap' }}>{th(l.at)}</span></div>)}</div>
       </div>

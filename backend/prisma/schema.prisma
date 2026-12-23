@@ -267,7 +267,8 @@ model SubscriptionPayment {
   tenantId  String
   tenant    Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   planId    String
-  amount    Int
+  amount    Int // ราคาแพ็กเกจก่อน VAT
+  vat       Float   @default(0) // VAT · ยอดที่โอนจริง = amount + vat
   slip      String?
   status    String  @default("pending")
   reason    String  @default("")

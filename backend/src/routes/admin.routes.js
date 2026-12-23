@@ -56,7 +56,7 @@ r.get('/tenants', ah(async (req, res) => {
 }));
 
 r.get('/tenants/:id', ah(async (req, res) => {
-  const t = await prisma.tenant.findUnique({ where: { id: req.params.id }, include: { users: true, payments: { orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, status: true, reason: true, createdAt: true, decidedAt: true } } } });
+  const t = await prisma.tenant.findUnique({ where: { id: req.params.id }, include: { users: true, payments: { orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, vat: true, status: true, reason: true, createdAt: true, decidedAt: true } } } });
   if (!t) throw notFound();
   const [rooms, bookings] = await Promise.all([prisma.room.count({ where: { tenantId: t.id } }), prisma.booking.count({ where: { tenantId: t.id } })]);
   const st = subStatus(t, t.payments.some((p) => p.status === 'pending'));
@@ -237,7 +237,7 @@ r.get('/revenue', ah(async (req, res) => {
   const at = (p) => p.decidedAt || p.createdAt;
   const inView = (p) => (view === 'day' ? at(p).slice(0, 7) === m : view === 'month' ? at(p).slice(0, 4) === y : true);
   const list = pays.filter(inView).sort((a, b) => at(b).localeCompare(at(a)))
-    .map((p) => ({ id: p.id, at: at(p), createdAt: p.createdAt, planId: p.planId, amount: p.amount, tenant: p.tenant }));
+    .map((p) => ({ id: p.id, at: at(p), createdAt: p.createdAt, planId: p.planId, amount: p.amount, vat: p.vat, tenant: p.tenant }));
   // ตารางสรุป: รายวันในเดือน / รายเดือนในปี / รายปี (ทั้งหมด)
   const keys = [];
   if (view === 'day') { for (let k = m + '-01'; k.slice(0, 7) === m; k = addDays(k, 1)) keys.push(k); }
@@ -247,6 +247,8 @@ r.get('/revenue', ah(async (req, res) => {
   const rows = keys.map((k) => { const ps = list.filter((p) => p.at.slice(0, len) === k); return { key: k, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; });
   res.json({
     view, month: m, year: y, today: d, rows, items: list,
+    // ยอดรายได้ทุกช่องเป็นยอดก่อน VAT · vat = VAT ที่เก็บได้ในช่วงที่เลือก
+    vat: Math.round(list.reduce((a, p) => a + p.vat, 0) * 100) / 100,
     total: list.reduce((a, p) => a + p.amount, 0), totalAll: pays.reduce((a, p) => a + p.amount, 0),
     thisMonth: pays.filter((p) => at(p).slice(0, 7) === d.slice(0, 7)).reduce((a, p) => a + p.amount, 0),
     byPlan: names.map((pl) => { const ps = list.filter((p) => p.planId === pl.id); return { id: pl.id, name: pl.name, count: ps.length, amount: ps.reduce((a, p) => a + p.amount, 0) }; }).filter((x) => x.count),

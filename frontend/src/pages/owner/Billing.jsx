@@ -5,7 +5,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { KV, SlipInput, QR, Loading, ErrorBox } from '../../components/ui.jsx';
-import { th, money, PY, planName } from '../../utils/format.js';
+import { th, money, money2, PY, planName } from '../../utils/format.js';
 import { PLATFORM } from '../../components/PlatformHeader.jsx';
 
 export default function Billing() {
@@ -27,7 +27,7 @@ export default function Billing() {
   const pay = data.payTo;
   const submit = async (e) => {
     e.preventDefault();
-    if (!(await confirm(`ส่งสลิปชำระค่าบริการแพ็กเกจ ${plan.name || plan.id} ${money(plan.price)}?`, { ok: 'ส่งสลิป' }))) return;
+    if (!(await confirm(`ส่งสลิปชำระค่าบริการแพ็กเกจ ${plan.name || plan.id} ${money2(plan.total)}${plan.vat ? ' (รวม VAT)' : ''}?`, { ok: 'ส่งสลิป' }))) return;
     setBusy(true);
     try { const r = await ownerApi.payPlan(plan.id, slip); toast(r.message); setSlip(null); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -52,23 +52,29 @@ export default function Billing() {
             <div className="stack-sm"><span className="lbl">ไซซ์ที่พัก</span>{data.sizes.map((s) => (
               <label key={s.id} className="plan" style={s.price ? undefined : { opacity: 0.6, cursor: 'default' }}><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="size" disabled={!s.price} checked={size.id === s.id} onChange={() => setSize(s.id)} /><b>ไซซ์ {s.name}</b></span><b>{s.price ? `${money(s.price)}/เดือน` : 'แจ้งราคาเร็ว ๆ นี้'}</b></span><span className="muted sm">{s.bookings.toLocaleString()} การจองต่อเดือน · เหมาะสำหรับที่พัก {s.rooms} ห้อง</span></label>
             ))}</div>
-            <div className="stack-sm"><span className="lbl">ชำระครั้งละ</span>{periods.map((p) => (
+            <div className="stack-sm"><span className="lbl">ชำระครั้งละ{data.vat > 0 && <span className="muted sm" style={{ fontWeight: 400 }}> · ราคายังไม่รวม VAT {data.vat}%</span>}</span>{periods.map((p) => (
               <label key={p.id} className="plan"><span className="row between"><span className="row" style={{ gap: 8 }}><input type="radio" name="period" checked={plan.id === p.id} onChange={() => setPeriod(p.period)} /><b>{p.periodName}</b>{p.disc > 0 && <span className="pill st-active">ลด {p.disc}%</span>}</span><b>{money(p.price)}</b></span><span className="muted sm">{p.days} วัน{p.disc > 0 && <> · จากปกติ {money(p.full)}</>}</span></label>
             ))}</div>
+            <div className="paysum">
+              <KV k={`ราคา ${plan.name}`}>{money(plan.full)}</KV>
+              {plan.disc > 0 && <KV k={`ส่วนลด ${plan.disc}%`}><span style={{ color: 'var(--danger)' }}>-{money(plan.full - plan.price)}</span></KV>}
+              {plan.vat > 0 && <KV k={`VAT ${data.vat}%`}>{money2(plan.vat)}</KV>}
+              <KV k={<b>ยอดที่ต้องโอน</b>}><b>{money2(plan.total)}</b></KV>
+            </div>
             <div className="row" style={{ gap: 20 }}>
-              {pay.promptpay && <QR promptpay={pay.promptpay} amount={plan.price} size={140} />}
-              <div className="stack-sm"><span className="muted">โอนเข้าบัญชี</span><b style={{ fontSize: 26 }}>{money(plan.price)}</b>{pay.promptpay && <span>พร้อมเพย์ <b>{pay.promptpay}</b></span>}{pay.accNo && <span>{pay.bank} <b>{pay.accNo}</b></span>}<span className="muted sm">{pay.accName}</span></div>
+              {pay.promptpay && <QR promptpay={pay.promptpay} amount={plan.total} size={140} />}
+              <div className="stack-sm"><span className="muted">โอนเข้าบัญชี</span><b style={{ fontSize: 26 }}>{money2(plan.total)}</b>{pay.promptpay && <span>พร้อมเพย์ <b>{pay.promptpay}</b></span>}{pay.accNo && <span>{pay.bank} <b>{pay.accNo}</b></span>}<span className="muted sm">{pay.accName}</span></div>
             </div>
             {pay.note && <p className="muted sm">{pay.note}</p>}
-            <SlipInput value={slip} onChange={setSlip} demo={{ amount: plan.price, from: ov.tenant.name, to: PLATFORM }} />
-            <button className="btn" disabled={busy || !slip}>ส่งสลิป {money(plan.price)}</button>
+            <SlipInput value={slip} onChange={setSlip} demo={{ amount: plan.total, from: ov.tenant.name, to: PLATFORM }} />
+            <button className="btn" disabled={busy || !slip}>ส่งสลิป {money2(plan.total)}</button>
           </form>
         )}
       </div>
       <div className="card flat" style={{ marginTop: 18 }}>
         <div style={{ padding: '12px 16px' }}><b>ประวัติการชำระ</b></div>
         {data.payments.length ? <div className="tblw"><table className="tbl"><thead><tr><th>วันที่</th><th>แพ็กเกจ</th><th>ยอด</th><th>สถานะ</th><th>หมายเหตุ</th></tr></thead>
-          <tbody>{data.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId, data.legacy)}</td><td>{money(p.amount)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td><td className="muted sm">{p.reason}</td></tr>)}</tbody></table></div>
+          <tbody>{data.payments.map((p) => <tr key={p.id}><td>{th(p.createdAt)}</td><td>{planName(p.planId, data.legacy)}</td><td>{money2(p.amount + p.vat)}</td><td><span className={'pill py-' + p.status}>{PY[p.status]}</span></td><td className="muted sm">{p.reason}</td></tr>)}</tbody></table></div>
           : <div className="empty">ยังไม่มีประวัติการชำระ</div>}
       </div>
     </>

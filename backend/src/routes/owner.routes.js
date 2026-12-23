@@ -1362,11 +1362,11 @@ r.get('/billing', admin, ah(async (req, res) => {
   const [legacy, cfg, payments, st] = await Promise.all([
     prisma.plan.findMany({ orderBy: { sort: 'asc' }, select: { id: true, name: true } }),
     prisma.platformConfig.findUnique({ where: { id: 1 } }),
-    prisma.subscriptionPayment.findMany({ where: { tenantId: t.id }, orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, status: true, reason: true, createdAt: true, decidedAt: true } }),
+    prisma.subscriptionPayment.findMany({ where: { tenantId: t.id }, orderBy: { createdAt: 'desc' }, select: { id: true, planId: true, amount: true, vat: true, status: true, reason: true, createdAt: true, decidedAt: true } }),
     tenantStatus(prisma, t),
   ]);
   const pricing = pricingOf(cfg);
-  res.json({ plan: t.plan, expiresAt: t.expiresAt, status: st, sizes: pricing.sizes, plans: allPlans(pricing), legacy, payTo: cfg?.platformPay || {}, payments });
+  res.json({ plan: t.plan, expiresAt: t.expiresAt, status: st, sizes: pricing.sizes, plans: allPlans(pricing), vat: pricing.vat, legacy, payTo: cfg?.platformPay || {}, payments });
 }));
 
 r.post('/billing/payments', admin, ah(async (req, res) => {
@@ -1376,7 +1376,7 @@ r.post('/billing/payments', admin, ah(async (req, res) => {
   if (!t.enabled) throw bad('บัญชีถูกระงับ กรุณาติดต่อทีมงาน');
   if (!isImageDataUrl(req.body?.slip)) throw bad('กรุณาแนบสลิปการโอน');
   if (await prisma.subscriptionPayment.count({ where: { tenantId: t.id, status: 'pending' } })) throw bad('มีสลิปรอตรวจอยู่แล้ว');
-  await prisma.subscriptionPayment.create({ data: { tenantId: t.id, planId: plan.id, amount: plan.price, slip: req.body.slip, createdAt: today() } });
+  await prisma.subscriptionPayment.create({ data: { tenantId: t.id, planId: plan.id, amount: plan.price, vat: plan.vat, slip: req.body.slip, createdAt: today() } });
   res.status(201).json({ message: 'ส่งสลิปแล้ว ทีมงานจะตรวจสอบภายใน 24 ชั่วโมง' });
 }));
 

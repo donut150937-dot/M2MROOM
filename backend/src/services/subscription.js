@@ -1,5 +1,5 @@
 // สถานะการใช้งานของที่พัก (ทดลองใช้ / ใกล้หมด / รอตรวจสลิป / ใช้งาน / หมดอายุ / ระงับ)
-import { today, diffDays, addDays, th, money } from '../lib/dates.js';
+import { today, diffDays, addDays, th, money2 } from '../lib/dates.js';
 import { planInfo } from './pricing.js';
 
 export const ST_LABEL = { trial: 'ทดลองใช้', ending: 'ใกล้หมดอายุ', pending: 'รอตรวจสลิป', active: 'ใช้งาน', expired: 'หมดอายุ', off: 'ระงับโดยแอดมิน' };
@@ -39,7 +39,7 @@ export async function approvePayment(prisma, payment) {
       where: { id: t.id },
       data: {
         plan: payment.planId, expiresAt,
-        log: pushLog(t, `อนุมัติสลิป ${money(payment.amount)} · ต่ออายุ ${plan.name} ${plan.days} วัน ถึง ${th(expiresAt)}`),
+        log: pushLog(t, `อนุมัติสลิป ${money2(payment.amount + payment.vat)}${payment.vat ? ` (รวม VAT ${money2(payment.vat)})` : ''} · ต่ออายุ ${plan.name} ${plan.days} วัน ถึง ${th(expiresAt)}`),
         inbox: pushInbox(t, `ชำระเงินสำเร็จ แพ็กเกจ ${plan.name} ใช้งานได้ถึง ${th(expiresAt)}`),
       },
     }),

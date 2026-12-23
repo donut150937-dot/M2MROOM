@@ -17,6 +17,7 @@ export const DEFAULT_PRICING = {
     { id: 'l', name: 'L', price: null, bookings: 900, rooms: '30–60' },
   ],
   discounts: { m6: 10, y1: 15 }, // ส่วนลด %
+  vat: 7, // VAT % บวกเพิ่มจากราคาแพ็กเกจตอนชำระ · 0 = ไม่คิด
   showPeriods: false, // แสดงราคา 6 เดือน / 1 ปี บนหน้าแรกหรือไม่
   features: [
     'เว็บจองห้องพักของที่พักเอง พร้อมลิงก์เฉพาะ ไม่เสียค่าคอมมิชชั่น',
@@ -42,12 +43,15 @@ export function pricingOf(cfg) {
   };
 }
 
+// price = ก่อน VAT (บาทเต็ม) · vat, total = ปัดเป็นสตางค์
+const withVat = (price, pct) => { const vat = Math.round(price * pct) / 100; return { price, vat, total: Math.round((price + vat) * 100) / 100 }; };
+
 // ราคารวมของแต่ละระยะเวลา (หลังหักส่วนลด ปัดเป็นบาท)
 export function periodPrices(pricing, size) {
   if (!size.price) return [];
   return PERIODS.map((p) => {
     const disc = pricing.discounts[p.id] || 0, full = size.price * p.months;
-    return { id: `${size.id}-${p.id}`, size: size.id, period: p.id, name: `${size.name} ${p.name}`, periodName: p.name, months: p.months, days: p.days, disc, full, price: Math.round((full * (100 - disc)) / 100) };
+    return { id: `${size.id}-${p.id}`, size: size.id, period: p.id, name: `${size.name} ${p.name}`, periodName: p.name, months: p.months, days: p.days, disc, full, ...withVat(Math.round((full * (100 - disc)) / 100), pricing.vat) };
   });
 }
 export const allPlans = (pricing) => pricing.sizes.flatMap((s) => periodPrices(pricing, s));
@@ -64,6 +68,7 @@ export function publicPricing(pricing) {
   return {
     sizes: pricing.sizes.map((s) => ({ ...s, periods: pricing.showPeriods ? periodPrices(pricing, s).filter((p) => p.months > 1) : [] })),
     features: pricing.features,
+    vat: pricing.vat,
   };
 }
 
@@ -83,6 +88,7 @@ export function parsePricing(b) {
       };
     }),
     discounts: { m6: num(b?.discounts?.m6, 'ส่วนลด 6 เดือน', 0, 90), y1: num(b?.discounts?.y1, 'ส่วนลด 1 ปี', 0, 90) },
+    vat: num(b?.vat, 'VAT', 0, 30),
     showPeriods: !!b?.showPeriods,
     features: (Array.isArray(b?.features) ? b.features : []).map((x) => str(x, 200)).filter(Boolean).slice(0, 40),
   };
