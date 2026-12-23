@@ -11,7 +11,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
 import { cleanI18n, siteName } from '../lib/i18n.js';
 import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/notify.js';
@@ -21,6 +21,7 @@ import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
+import { syncOta, syncRooms, otaBoard, newOtaKey, exportUrl, cleanIcalUrl, fetchEvents, classify, takenOf, takenBookings, CHANNELS } from '../services/ota.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl, isFriend } from '../services/lineSettings.js';
 
 const r = Router();
@@ -33,6 +34,8 @@ const requireActive = ah(async (req, _res, next) => {
   next();
 });
 const admin = requirePerm('admin');
+// ย้ายห้อง/เปลี่ยนวัน: อัปเดตปฏิทิน OTA ก่อนตรวจห้องว่าง
+const freshOta = ah(async (req, _res, next) => { await syncOta(prisma, { tenantId: req.tenant.id }, { maxAge: 2 * 60000 }); next(); });
 // คอลัมน์ที่หน้ารายการ/ภาพรวมไม่ใช้ (หนัก) — ไม่ต้องดึงจากฐานข้อมูล
 const LIST_OMIT = { docs: true, notify: true, taxReq: true };
 
@@ -112,9 +115,10 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
 r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, res) => {
   const start = isDate(req.query.start) ? req.query.start : today();
   const days = [...Array(14)].map((_, i) => addDays(start, i));
+  await syncOta(prisma, { tenantId: req.tenant.id });
   const ctx = await loadCtx(prisma, req.tenant.id, { from: start, to: addDays(start, 15) });
   res.json({
-    start, days,
+    start, days, ota: await otaBoard(prisma, req.tenant.id),
     rows: ctx.roomTypes.map((x) => ({
       id: x.id, name: x.name, active: x.active, rooms: rc(ctx, x),
       cells: days.map((d) => {
@@ -122,7 +126,8 @@ r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, r
         return {
           date: d, blocked, avail: availOn(ctx, x, d), price: priceOn(ctx, x, d), special: (ctx.prices[x.id] || {})[d] != null,
           free: blocked ? [] : freeRooms(ctx, x.id, d, addDays(d, 1)).map((n) => n.number),
-          closed: roomsOf(ctx, x.id, true).filter((n) => roomClosed(ctx, n.id, d)).map((n) => n.number),
+          closed: roomsOf(ctx, x.id, true).filter((n) => roomShut(ctx, n.id, d)).map((n) => n.number),
+          ota: roomsOf(ctx, x.id, true).filter((n) => otaOn(ctx, n.id, d)).map((n) => ({ number: n.number, channel: otaOn(ctx, n.id, d).channel })),
         };
       }),
     })),
@@ -145,10 +150,10 @@ r.get('/room-status', requireActive, requirePerm('calendar_view'), ah(async (req
   const types = ctx.roomTypes.map((x) => {
     const blocked = isBlocked(ctx, x.id, d);
     const rooms = roomsOf(ctx, x.id, false).map((z) => {
-      const b = byRoom.get(z.id);
-      const state = b ? 'booked' : !z.active ? 'off' : roomClosed(ctx, z.id, d) ? 'closed' : blocked || !x.active ? 'blocked' : 'free';
-      if (z.active) { total++; if (state === 'free') free++; if (b) occupied++; }
-      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}), ...(state === 'closed' ? { note: roomClosedNote(ctx, z.id, d) } : {}) };
+      const b = byRoom.get(z.id), ota = b ? null : otaOn(ctx, z.id, d);
+      const state = b ? 'booked' : ota ? 'ota' : !z.active ? 'off' : roomClosed(ctx, z.id, d) ? 'closed' : blocked || !x.active ? 'blocked' : 'free';
+      if (z.active) { total++; if (state === 'free') free++; if (b || ota) occupied++; }
+      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}), ...(ota ? { ota } : {}), ...(state === 'closed' ? { note: roomClosedNote(ctx, z.id, d) } : {}) };
     });
     const un = unassigned.get(x.id) || [];
     occupied += un.length;
@@ -457,7 +462,7 @@ r.post('/bookings/:id/line-send', requireActive, requirePerm('bookings_manage'),
 // จัดห้องให้รายการที่ยังไม่มีห้อง (หมวดเดิม) = พนักงานทำได้
 // เปลี่ยนห้องที่จัดแล้ว / เปลี่ยนหมวดห้อง = เฉพาะ Admin และต้องระบุเหตุผล · ตรวจห้องว่างทุกครั้ง
 // reprice = คิดส่วนต่างราคาตามหมวดใหม่ (เข้าพักอยู่ = เฉพาะคืนที่เหลือ) · false = คงราคาเดิม
-r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), freshOta, ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (!['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status)) throw bad('เปลี่ยนห้องไม่ได้ในสถานะนี้');
   const ctx = await loadCtx(prisma, req.tenant.id);
@@ -533,7 +538,7 @@ async function autoAssign(ctx, b) {
 // checkin (ก่อนวันเข้าเดิม) = ลูกค้าขอเข้าพักเร็วขึ้น · ใช้ได้เฉพาะการจองที่ยังไม่เช็คอิน
 // ห้องเดิมว่างคืนที่เพิ่ม → พักห้องเดิม · ไม่ว่าง → เลือกห้องใหม่ (หมวดใดก็ได้) ที่ว่างตั้งแต่วันย้าย (วันนี้ / วันเช็คอินใหม่) ถึงวันออกใหม่
 // คืนที่เพิ่มคิดราคาของหมวดที่พัก (แก้ได้ทีละห้อง) · คืนเดิมราคาเดิม · ใบเสร็จที่ออกแล้วปรับยอดตาม (เลขเดิม บันทึกการแก้ไข)
-r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), freshOta, ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (!['confirmed', 'checked_in'].includes(b.status)) throw bad('เพิ่มคืนได้เฉพาะการจองที่ยืนยันแล้ว หรือแขกที่เข้าพักอยู่');
   const oldCi = b.checkin, oldCo = b.checkout;
@@ -630,7 +635,7 @@ r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), ah
 // { checkin, checkout, items: [{ typeId, roomId, total? }], reason, notify, preview }
 // ใช้ได้ทั้งการจองหน้าเคาน์เตอร์และที่ลูกค้าจองเองทางเว็บ · ห้องเดิมว่างช่วงใหม่ → ใช้ห้องเดิม · ไม่ว่าง → เลือกห้อง/หมวดใหม่ที่ว่างตลอดช่วง
 // ค่าห้องคิดใหม่ตามราคารายวันของช่วงใหม่ (แก้ได้ทีละห้อง) · ส่วนลดคิดใหม่ · ใบเสร็จที่ออกแล้วปรับตาม (เลขเดิม บันทึกการแก้ไข)
-r.post('/bookings/:id/dates', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+r.post('/bookings/:id/dates', requireActive, requirePerm('bookings_manage'), freshOta, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t), b = await getBooking(req), d = req.body || {};
   if (b.status === 'checked_in') throw bad('แขกเข้าพักอยู่แล้ว เลื่อนวันเข้าพักไม่ได้ · ใช้ "อยู่ต่อ / เพิ่มคืน" หรือเปลี่ยนห้องแทน');
   if (!['pending_payment', 'paid_review', 'confirmed'].includes(b.status)) throw bad(`เลื่อนวันไม่ได้ในสถานะ "${BK[b.status]}"`);
@@ -946,11 +951,15 @@ r.post('/bookings/:id/docs/:no/send', requireActive, requirePerm('docs'), ah(asy
   res.json({ message: `ส่ง ${doc.no} ให้ลูกค้าทาง ${channelsText(sent)} แล้ว` });
 }));
 
+// ?ota= / body.ota = "linkId:uid" — กำลังบันทึกรายการจาก OTA เป็นการจอง
+const otaRef = (v) => { const m = /^([^:]+):(.+)$/s.exec(String(v || '')); return m ? { linkId: m[1], uid: m[2] } : null; };
+
 // ห้องว่างสำหรับจองหน้าเคาน์เตอร์
 r.get('/availability', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
   const { ci, co } = req.query;
   if (!isDate(ci) || !isDate(co) || co <= ci) throw bad('เลือกวันเข้าพัก/ออกให้ถูกต้อง');
-  const ctx = await loadCtx(prisma, req.tenant.id, { from: ci, to: co }), s = settingsOf(req.tenant);
+  await syncOta(prisma, { tenantId: req.tenant.id });
+  const ctx = await loadCtx(prisma, req.tenant.id, { from: ci, to: co, skipOta: otaRef(req.query.ota) }), s = settingsOf(req.tenant);
   res.json({
     // เงินประกันต่อ 1 ห้อง (per=room คูณจำนวนห้อง · per=booking คิดครั้งเดียว)
     keyDeposit: { label: kdLabel(s), items: kdCalc(s, 1).items },
@@ -971,7 +980,15 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรของแขก');
   const ids = [...new Set((d.roomIds || []).map(String))];
   if (!ids.length) throw bad('เลือกห้องอย่างน้อย 1 ห้อง');
-  const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
+  await syncRooms(prisma, t.id, ids);
+  // บันทึกรายการจาก OTA เป็นการจอง: ห้องนั้นไม่ว่างเพราะรายการนี้เอง จึงไม่นับ
+  const ref = otaRef(d.ota), ol = ref && await prisma.otaLink.findFirst({ where: { id: ref.linkId, tenantId: t.id } }), oe = ol && ol.events.find((e) => e.uid === ref.uid);
+  if (ref && !oe) throw bad('ไม่พบรายการนี้ใน OTA แล้ว (อาจถูกยกเลิก) · กดซิงค์แล้วลองใหม่');
+  if (oe) {
+    const old = (await takenBookings(prisma, [ol])).get(takenOf(ol, oe)?.bookingId);
+    if (old && old.status !== 'cancelled') throw bad(`รายการนี้บันทึกเป็นการจอง ${old.code} แล้ว`);
+  }
+  const ctx = await loadCtx(prisma, t.id, { from: ci, to: co, skipOta: ref });
   const rooms = ids.map((id) => ctx.roomById.get(id)).filter(Boolean);
   if (rooms.length !== ids.length) throw bad('ไม่พบห้องที่เลือก');
   const busy = rooms.filter((z) => !freeRooms(ctx, z.typeId, ci, co).some((f) => f.id === z.id));
@@ -992,7 +1009,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   if (acc) { const e = refundAccErr(acc); if (e) throw bad(e); keyDep = { ...keyDep, refundAcc: acc }; }
   if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
-  const histText = 'สร้างการจองหน้าเคาน์เตอร์' + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
+  const histText = (oe ? `บันทึกการจองจาก ${ol.channel} (${th(oe.start)} – ${th(oe.end)})` : 'สร้างการจองหน้าเคาน์เตอร์') + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.booking.create({
     data: {
@@ -1004,6 +1021,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
     },
     include: { items: true },
   });
+  if (oe) await prisma.otaLink.update({ where: { id: ol.id }, data: { taken: [...ol.taken.filter((x) => x !== takenOf(ol, oe) && x.end >= addDays(today(), -60)), { uid: oe.uid, start: oe.start, end: oe.end, bookingId: b.id }] } });
   res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว` + (recv ? ` · รับ ${money(recv)}` : '') + (kdTake ? ` (รวม${keyDep.label} ${money(keyDep.amount)})` : ''), id: b.id });
 }));
 
@@ -1037,7 +1055,7 @@ r.get('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(asyn
   const days = [];
   for (let x = from; x < to; x = addDays(x, 1)) {
     const b = ctx.bookings.find((y) => y.checkin <= x && x < y.checkout && y.items.some((i) => i.roomId === z.id));
-    days.push({ date: x, closed: roomClosed(ctx, z.id, x), note: roomClosedNote(ctx, z.id, x), booking: b ? { code: b.code, name: b.name } : null });
+    days.push({ date: x, closed: roomShut(ctx, z.id, x), ota: otaOn(ctx, z.id, x)?.channel || '', note: roomClosedNote(ctx, z.id, x), booking: b ? { code: b.code, name: b.name } : null });
   }
   res.json({ room: { id: z.id, number: z.number, floor: z.floor, active: z.active, typeName: z.type.name }, month: m, today: d, days });
 }));
@@ -1069,6 +1087,58 @@ r.put('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(asyn
     prisma.roomBlock.createMany({ data: dates.map((dt) => ({ tenantId: req.tenant.id, roomId: z.id, date: dt, note })) }),
   ]);
   res.json({ message: `ปิดห้อง ${z.number} แล้ว ${dates.length} วัน${note ? ' · ' + note : ''}` });
+}));
+
+// ---------- เชื่อมปฏิทิน OTA (iCal) ----------
+const otaOut = (l) => ({ id: l.id, channel: l.channel, url: l.url, exportUrl: exportUrl(l.key), sentAt: l.sentAt, okAt: l.okAt, error: l.error, count: l.events.filter((e) => !e.echo && e.end > today()).length });
+r.get('/ota', requireActive, admin, ah(async (req, res) => {
+  const W = { tenantId: req.tenant.id };
+  const [rooms, links] = await Promise.all([
+    prisma.room.findMany({ where: W, include: { type: { select: { name: true, sort: true } } } }),
+    prisma.otaLink.findMany({ where: W, orderBy: { channel: 'asc' } }),
+  ]);
+  rooms.sort((a, b) => a.type.sort - b.type.sort || a.type.name.localeCompare(b.type.name) || a.number.localeCompare(b.number, undefined, { numeric: true }));
+  res.json({ channels: CHANNELS, rooms: rooms.map((z) => ({ id: z.id, number: z.number, active: z.active, typeName: z.type.name, links: links.filter((l) => l.roomId === z.id).map(otaOut) })) });
+}));
+r.post('/ota', requireActive, admin, ah(async (req, res) => {
+  const z = await prisma.room.findFirst({ where: { id: String(req.body?.roomId), tenantId: req.tenant.id } }), channel = str(req.body?.channel, 40);
+  if (!z) throw notFound('ไม่พบห้อง');
+  if (!CHANNELS.includes(channel)) throw bad('เลือกช่องทาง OTA');
+  if (await prisma.otaLink.findUnique({ where: { roomId_channel: { roomId: z.id, channel } } })) throw bad(`ห้อง ${z.number} เชื่อม ${channel} อยู่แล้ว`);
+  const l = await prisma.otaLink.create({ data: { tenantId: req.tenant.id, roomId: z.id, channel, key: newOtaKey(), events: [], taken: [], sent: [] } });
+  res.status(201).json({ link: otaOut(l), message: `สร้างลิงก์ ${channel} ของห้อง ${z.number} แล้ว` });
+}));
+async function getOta(req) {
+  const l = await prisma.otaLink.findFirst({ where: { id: String(req.params.id), tenantId: req.tenant.id } });
+  if (!l) throw notFound('ไม่พบการเชื่อมต่อนี้');
+  return l;
+}
+// วางลิงก์ของ OTA: ดึงทดสอบก่อนบันทึก · url ว่าง = หยุดนำเข้า
+r.put('/ota/:id', requireActive, admin, ah(async (req, res) => {
+  const l = await getOta(req);
+  if (!str(req.body?.url)) {
+    const upd = await prisma.otaLink.update({ where: { id: l.id }, data: { url: '', events: [], okAt: null, triedAt: null, error: '' } });
+    return res.json({ link: otaOut(upd), message: `หยุดรับปฏิทินจาก ${l.channel} แล้ว` });
+  }
+  const url = cleanIcalUrl(req.body.url);
+  const dup = await prisma.otaLink.findFirst({ where: { tenantId: req.tenant.id, url, id: { not: l.id } }, include: { room: { select: { number: true } } } });
+  if (dup) throw bad(`ลิงก์นี้ใช้กับห้อง ${dup.room.number} (${dup.channel}) อยู่แล้ว · ลิงก์ของ OTA ต้องเป็นของห้องนี้เท่านั้น`);
+  let list;
+  try { list = await fetchEvents(url, l.channel); } catch (x) { throw bad(`ดึงปฏิทินจาก ${l.channel} ไม่ได้: ${x.message}`); }
+  const now = new Date();
+  const upd = await prisma.otaLink.update({ where: { id: l.id }, data: { url, events: classify(list, url === l.url ? l : { ...l, events: [] }), okAt: now, triedAt: now, error: '' } });
+  const o = otaOut(upd);
+  res.json({ link: o, message: `เชื่อม ${l.channel} แล้ว · ${o.count ? `พบ ${o.count} รายการที่ขายไปแล้ว` : 'ยังไม่มีรายการจอง'}` });
+}));
+r.delete('/ota/:id', requireActive, admin, ah(async (req, res) => {
+  const l = await getOta(req);
+  await prisma.otaLink.delete({ where: { id: l.id } });
+  res.json({ message: `ยกเลิกการเชื่อม ${l.channel} แล้ว · อย่าลืมลบลิงก์ของเราใน ${l.channel} ด้วย` });
+}));
+// รายการที่ขายผ่าน OTA + เรื่องที่ต้องจัดการ (จองซ้อน / ยกเลิกใน OTA / ดึงปฏิทินไม่ได้) · sync=1 ดึงใหม่ทันที
+r.get('/ota/board', requireActive, requirePerm('calendar_view'), ah(async (req, res) => {
+  await syncOta(prisma, { tenantId: req.tenant.id }, req.query.sync === '1' ? { maxAge: 20000, timeout: 8000 } : {});
+  res.json(await otaBoard(prisma, req.tenant.id));
 }));
 
 // ---------- ราคารายวัน ----------

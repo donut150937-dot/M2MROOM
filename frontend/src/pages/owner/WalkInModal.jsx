@@ -12,7 +12,9 @@ import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../..
 
 const PCTS = [0, 30, 50, 100];
 
-export default function WalkInModal({ onClose, onCreated }) {
+// preset = รายการจาก OTA {linkId, uid, channel, roomId, roomNo, start, end} → บันทึกเป็นการจอง
+export default function WalkInModal({ onClose, onCreated, preset }) {
+  const ota = preset ? preset.linkId + ':' + preset.uid : '';
   const toast = useToast(), confirm = useConfirm();
   const ctx = useOutletContext() || {};
   const defPct = ctx.ov?.tenant?.depositPct ?? 100;
@@ -21,8 +23,8 @@ export default function WalkInModal({ onClose, onCreated }) {
   const d = todayIso(), yday = addDays(d, -1);
   // หลังเที่ยงคืนถึงเวลาปิดรับจองข้ามคืนที่ Admin ตั้ง (ไม่ตั้ง = ก่อน 06:00) → ตั้งค่าเริ่มต้นเป็นคืนเมื่อวาน
   const nowHm = new Date().toTimeString().slice(0, 5), lateNow = nowHm < (ctx.ov?.tenant?.lateUntil || '06:00');
-  const [f, setF] = useState({ ci: lateNow ? yday : d, co: lateNow ? d : addDays(d, 1), fname: '', lname: '', phone: '', email: '', guests: 2, note: '', pm: 'transfer', slip: null });
-  const [dep, setDep] = useState({ mode: 'pct', pct: defPct, amt: '' }); // mode: pct = คิดจาก % · amt = กรอกจำนวนเงินเอง
+  const [f, setF] = useState({ ci: preset?.start || (lateNow ? yday : d), co: preset?.end || (lateNow ? d : addDays(d, 1)), fname: '', lname: '', phone: '', email: '', guests: 2, note: preset ? 'จองผ่าน ' + preset.channel : '', pm: 'transfer', slip: null });
+  const [dep, setDep] = useState({ mode: 'pct', pct: preset ? 0 : defPct, amt: '' }); // mode: pct = คิดจาก % · amt = กรอกจำนวนเงินเอง
   const [types, setTypes] = useState(null);
   const [kd, setKd] = useState(null); // { label, items } เงินประกันต่อห้อง จากตั้งค่าที่พัก
   const [kdOn, setKdOn] = useState(false);
@@ -35,8 +37,11 @@ export default function WalkInModal({ onClose, onCreated }) {
   useEffect(() => {
     setSel([]); setTypes(null);
     if (f.co <= f.ci) return;
-    ownerApi.availability(f.ci, f.co).then((r) => { setTypes(r.types); setKd(r.keyDeposit || null); }).catch((x) => toast(x.message, true));
-  }, [f.ci, f.co, toast]);
+    ownerApi.availability(f.ci, f.co, ota).then((r) => {
+      setTypes(r.types); setKd(r.keyDeposit || null);
+      if (preset && r.types.some((t) => t.free.some((n) => n.id === preset.roomId))) setSel([preset.roomId]);
+    }).catch((x) => toast(x.message, true));
+  }, [f.ci, f.co, toast, ota]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sub = (types || []).reduce((a, t) => a + t.free.filter((n) => sel.includes(n.id)).length * t.total, 0);
   const nights = Math.max(0, diffDays(f.ci, f.co));
@@ -63,13 +68,14 @@ export default function WalkInModal({ onClose, onCreated }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !(await confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)', { ok: 'สร้างการจองต่อ' }))) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, ota, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
   return (
-    <Modal title="จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)" onClose={onClose} wide>
+    <Modal title={preset ? `บันทึกการจองจาก ${preset.channel} · ห้อง ${preset.roomNo}` : 'จองหน้าเคาน์เตอร์ (Walk-in / โทรจอง)'} onClose={onClose} wide>
       <form className="stack" onSubmit={submit}>
+        {preset && <p className="muted sm">กรอกชื่อและเบอร์แขกจากแอป {preset.channel} · ค่าห้องคิดตามราคาในระบบนี้ อาจไม่ตรงกับที่ขายใน {preset.channel}{types && !types.some((t) => t.free.some((n) => n.id === preset.roomId)) && <b style={{ color: 'var(--danger)' }}> · ห้อง {preset.roomNo} ไม่ว่างช่วงนี้ เลือกห้องอื่นให้แขก</b>}</p>}
         <div className="grid">
           <Field label="วันเข้าพัก" type="date" value={f.ci} onChange={(e) => setF({ ...f, ci: e.target.value, co: f.co <= e.target.value ? addDays(e.target.value, 1) : f.co })} required />
           <Field label="วันออก" type="date" value={f.co} min={addDays(f.ci, 1)} onChange={set('co')} required />

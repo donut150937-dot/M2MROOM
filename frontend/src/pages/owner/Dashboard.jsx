@@ -12,6 +12,7 @@ import BookingQR from '../../components/BookingQR.jsx';
 import BookingModal from './BookingModal.jsx';
 import WalkInModal from './WalkInModal.jsx';
 import RevenueCard from './RevenueCard.jsx';
+import OtaPanel from './OtaPanel.jsx';
 
 // ยอดค้างจ่าย = ค่าห้อง + เงินประกันที่ยังไม่เก็บ (dueAll จาก API)
 const sumBy = (list, f) => list.reduce((a, b) => a + f(b), 0);
@@ -41,12 +42,13 @@ export default function Dashboard() {
   const [sp, setSp] = useSearchParams();
   const month = sp.get('rm') || '';
   const { data: d, error, reload } = useLoad(() => ownerApi.dashboard(month), [month]);
+  const { data: ota, reload: reloadOta } = useLoad(() => (can(user, 'calendar_view') ? ownerApi.otaBoard() : Promise.resolve(null)), []);
   const [open, setOpen] = useState(null);
   const [walkIn, setWalkIn] = useState(false);
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!d) return <Loading />;
   const t = ov.tenant, link = bookingUrl(t.slug);
-  const refresh = () => { reload({ silent: true }); reloadOverview(); };
+  const refresh = () => { reload({ silent: true }); reloadOverview(); if (ota?.linked) reloadOta({ silent: true }); };
   const dueIn = d.arrivals.filter((b) => b.dueAll > 0), dueOut = d.departures.filter((b) => b.dueAll > 0);
   const kdIn = sumBy(dueIn, (b) => b.kdDue || 0);
   const rows = (list, empty, kind) => <PagedList list={list} empty={empty} render={(b) => (
@@ -70,6 +72,7 @@ export default function Dashboard() {
           {d.todo.map((x) => <div key={x.text} className="row" style={{ gap: 10 }}><span className="dot" style={{ background: x.done ? 'var(--brand)' : 'var(--soft)', color: x.done ? '#fff' : 'var(--muted)' }}>{x.done ? '✓' : ''}</span>{x.done ? <span className="muted" style={{ textDecoration: 'line-through' }}>{x.text}</span> : <Link to={x.to}>{x.text}</Link>}</div>)}
         </div>
       )}
+      <OtaPanel board={ota} part="today" onChanged={refresh} />
       <div className="grid-s" style={{ marginBottom: 18 }}>
         <div className="card kpi"><span className="muted">เช็คอินวันนี้</span><span className="v">{d.arrivals.length}</span><span className="muted sm">{d.arrivals.reduce((a, b) => a + b.items.length, 0)} ห้อง</span>{dueIn.length > 0 && <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ค้างชำระ {money(sumBy(dueIn, (b) => b.dueAll))}</span>}</div>
         <div className="card kpi"><span className="muted">เช็คเอาท์วันนี้</span><span className="v">{d.departures.length}</span><span className="muted sm">{d.departures.reduce((a, b) => a + b.items.length, 0)} ห้อง</span></div>

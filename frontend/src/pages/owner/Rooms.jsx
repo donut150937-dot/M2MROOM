@@ -8,6 +8,7 @@ import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Area, Loading, ErrorBox } from '../../components/ui.jsx';
 import { resizeImage } from '../../utils/images.js';
 import { RoomForm, CatTab, RoomsTab, PriceTab, PHOTO_MAX } from './RoomTabs.jsx';
+import OtaTab from './OtaTab.jsx';
 
 // จัดการรูปห้อง: อัปโหลด (ย่อเป็น 1600px ก่อนส่ง) · ตั้งรูปปก · เลื่อนลำดับ · ลบ
 function PhotoManager({ type, onClose, onChanged }) {
@@ -101,7 +102,7 @@ function TypeForm({ type, onClose, onSaved }) {
 }
 
 
-const TABS = [['cat', 'หมวดหมู่ห้อง'], ['rooms', 'ห้อง (เลขห้อง)'], ['price', 'ราคารายวัน']];
+const TABS = [['cat', 'หมวดหมู่ห้อง'], ['rooms', 'ห้อง (เลขห้อง)'], ['price', 'ราคารายวัน'], ['ota', 'เชื่อม OTA']];
 
 export default function Rooms() {
   const toast = useToast(), confirm = useConfirm();
@@ -127,6 +128,7 @@ export default function Rooms() {
   );
   else if (tab === 'rooms') body = <RoomsTab data={data} act={act} setRoomForm={setRoomForm} onChanged={() => reload({ silent: true })} />;
   else if (tab === 'price') body = <PriceTab key={priceKey} types={data} typeId={sp.get('cat') || ''} month={sp.get('m') || ''} onNav={nav} setEdit={setEdit} />;
+  else if (tab === 'ota') body = <OtaTab />;
   else body = <CatTab data={data} act={act} setEdit={setEdit} setPhotosFor={setPhotosFor} setRoomForm={setRoomForm} goPrice={(id) => setSp({ tab: 'price', cat: id })} />;
 
   return (

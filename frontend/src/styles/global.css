@@ -128,7 +128,11 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .rchip.off{border:1px dashed var(--field);color:#9a958a;background:var(--soft);cursor:not-allowed;text-decoration:line-through}
 .rchip.off small{text-decoration:none}
 .cartbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#fff;border-top:2px solid var(--brand);box-shadow:0 -6px 20px rgba(0,0,0,.08);padding:12px 0}
-.ch-line{background:#06C755;color:#fff}
+.ch-line{background:#06C755;color:#fff}.ch-ota{background:#E3E7FB;color:#2C3A8C}
+.otar{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line);align-items:start}
+.otal{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:#fff;color:inherit;font:inherit;cursor:pointer}.otal:hover{border-color:var(--brand)}
+.otas{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.otas .otai{flex:1 1 160px;min-width:0;overflow-wrap:anywhere;white-space:pre-line}
+.linkb{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;text-decoration:underline;cursor:pointer}
 .msg{border:1px solid var(--line);border-radius:12px;overflow:hidden}
 .msg .mh{padding:10px 14px;background:var(--soft);font-size:13px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .msg .mb{padding:14px;white-space:pre-line;font-size:14px}
@@ -162,7 +166,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .mbar a.on .bb{background:var(--brand)}.mbar a.on{color:var(--ink);font-weight:700}
 .mbar .bv{font-size:11px;white-space:nowrap}
 .cal .frn{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
-.cal .frn i{font-style:normal;font-size:11px;font-weight:600;line-height:1;padding:3px 4px;min-width:26px;border:1px solid currentColor;border-radius:4px;background:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}.cal .frn i.more{border-style:dashed;background:none}.cal .frn i.cls{text-decoration:line-through;border-style:dashed;color:#B02A25;background:#FBE3E1}
+.cal .frn i{font-style:normal;font-size:11px;font-weight:600;line-height:1;padding:3px 4px;min-width:26px;border:1px solid currentColor;border-radius:4px;background:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}.cal .frn i.more{border-style:dashed;background:none}.cal .frn i.ota{color:#2C3A8C;background:#E3E7FB}.cal .frn i.cls{text-decoration:line-through;border-style:dashed;color:#B02A25;background:#FBE3E1}
 .cal td button{min-width:74px}
 .cd{font-variant-numeric:tabular-nums}
 .rchip:has(input:checked){background:var(--brand);color:#fff}.rchip:has(input:checked) small{color:#e6f0ee}.rchip:has(input:focus-visible){outline:3px solid #8CC5BE}

@@ -73,6 +73,7 @@ model Tenant {
   holds      Hold[]
   outbox     OutboxMessage[]
   photos     Photo[]
+  otaLinks   OtaLink[]
 }
 
 // หมวดหมู่ห้อง เช่น "ห้องดีลักซ์"
@@ -110,8 +111,9 @@ model Room {
   active   Boolean  @default(true)
   note     String   @default("")
 
-  items  BookingItem[]
-  blocks RoomBlock[]
+  items    BookingItem[]
+  blocks   RoomBlock[]
+  otaLinks OtaLink[]
 
   @@index([tenantId, typeId])
 }
@@ -158,6 +160,28 @@ model RoomBlock {
 
   @@unique([roomId, date])
   @@index([tenantId, date])
+}
+
+// เชื่อมปฏิทิน OTA ด้วย iCal: 1 แถว = 1 ห้อง × 1 ช่องทาง (ดู services/ota.js)
+model OtaLink {
+  id       String    @id @default(cuid())
+  tenantId String
+  tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomId   String
+  room     Room      @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  channel  String // Agoda | Airbnb | Booking.com | …
+  key      String    @unique // รหัสลับในลิงก์ที่ให้ OTA มาดึง
+  url      String    @default("") // ลิงก์ของ OTA ที่เราไปดึง
+  events   Json // [{uid,start,end,sum,info,echo?}] รายการล่าสุดจาก OTA
+  taken    Json // [{uid,start,end,bookingId}] รายการที่บันทึกเป็นการจองแล้ว
+  sent     Json // [[เริ่ม,สิ้นสุด]] วันไม่ว่างที่ OTA ดึงไปครั้งล่าสุด
+  sentAt   DateTime?
+  triedAt  DateTime?
+  okAt     DateTime?
+  error    String    @default("")
+
+  @@unique([roomId, channel])
+  @@index([tenantId])
 }
 
 model Block {

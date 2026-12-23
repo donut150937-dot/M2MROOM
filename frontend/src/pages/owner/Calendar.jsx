@@ -7,6 +7,7 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox } from '../../components/ui.jsx';
 import RoomStatusCopy from './RoomStatusCopy.jsx';
+import OtaPanel from './OtaPanel.jsx';
 import { WD, TM, parse, th, addDays, todayIso } from '../../utils/format.js';
 
 const MAXCHIP = 8; // แสดงเลขห้องว่างสูงสุดต่อช่อง ที่เหลือแสดงเป็น +N
@@ -17,7 +18,8 @@ export default function Calendar() {
   const [sp, setSp] = useSearchParams();
   const start = sp.get('start') || '';
   const { data, error, reload } = useLoad(() => ownerApi.calendar(start), [start]);
-  const [copy, setCopy] = useState(false);
+  const [copy, setCopy] = useState(false), [syncing, setSyncing] = useState(false);
+  const sync = async () => { setSyncing(true); try { await ownerApi.otaBoard(1); await reload({ silent: true }); } catch (x) { toast(x.message, true); } finally { setSyncing(false); } };
   const canBlock = can(user, 'calendar_block');
   const t0 = todayIso();
   if (error) return <ErrorBox error={error} onRetry={reload} />;
@@ -31,6 +33,7 @@ export default function Calendar() {
         <div className="row"><button className="btn sm" onClick={() => setCopy(true)}>คัดลอกสถานะห้อง (ส่ง LINE)</button><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, -7) })}>← 7 วัน</button><button className="btn sec sm" onClick={() => setSp({})}>วันนี้</button><button className="btn sec sm" onClick={() => setSp({ start: addDays(data.start, 7) })}>7 วัน →</button></div>
       </div>
       <p className="muted" style={{ marginBottom: 14 }}>แต่ละช่อง: จำนวนว่าง/ทั้งหมด · <b>เลขห้องที่ว่าง</b> (กรอบละ 1 ห้อง) · ราคาต่อคืน (★ = ราคาพิเศษ){canBlock && <> · <b>คลิกช่อง</b>เพื่อเปิด/ปิดขาย · <b>คลิกหัววันที่</b>เพื่อปิด/เปิดทุกห้องทั้งวัน</>}</p>
+      <OtaPanel board={data.ota} part="alerts" onChanged={() => reload({ silent: true })} />
       <div className="card tblw" style={{ padding: 12 }}>
         <table className="cal"><thead><tr><th />{data.days.map((d) => { const w = parse(d).getDay(); return (
           <th key={d} className={d === t0 ? 'tday' : ''}><button disabled={!canBlock} onClick={() => { const off = !data.rows.every((r) => r.cells.find((c) => c.date === d)?.blocked); act(() => ownerApi.toggleBlockDay(d), `${off ? 'ปิดขาย' : 'เปิดขาย'}ทุกหมวดห้อง วันที่ ${th(d)}?${off ? '\nลูกค้าจะจองวันนี้ไม่ได้' : ''}`, off); }} className={w === 0 || w === 6 ? 'wk' : ''} title={`ปิด/เปิดทุกห้องวันที่ ${th(d)}`}>{WD[w]}<br /><b style={{ fontSize: 14, color: 'var(--ink)' }}>{parse(d).getDate()}</b><br />{d === t0 ? 'วันนี้' : TM[parse(d).getMonth()]}</button></th>
@@ -44,6 +47,7 @@ export default function Calendar() {
                     <span className="cnt">{c.blocked ? 'ปิดขาย' : c.avail ? <>ว่าง <b>{c.avail}</b>/{x.rooms}</> : 'เต็ม'}</span>
                     {!c.blocked && c.free.length > 0 && <span className="frn">{c.free.slice(0, MAXCHIP).map((n) => <i key={n}>{n}</i>)}{c.free.length > MAXCHIP && <i className="more">+{c.free.length - MAXCHIP}</i>}</span>}
                     {!c.blocked && c.closed?.length > 0 && <span className="frn" title={'ปิดรายห้อง: ' + c.closed.join(', ')}>{c.closed.slice(0, 4).map((n) => <i key={n} className="cls">{n}</i>)}{c.closed.length > 4 && <i className="more">+{c.closed.length - 4}</i>}</span>}
+                    {!c.blocked && c.ota?.length > 0 && <span className="frn" title={'ขายผ่าน OTA: ' + c.ota.map((n) => `${n.number} ${n.channel}`).join(', ')}>{c.ota.slice(0, 4).map((n) => <i key={n.number} className="ota">{n.number}</i>)}{c.ota.length > 4 && <i className="more">+{c.ota.length - 4}</i>}</span>}
                     <span className={'cpr' + (c.special ? ' sp' : '')}>{c.special && '★'}{c.price.toLocaleString()}</span>
                   </button></td>
                 );
@@ -52,7 +56,8 @@ export default function Calendar() {
           ))}</tbody>
         </table>
       </div>
-      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span><span className="muted sm"><s>101</s> = ห้องที่ปิดรายห้อง (ตั้งได้ที่เมนูห้องพัก → แท็บห้อง → "ปิดบางวัน")</span></div>
+      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span><span className="muted sm"><s>101</s> = ห้องที่ปิดรายห้อง (ตั้งได้ที่เมนูห้องพัก → แท็บห้อง → "ปิดบางวัน")</span>{data.ota?.linked && <span className="muted sm"><span className="pill ch-ota">101</span> = ขายผ่าน OTA</span>}</div>
+      <div style={{ marginTop: 18 }}><OtaPanel board={data.ota} part="list" onChanged={() => reload({ silent: true })} onSync={sync} syncing={syncing} /></div>
       {copy && <RoomStatusCopy onClose={() => setCopy(false)} />}
     </>
   );

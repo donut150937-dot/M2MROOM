@@ -23,7 +23,7 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
   const lead = parse(m + '-01').getDay();
   const toggle = (d) => setSel((s) => (s.includes(d) ? s.filter((y) => y !== d) : [...s, d]));
   const selectable = days.filter((z) => z.date >= t0);
-  const pick = (mode) => setSel(mode === 'clear' ? [] : selectable.filter((z) => (mode === 'free' ? !z.closed && !z.booking : z.closed)).map((z) => z.date));
+  const pick = (mode) => setSel(mode === 'clear' ? [] : selectable.filter((z) => (mode === 'free' ? !z.closed && !z.booking && !z.ota : z.closed)).map((z) => z.date));
   const selDays = days.filter((z) => sel.includes(z.date));
   const nClosed = selDays.filter((z) => z.closed).length, nBooked = selDays.filter((z) => z.booking && !z.closed).length;
   const closedThisMonth = days.filter((z) => z.closed && z.date >= t0).length;
@@ -54,10 +54,10 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
               {days.map((z) => {
                 const on = sel.includes(z.date);
                 return (
-                  <button key={z.date} type="button" className={'pday' + (on ? ' on' : '') + (z.closed ? ' rcl' : z.booking ? ' rbk' : '')} disabled={z.date < t0} onClick={() => toggle(z.date)} aria-pressed={on}
-                    aria-label={`${th(z.date)} ${z.closed ? 'ปิดอยู่' + (z.note ? ' ' + z.note : '') : z.booking ? 'มีแขก ' + z.booking.name : 'เปิด'}`} title={z.closed ? z.note || 'ปิดอยู่' : z.booking ? `${z.booking.name} · ${z.booking.code}` : ''}>
+                  <button key={z.date} type="button" className={'pday' + (on ? ' on' : '') + (z.closed ? ' rcl' : z.booking || z.ota ? ' rbk' : '')} disabled={z.date < t0} onClick={() => toggle(z.date)} aria-pressed={on}
+                    aria-label={`${th(z.date)} ${z.closed ? 'ปิดอยู่' + (z.note ? ' ' + z.note : '') : z.booking ? 'มีแขก ' + z.booking.name : 'เปิด'}`} title={z.closed ? z.note || 'ปิดอยู่' : z.booking ? `${z.booking.name} · ${z.booking.code}` : z.ota ? 'ขายผ่าน ' + z.ota : ''}>
                     <span className="dn">{+z.date.slice(8)}</span>
-                    <span className="tag">{z.closed ? 'ปิด' : z.booking ? 'มีแขก' : ''}</span>
+                    <span className="tag">{z.closed ? 'ปิด' : z.booking ? 'มีแขก' : z.ota ? 'OTA' : ''}</span>
                   </button>
                 );
               })}

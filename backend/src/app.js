@@ -6,6 +6,7 @@ import { HttpError } from './lib/http.js';
 import { langOf, trMessage } from './lib/i18n.js';
 import { prisma } from './db.js';
 import { sweep, sweepOnRequest } from './services/sweep.js';
+import { syncOta } from './services/ota.js';
 import authRoutes from './routes/auth.routes.js';
 import publicRoutes from './routes/public.routes.js';
 import ownerRoutes from './routes/owner.routes.js';
@@ -23,7 +24,9 @@ export function createApp() {
   app.get('/api/cron/sweep', async (req, res, next) => {
     try {
       if (!config.cronSecret || req.headers.authorization !== `Bearer ${config.cronSecret}`) throw new HttpError(401, 'unauthorized');
-      res.json({ cancelled: await sweep(prisma) });
+      const cancelled = await sweep(prisma);
+      await syncOta(prisma, {}, { limit: 150 }); // ปฏิทิน OTA ที่เก่าสุดก่อน
+      res.json({ cancelled });
     } catch (e) { next(e); }
   });
   app.use('/api', sweepOnRequest(prisma));

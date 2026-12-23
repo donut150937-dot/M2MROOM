@@ -7,6 +7,7 @@ import { settingsOf, payOf } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, publicPricing } from '../services/pricing.js';
+import { syncOta, syncRooms, busyRanges, buildIcs } from '../services/ota.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
@@ -34,6 +35,18 @@ function searchErr(s, ci, co) {
   if (diffDays(ci, co) > 60) return 'จองได้ครั้งละไม่เกิน 60 คืน';
   return '';
 }
+
+// ปฏิทินที่ OTA มาดึง: วันที่ห้องไม่ว่าง ไม่มีข้อมูลแขก · ผิดพลาด = ตอบ error (ห้ามตอบปฏิทินว่าง OTA จะเปิดขายทุกวัน)
+r.get('/ical/:file', ah(async (req, res) => {
+  const key = /^([\w-]{20,60})\.ics$/.exec(req.params.file)?.[1];
+  const link = key && await prisma.otaLink.findUnique({ where: { key } });
+  if (!link) throw notFound('ไม่พบปฏิทินนี้');
+  await syncOta(prisma, { roomId: link.roomId }, { timeout: 4000 }); // OTA มาดึงทั้งวัน = จังหวะอัปเดตของเราด้วย
+  const sent = await busyRanges(prisma, link);
+  // เปิดดูด้วยเบราว์เซอร์ไม่นับว่า OTA รับรู้แล้ว
+  if (req.headers['sec-fetch-mode'] !== 'navigate') await prisma.otaLink.updateMany({ where: { id: link.id }, data: { sent, sentAt: new Date() } });
+  res.set({ 'Content-Type': 'text/calendar; charset=utf-8', 'Cache-Control': 'no-cache' }).send(buildIcs(link, sent));
+}));
 
 // โหลดที่พักจาก slug ไว้ใน req.site
 r.use('/sites/:slug', ah(async (req, _res, next) => {
@@ -189,6 +202,7 @@ r.get('/sites/:slug/availability', ah(async (req, res) => {
   const { ci, co } = req.query, holdKey = str(req.query.holdKey, 64);
   const err = searchErr(req.siteSettings, ci, co);
   if (err) throw bad(err);
+  await syncOta(prisma, { tenantId: req.site.id });
   const ctx = await loadCtx(prisma, req.site.id, { from: ci, to: co });
   const n = diffDays(ci, co);
   const held = new Set(heldRoomIds(ctx, ci, co, holdKey));
@@ -197,7 +211,8 @@ r.get('/sites/:slug/availability', ah(async (req, res) => {
     const total = priceRange(ctx, x, ci, co);
     return {
       id: x.id, total, avg: Math.round(total / n),
-      rooms: roomsOf(ctx, x.id, true).map((z) => ({ id: z.id, number: z.number, floor: z.floor, state: free.has(z.id) ? 'free' : held.has(z.id) ? 'held' : 'booked' })),
+      // ห้องที่ลงขายใน OTA อยู่ท้ายรายการ: เว็บเราขายห้องอื่นก่อน ลดโอกาสจองซ้อน
+      rooms: roomsOf(ctx, x.id, true).sort((a, b) => ctx.otaRooms.has(a.id) - ctx.otaRooms.has(b.id)).map((z) => ({ id: z.id, number: z.number, floor: z.floor, state: free.has(z.id) ? 'free' : held.has(z.id) ? 'held' : 'booked' })),
     };
   });
   res.json({ ci, co, nights: n, types });
@@ -213,6 +228,7 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
   const err = searchErr(s, ci, co);
   if (err) throw bad(err);
   if (!roomIds.length) throw bad('กรุณาเลือกห้อง');
+  await syncRooms(prisma, t.id, roomIds, 2 * 60000);
   const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
   const rooms = roomIds.map((id) => ctx.roomById.get(id)).filter(Boolean);
   if (rooms.length !== roomIds.length) throw bad('ไม่พบห้องที่เลือก');
@@ -283,6 +299,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   const hold = await prisma.hold.findUnique({ where: { key: holdKey } });
   if (!hold || hold.tenantId !== t.id || hold.until <= new Date()) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true });
   const roomIds = hold.rooms;
+  await syncRooms(prisma, t.id, roomIds); // ถาม OTA ล่าสุดก่อนรับจอง
   const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
   const rooms = roomIds.map((id) => ctx.roomById.get(id)).filter(Boolean);
   const gone = rooms.filter((z) => !guestFree(ctx, ctx.typeById.get(z.typeId), ci, co, holdKey).some((x) => x.id === z.id));
