@@ -1,12 +1,13 @@
 // หน้า "จองสำเร็จ" และ "การจองของฉัน" (เปิดด้วยลิงก์ส่วนตัว /h/:slug/my/:token)
 import { useState } from 'react';
-import { Link, useOutletContext, useParams } from 'react-router-dom';
+import { Link, useOutletContext, useParams, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyText } from '../../components/ui.jsx';
 import { th, money, hhmm, pm, kdBreak, discText } from '../../i18n/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
+import { LineConnected } from './SiteLine.jsx';
 import PayMethods from '../../components/PayMethods.jsx';
 import { BookingTerms, PlaceBox, mapLink } from '../../components/BookingTerms.jsx';
 import { curLang, t, tx } from '../../i18n/index.js';
@@ -117,6 +118,7 @@ function SentPanel({ b }) {
 export default function SiteBookingView({ done }) {
   const { site } = useOutletContext();
   const { token } = useParams();
+  const [q] = useSearchParams();
   const { data: b, error, reload } = useLoad(() => publicApi.booking(site.slug, token), [token, curLang()]);
   if (error) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{t('ลิงก์ไม่ถูกต้องหรือหมดอายุ')}</h1><Link className="btn" to={`/h/${site.slug}/check`}>{t('ค้นหาการจอง')}</Link></div>;
   if (!b) return <Loading />;
@@ -139,6 +141,7 @@ export default function SiteBookingView({ done }) {
     <div className="wrap" style={{ maxWidth: 680, paddingTop: 32, paddingBottom: 48 }}>
       <h1 style={{ fontSize: 26, marginBottom: 4 }}>{t('การจองของฉัน')}</h1>
       <p className="muted" style={{ marginBottom: 16 }}>{t('ลิงก์ส่วนตัว ไม่ต้องกรอกรหัส · อย่าส่งต่อให้ผู้อื่น')}</p>
+      <LineConnected site={site} state={q.get('line')} />
       <ReservationCard site={site} b={b} actions={site.open} onChange={refresh} />
     </div>
   );

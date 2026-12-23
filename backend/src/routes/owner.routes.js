@@ -13,14 +13,15 @@ import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
-import { cleanI18n } from '../lib/i18n.js';
-import { notifyGuest, channelsText, emailReady } from '../services/notify.js';
+import { cleanI18n, siteName } from '../lib/i18n.js';
+import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/notify.js';
+import { canLink, linkUrl, newLinkKey } from '../services/lineLink.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
-import { mergeLineSettings, maskLine, testWith, lineCallbackUrl } from '../services/lineSettings.js';
+import { mergeLineSettings, maskLine, testWith, lineCallbackUrl, isFriend } from '../services/lineSettings.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -327,6 +328,8 @@ async function detail(req, b) {
   out.invoiceVat = settingsOf(req.tenant).invoice.vat;
   out.idPhotos = await listIdPhotos(prisma, b.id); // รูปบัตร/พาสปอร์ต (เฉพาะหน้ารายละเอียด)
   out.idPhotoMax = ID_PHOTO_MAX;
+  const ts = settingsOf(req.tenant);
+  out.lineLink = { on: lineOffered(ts.notify), can: canLink(b), url: linkUrl(req.tenant.slug, b), names: Object.fromEntries(['th', 'en', 'zh'].map((l) => [l, siteName(req.tenant, ts, l)])) }; // ลิงก์ให้ลูกค้าเชื่อม LINE
   out.guestId = settingsOf(req.tenant).guestId; // บัตรผู้เข้าพักตอนเช็คอิน: required / optional / off
   // เปลี่ยนห้อง/หมวด (Admin): ห้องว่างของแต่ละหมวด + ราคาช่วงที่เหลือ (ใช้คิดส่วนต่าง)
   const from = moveFrom(b);
@@ -423,6 +426,31 @@ r.put('/bookings/:id/guest', requireActive, requirePerm('bookings_manage'), ah(a
   if (diff.includes('email')) data.notify = { ...(b.notify || {}), email: !!email };
   const upd = await save(b, { ...data, hist: histAdd(b, req.user, 'แก้ไขข้อมูลลูกค้า: ' + txt) });
   res.json({ message: 'บันทึกข้อมูลลูกค้าแล้ว', booking: await detail(req, upd) });
+}));
+
+// ลิงก์ให้ลูกค้าเชื่อม LINE (ใช้ได้ครั้งเดียว) · reset = ออกลิงก์ใหม่: ลิงก์เดิมใช้ไม่ได้ และถ้าเชื่อมไว้แล้ว ยกเลิกการเชื่อมเดิม
+r.post('/bookings/:id/line-link', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), n = b.notify || {}, reset = !!req.body?.reset;
+  if (!lineOffered(settingsOf(req.tenant).notify)) throw bad('ที่พักยังไม่ได้ตั้งค่า LINE (ตั้งค่าระบบจอง → การแจ้งเตือน)');
+  if (!canLink(b)) throw bad('สร้างลิงก์เชื่อม LINE ไม่ได้ในสถานะนี้');
+  if (n.line && !reset) throw bad('การจองนี้เชื่อมต่อ LINE แล้ว');
+  if (n.linkKey && !reset) return res.json({ message: 'ลิงก์เดิมยังใช้ได้', booking: await detail(req, b) });
+  const { lineUserId, linePic, lineFriend, linkUsed, ...rest } = n; // eslint-disable-line no-unused-vars
+  const text = n.line ? `ยกเลิกการเชื่อมต่อ LINE (${n.lineName || '-'}) และออกลิงก์ใหม่` : n.linkKey ? 'ออกลิงก์เชื่อม LINE ใหม่ (ลิงก์เดิมใช้ไม่ได้แล้ว)' : 'สร้างลิงก์เชื่อม LINE';
+  const upd = await save(b, { notify: { ...rest, line: false, lineName: '', linkKey: newLinkKey(b.code) }, hist: histAdd(b, req.user, text) });
+  res.json({ message: reset ? 'ออกลิงก์ใหม่แล้ว ลิงก์เดิมใช้ไม่ได้อีก' : 'สร้างลิงก์แล้ว ส่งให้ลูกค้าได้เลย', booking: await detail(req, upd) });
+}));
+// ส่งรายละเอียดการจองทาง LINE อีกครั้ง (เช่น ลูกค้าเพิ่งเพิ่ม OA เป็นเพื่อน)
+r.post('/bookings/:id/line-send', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  let b = await getBooking(req);
+  if (!b.notify?.line) throw bad('ลูกค้ายังไม่ได้เชื่อมต่อ LINE');
+  const fr = await isFriend(settingsOf(req.tenant).notify, b.notify.lineUserId);
+  if (fr === false) throw bad('ลูกค้ายังไม่ได้เพิ่ม LINE OA ของที่พักเป็นเพื่อน จึงส่งข้อความไม่ถึง');
+  if (fr && b.notify.lineFriend === false) { const { lineFriend, ...n } = b.notify; b = await save(b, { notify: n }); } // eslint-disable-line no-unused-vars
+  const [m] = await notifyGuest(prisma, req.tenant, await loadCtx(prisma, req.tenant.id), b, 'resend', { only: 'line' });
+  if (!m) throw bad('ที่พักยังไม่ได้ตั้งค่า LINE (ตั้งค่าระบบจอง → การแจ้งเตือน)');
+  if (m.status === 'failed') throw bad('ส่ง LINE ไม่สำเร็จ: ' + m.error);
+  res.json({ message: 'ส่งรายละเอียดการจองทาง LINE แล้ว', booking: await detail(req, b) });
 }));
 
 // จัด/เปลี่ยนห้อง: { items: [{ typeId, roomId }], reason, reprice } ตามลำดับรายการ (รองรับ { roomIds } แบบเดิม)
@@ -970,7 +998,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
     data: {
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
       email: str(d.email, 120), note: str(d.note, 1000), status: 'confirmed', total, discount, deposit: paid, source: 'staff',
-      notify: { email: !!str(d.email), line: false, lineName: '' }, keyDep,
+      notify: { email: !!str(d.email), line: false, lineName: '', ...(lineOffered(s.notify) ? { linkKey: newLinkKey(code) } : {}) }, keyDep, // linkKey = ลิงก์ให้ลูกค้าเชื่อม LINE พร้อมส่งทันที
       pays: paid ? [payRec(paid, pm, 'counter', slip)] : [], docs: [], hist: histAdd({ hist: [] }, req.user, histText),
       createdAt: today(), items: { create: items },
     },

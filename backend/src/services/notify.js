@@ -64,6 +64,7 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
   if (n.email && pref.email && b.email) ch.push('email');
   if (lineOffered(n) && pref.line) ch.push('line');
   if (extra.forceEmail && b.email && !ch.includes('email')) ch.push('email');
+  if (extra.only) ch.splice(0, ch.length, ...ch.filter((x) => x === extra.only)); // ส่งช่องทางเดียว
   if (!ch.length) return [];
 
   const doc = extra.doc;

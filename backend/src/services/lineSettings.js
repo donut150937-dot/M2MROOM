@@ -37,6 +37,15 @@ export async function lineAccessToken(n) {
   return n.lineChannelToken || '';
 }
 
+/** ลูกค้าเพิ่ม OA เป็นเพื่อนอยู่ไหม → true / false / null (ไม่ทราบ) */
+export async function isFriend(n, userId) {
+  if (!lineReady(n) || !userId) return null;
+  try {
+    const r = await fetch('https://api.line.me/v2/bot/profile/' + encodeURIComponent(userId), { headers: { Authorization: 'Bearer ' + await lineAccessToken(n) } });
+    return r.ok ? true : r.status === 404 ? false : null;
+  } catch { return null; }
+}
+
 /** ทดสอบ Messaging API → { ok, name, basicId } หรือ { ok:false, error } */
 export async function testLineMessaging(n) {
   if (!hasMessaging(n)) return { ok: false, error: 'กรอก Messaging API Channel ID และ Channel secret ก่อน' };

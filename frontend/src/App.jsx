@@ -14,6 +14,7 @@ import SiteHome from './pages/site/SiteHome.jsx';
 import SiteBook from './pages/site/SiteBook.jsx';
 import SiteBookingView from './pages/site/SiteBookingView.jsx';
 import SiteCheck from './pages/site/SiteCheck.jsx';
+import SiteLine from './pages/site/SiteLine.jsx';
 import LineDone from './pages/site/LineDone.jsx';
 import DocPage from './pages/DocPage.jsx';
 import OwnerLayout from './pages/owner/OwnerLayout.jsx';
@@ -66,6 +67,7 @@ export default function App() {
         <Route path="done/:token" element={<SiteBookingView done />} />
         <Route path="my/:token" element={<SiteBookingView />} />
         <Route path="check" element={<SiteCheck />} />
+        <Route path="line/:key" element={<SiteLine />} />
       </Route>
 
       <Route path="/app" element={<RequireRole roles={['owner', 'operator']}><OwnerLayout /></RequireRole>}>

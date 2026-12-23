@@ -35,8 +35,9 @@ export function openHold(v) {
   } catch { return ''; }
 }
 
-export function lineLoginUrl(slug, channelId, ret, hk, lang = 'th') {
-  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex'), ...(hk ? { h: sealHold(hk) } : {}), ...(lang !== 'th' ? { l: lang } : {}) }, config.jwtSecret, { expiresIn: '15m' });
+// link = ลิงก์เชื่อม LINE ของการจองที่หลังบ้านสร้าง (services/lineLink.js)
+export function lineLoginUrl(slug, channelId, ret, hk, lang = 'th', link = '') {
+  const state = jwt.sign({ slug, ret: safeRet(slug, ret), n: randomBytes(6).toString('hex'), ...(hk ? { h: sealHold(hk) } : {}), ...(link ? { b: link } : {}), ...(lang !== 'th' ? { l: lang } : {}) }, config.jwtSecret, { expiresIn: '15m' });
   const q = new URLSearchParams({
     response_type: 'code', client_id: channelId, redirect_uri: CALLBACK(), state,
     scope: 'profile openid', bot_prompt: 'aggressive', // ชวนเพิ่ม OA เป็นเพื่อน (จำเป็นเพื่อรับข้อความ)
@@ -49,8 +50,8 @@ export function readState(state) {
   try { return jwt.verify(String(state || ''), config.jwtSecret); } catch { return null; }
 }
 
-// แลก code เป็นข้อมูลผู้ใช้ LINE → { uid, name, pic }
-export async function exchangeCode(code, channelId, channelSecret) {
+// แลก code เป็นข้อมูลผู้ใช้ LINE → { uid, name, pic } · wantFriend = ถามด้วยว่าเพิ่ม OA เป็นเพื่อนแล้วหรือยัง (friend: true/false/undefined ถ้าไม่ทราบ)
+export async function exchangeCode(code, channelId, channelSecret, wantFriend = false) {
   const tr = await fetch('https://api.line.me/oauth2/v2.1/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -61,7 +62,14 @@ export async function exchangeCode(code, channelId, channelSecret) {
   const pr = await fetch('https://api.line.me/v2/profile', { headers: { Authorization: 'Bearer ' + access_token } });
   if (!pr.ok) throw new Error('LINE profile ' + pr.status);
   const p = await pr.json();
-  return { uid: p.userId, name: p.displayName, pic: String(p.pictureUrl || '').startsWith('https://') ? p.pictureUrl : '' };
+  let friend;
+  if (wantFriend) {
+    try {
+      const fr = await fetch('https://api.line.me/friendship/v1/status', { headers: { Authorization: 'Bearer ' + access_token } });
+      if (fr.ok) friend = (await fr.json()).friendFlag;
+    } catch { /* ไม่ทราบ */ }
+  }
+  return { uid: p.userId, name: p.displayName, pic: String(p.pictureUrl || '').startsWith('https://') ? p.pictureUrl : '', friend };
 }
 
 export function signLineToken(slug, uid, name, pic = '') {

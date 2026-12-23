@@ -297,6 +297,22 @@ export const DICT = {
   'ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ': ['Receipt / abbreviated tax invoice', '收据 / 简式税务发票'],
   'ใบเสร็จรับเงิน': ['Receipt', '收据'],
 
+  // ---------- ลิงก์เชื่อม LINE (หลังบ้านส่งให้ลูกค้า) ----------
+  'ลิงก์นี้ถูกใช้ไปแล้ว': ['This link has already been used', '此链接已被使用'],
+  'ลิงก์นี้ใช้ไม่ได้แล้ว': ['This link is no longer valid', '此链接已失效'],
+  'การจองนี้เชื่อมต่อ LINE เรียบร้อยแล้ว ถ้าไม่ใช่คุณ กรุณาติดต่อที่พักเพื่อขอลิงก์ใหม่': ['This booking is already connected to LINE. If that was not you, please ask the property for a new link.', '此预订已连接 LINE。如非您本人操作，请联系住宿索取新链接。'],
+  'กรุณาติดต่อที่พักเพื่อขอลิงก์ใหม่': ['Please ask the property for a new link.', '请联系住宿索取新链接。'],
+  'รับรายละเอียดการจองทาง LINE': ['Get your booking details on LINE', '通过 LINE 接收预订信息'],
+  'เชื่อมต่อ LINE เพื่อรับรายละเอียดการจองและแจ้งเตือนก่อนเข้าพัก': ['Connect LINE to receive your booking details and a reminder before your stay.', '连接 LINE，接收预订信息和入住前提醒。'],
+  'เชื่อมต่อ LINE ไม่สำเร็จ กรุณาลองอีกครั้ง': ['Could not connect to LINE. Please try again.', 'LINE 连接失败，请重试。'],
+  'กำลังเปิด LINE…': ['Opening LINE…', '正在打开 LINE…'],
+  'เชื่อมต่อ LINE และเพิ่มเพื่อน': ['Connect LINE and add friend', '连接 LINE 并加为好友'],
+  'ลิงก์นี้ใช้ได้ครั้งเดียว กรุณาเชื่อมต่อด้วย LINE ของคุณเอง และไม่ส่งต่อให้ผู้อื่น': ['This link works only once. Please connect with your own LINE account and do not forward it.', '此链接仅限使用一次，请用您本人的 LINE 连接，勿转发给他人。'],
+  '✓ เชื่อมต่อ LINE เรียบร้อยแล้ว': ['✓ LINE connected', '✓ LINE 已连接'],
+  'ส่งรายละเอียดการจองไปทาง LINE ให้แล้ว': ['Your booking details have been sent to your LINE.', '预订信息已发送至您的 LINE。'],
+  'เหลืออีกขั้น: เพิ่ม LINE ของที่พักเป็นเพื่อนเพื่อรับข้อความ แล้วแจ้งที่พักให้ส่งรายละเอียดอีกครั้ง': ['One more step: add the property on LINE to receive messages, then ask them to send the details again.', '还差一步：请将住宿的 LINE 加为好友以接收消息，然后请住宿重新发送预订信息。'],
+  'เพิ่มเพื่อน {0}': ['Add friend {0}', '加好友 {0}'],
+
   // ---------- ค้นหาการจอง / ลืมรหัส ----------
   'เบอร์โทรที่ใช้จอง': ['Phone number used for the booking', '预订时使用的电话号码'],
   'ค้นหา': ['Search', '查询'],

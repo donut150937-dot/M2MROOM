@@ -9,6 +9,7 @@ import { th, money, hhmm, PM, KD, floorTxt, kdBreak, thaiIdOk, discText, dueBrea
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
+import LineLinkBox from '../../components/LineLinkBox.jsx';
 import DocPreview from '../../components/DocPreview.jsx';
 
 // บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
@@ -629,6 +630,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           </div>
         </div>
         {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => ask('บันทึกการแก้ไขข้อมูลลูกค้า?', () => run(() => ownerApi.editGuest(b.id, f)), { ok: 'บันทึก' }).then((ok) => ok && setGe(false))} />}
+        {manage && <LineLinkBox b={b} busy={busy} run={run} />}
         <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
         {manage && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (mvd
           ? <DatesForm b={b} busy={busy} run={run} onClose={() => setMvd(false)} />

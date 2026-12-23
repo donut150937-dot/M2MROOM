@@ -11,6 +11,8 @@ import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, hold
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
+import { findLink, claimLink, linkPath } from '../services/lineLink.js';
+import { config } from '../config.js';
 import { docView } from '../services/documents.js';
 import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
@@ -92,9 +94,33 @@ async function park(tenantId, key) {
   await prisma.hold.update({ where: { key }, data: { rooms: [], line: { ...(h.line || {}), park: h.rooms } } });
 }
 
+// ---------- ลิงก์เชื่อม LINE ของการจองที่หลังบ้านสร้าง (ใช้ได้ครั้งเดียว · services/lineLink.js) ----------
+const langQ = (lang, sep) => (lang && lang !== 'th' ? sep + 'lang=' + lang : '');
+// ผูก LINE แล้วส่งรายละเอียดการจองให้ทันที → คืน path ที่จะพาลูกค้าไปต่อ
+async function connectLink(t, key, getUser, lang) {
+  const back = linkPath(t.slug, key);
+  const { state, b } = await findLink(prisma, t.id, key);
+  if (state !== 'ready') return back + langQ(lang, '?'); // ถูกใช้ไปแล้ว/ปิดแล้ว ระหว่างที่อยู่หน้า LINE
+  const u = await getUser(b);
+  const upd = await claimLink(prisma, b, u, lang);
+  if (!upd) return back + langQ(lang, '?'); // มีคนอื่นเชื่อมสำเร็จไปก่อนพอดี
+  await notifyGuest(prisma, t, await loadCtx(prisma, t.id), upd, 'resend', { only: 'line' });
+  return `/h/${t.slug}/my/${b.token}?line=${u.friend === false ? 'add' : 'ok'}` + langQ(lang, '&');
+}
+
 // LINE Login callback (ไม่อยู่ใต้ /sites เพราะต้องลงทะเบียน URL เดียวใน LINE Developers)
 r.get('/line/callback', ah(async (req, res) => {
   const st = readState(req.query.state);
+  if (st?.b) { // มาจากลิงก์เชื่อม LINE
+    let to = linkPath(st.slug, st.b) + '?err=1' + langQ(st.l, '&'); // ไม่สำเร็จ/กดยกเลิก = ลิงก์ยังใช้ได้ ลองใหม่ได้
+    try {
+      if (!req.query.code) throw new Error(req.query.error_description || 'no code');
+      const t = await prisma.tenant.findUnique({ where: { slug: st.slug } });
+      const n = settingsOf(t).notify;
+      to = await connectLink(t, st.b, () => exchangeCode(String(req.query.code), n.lineLoginChannelId, n.lineLoginSecret, true), st.l);
+    } catch (e) { console.error('[line link]', e.message); }
+    return res.redirect(config.appUrl + to);
+  }
   let payload;
   try {
     if (!st || !req.query.code) throw new Error(req.query.error_description || 'invalid state');
@@ -133,9 +159,24 @@ r.get('/sites/:slug', ah(async (req, res) => {
   res.json({ id: t.id, slug: t.slug, name: siteName(t, s, req.lang), type: t.type, open: req.siteStatus.canUse, settings: publicSettings(req.loc, req.lang), roomTypes, today: bookDay(s.lateUntil), lateNight: lateWindow(s.lateUntil) });
 }));
 
-// เริ่ม LINE Login (หน้าจองเปิดเป็น popup)
+// ลูกค้าเปิดลิงก์เชื่อม LINE: ใช้ได้ = สรุปการจองสั้น ๆ · ใช้แล้ว/ปิดแล้ว = บอกแค่สถานะ ไม่บอกข้อมูลการจอง
+r.get('/sites/:slug/line/link/:key', ah(async (req, res) => {
+  const { state, b } = await findLink(prisma, req.site.id, req.params.key);
+  if (state !== 'ready' || !lineOffered(req.siteSettings.notify)) return res.json({ state: state === 'ready' ? 'closed' : state });
+  const v = serializeBooking(localCtx(await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout }), req.siteSettings, req.lang), b, { guest: true });
+  res.json({ state, booking: { code: v.code, name: v.name.split(' ')[0], checkin: v.checkin, checkout: v.checkout, nights: v.nights, guests: v.guests, items: v.items.map((i) => ({ id: i.id, roomNo: i.roomNo, typeName: i.typeName })) } });
+}));
+
+// เริ่ม LINE Login (หน้าจองเปิดเป็น popup) · ?link= มาจากลิงก์เชื่อม LINE ของการจอง
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
+  if (req.query.link) {
+    const key = str(req.query.link, 60), lang = cleanLang(req.query.lang), { state } = await findLink(prisma, req.site.id, key);
+    if (state === 'ready' && lineLoginReady(n)) return res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, linkPath(req.site.slug, key), '', lang, key));
+    // โหมดจำลอง (ข้อมูลตัวอย่างที่ไม่มีรหัส LINE): เชื่อมทันทีด้วยชื่อผู้จอง · ลิงก์ใช้ไม่ได้แล้ว: กลับไปหน้าลิงก์ให้บอกเหตุผล
+    const to = state === 'ready' && lineOffered(n) ? await connectLink(req.site, key, (b) => ({ name: b.name }), lang) : linkPath(req.site.slug, encodeURIComponent(key)) + langQ(lang, '?');
+    return res.redirect(config.appUrl + to);
+  }
   if (!lineLoginReady(n)) throw bad('ที่พักนี้ยังไม่ได้เปิด LINE Login');
   const hk = str(req.query.hk, 64);
   if (hk && req.query.park === '1') await park(req.site.id, hk); // มือถือ (ออกจากหน้าจอง) · คอมพิวเตอร์ (หน้าต่างเล็ก) ยังล็อกไว้
