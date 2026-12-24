@@ -286,7 +286,7 @@ function ExtendForm({ b, busy, run, onClose }) {
           <KV k="ยอดรวม">{money(pv.oldTotal)} → <b>{money(pv.total)}</b></KV>
           <KV k="ชำระแล้ว">{money(pv.paid)}</KV>
           <KV k="ค้างชำระหลังเพิ่มคืน"><b style={{ color: pv.due ? '#A35A00' : 'var(--brand)' }}>{money(pv.due)}</b></KV>
-          {pv.docs.length > 0 && <span className="sm">ใบเสร็จที่ออกแล้ว {pv.docs.map((x) => x.no).join(', ')} จะปรับยอดเป็น {money(pv.total)} (เลขที่เดิม · บันทึกว่าแก้ไข)</span>}
+          {pv.docs.length > 0 && <span className="sm">ใบเสร็จที่ออกแล้วจะปรับยอด: {docsChange(pv.docs)} (เลขที่เดิม · บันทึกว่าแก้ไข)</span>}
         </div>
         {can(user, 'payments') && pv.due > 0 && <div className="stack-sm">
           <Check label="รับชำระส่วนเพิ่มตอนนี้" checked={pay.on} onChange={(e) => setPay({ ...pay, on: e.target.checked })} />
@@ -391,7 +391,7 @@ function DatesForm({ b, busy, run, onClose }) {
           <KV k="ชำระแล้ว">{money(pv.paid)}</KV>
           <KV k="ค้างชำระหลังเลื่อน"><b style={{ color: pv.due ? '#A35A00' : 'var(--brand)' }}>{money(pv.due)}</b></KV>
           {pv.over > 0 && <span className="sm" style={{ color: '#A35A00' }}>ลูกค้าชำระแล้วเกินยอดใหม่ {money(pv.over)} — คืนส่วนเกินให้ลูกค้าเอง</span>}
-          {pv.docs.length > 0 && <span className="sm">ใบเสร็จที่ออกแล้ว {pv.docs.map((x) => x.no).join(', ')} จะปรับเป็นวันเข้าพักใหม่ · ยอด {money(pv.total)} (เลขที่เดิม · บันทึกว่าแก้ไข)</span>}
+          {pv.docs.length > 0 && <span className="sm">ใบเสร็จที่ออกแล้วจะปรับเป็นวันเข้าพักใหม่: {docsChange(pv.docs)} (เลขที่เดิม · บันทึกว่าแก้ไข)</span>}
         </div>
         <Field label="เหตุผล (ไม่บังคับ)" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} placeholder="เช่น ลูกค้าขอเลื่อนวัน" />
         <Check label="แจ้งลูกค้า (อีเมล / LINE ที่ลูกค้าเลือกไว้)" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
@@ -437,6 +437,24 @@ function CheckoutForm({ b, onDone, busy }) {
 }
 
 // ฟอร์มข้อมูลผู้ซื้อ · tax = เอกสารเต็มรูป (ชื่อ/เลขผู้เสียภาษี/โทร/สาขา/ที่อยู่) · ไม่ใช่ = ใบเสร็จ (ชื่อ/โทร)
+// เลือกห้อง (แยกบิล / แยกจ่าย): ติ๊กห้อง + ยอดของแต่ละห้อง · amount = ช่องยอดที่แสดง (net / due)
+function RoomPick({ b, value, onChange, amount = 'net', note }) {
+  return (
+    <div className="stack-sm">
+      {b.items.map((i) => (
+        <div key={i.id} className="row between" style={{ gap: 8 }}>
+          <Check label={<><b>{i.roomId ? 'ห้อง ' + i.roomNo : 'ยังไม่จัดห้อง'}</b> <span className="muted sm">{i.typeName}{note?.(i) ? ' · ' + note(i) : ''}</span></>}
+            checked={value.includes(i.id)} onChange={(e) => onChange(b.items.map((x) => x.id).filter((x) => (x === i.id ? e.target.checked : value.includes(x))))} />
+          <span>{amount === 'due' && !i.due ? <span className="muted sm">ชำระครบ</span> : money(i[amount])}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+const pickSum = (b, ids, k) => b.items.filter((i) => ids.includes(i.id)).reduce((a, i) => a + i[k], 0);
+// ใบเสร็จที่ออกแล้วกับยอดใหม่ เช่น "RC6912-0001 ฿3,000 → ฿4,500"
+const docsChange = (docs) => docs.map((x) => `${x.no} ${money(x.old)} → ${money(x.total)}`).join(', ');
+
 // แนบ / เปลี่ยนสลิปโอนคืนเงินประกัน ภายหลัง
 function RefundSlipAdd({ b, has, busy, ask, run }) {
   const [slip, setSlip] = useState(null);
@@ -478,6 +496,14 @@ function DocsTab({ b, busy, run }) {
   const [pv, setPv] = useState(null); // ตัวอย่างที่เปิดอยู่ { view, title, changes, saveLabel, save }
   const [pbusy, setPbusy] = useState(false);
   const mayIssue = can(user, 'docs');
+  // แยกบิล: ห้องที่จะออกในบิลนี้ · เริ่มต้น = ห้องที่ยังไม่มีบิล (ออกครบแล้ว = ทุกห้อง)
+  const many = b.items.length > 1;
+  const inDocs = (i) => b.docs.filter((d) => !d.items || d.items.includes(i.id)).map((d) => d.no);
+  const unbilled = b.items.filter((i) => !inDocs(i).length).map((i) => i.id);
+  const [pick, setPick] = useState(null); // null = ค่าเริ่มต้น
+  const rooms = pick || (unbilled.length ? unbilled : b.items.map((i) => i.id));
+  const again = many ? b.items.filter((i) => rooms.includes(i.id) && inDocs(i).length) : [];
+  const billSum = pickSum(b, rooms, 'net');
   const send = async (no) => { if (!(await confirm(`ส่งเอกสาร ${no} ให้ลูกค้า (อีเมล / LINE)?`, { ok: 'ส่ง' }))) return; try { toast((await ownerApi.sendDoc(b.id, no)).message); } catch (x) { toast(x.message, true); } };
 
   // ขอตัวอย่างจาก API (ยังไม่บันทึก) แล้วเปิดหน้าต่างตัวอย่าง · save = ส่งข้อมูลชุดเดิมแบบบันทึกจริง
@@ -485,16 +511,16 @@ function DocsTab({ b, busy, run }) {
     setPbusy(true);
     try {
       const r = await call(true);
-      setPv({ ...meta, view: r.preview, changes: r.changes, save: async () => { if (await run(() => call(false))) { setPv(null); setEdit(null); } } });
+      setPv({ ...meta, view: r.preview, changes: r.changes, save: async () => { if (await run(() => call(false))) { setPv(null); setEdit(null); setPick(null); } } });
     } catch (x) { toast(x.message, true); } finally { setPbusy(false); }
   };
-  const issueReceipt = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rc.vat, buyer: { name: rc.name, phone: rc.phone }, preview }),
+  const issueReceipt = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rc.vat, buyer: { name: rc.name, phone: rc.phone }, items: rooms, preview }),
     { title: 'ตัวอย่างใบเสร็จรับเงิน' + (rc.vat ? ' / ใบกำกับภาษีอย่างย่อ' : ''), saveLabel: 'บันทึกและออกใบเสร็จ' });
-  const issueTax = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: buyerOf(tax), preview }),
+  const issueTax = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: buyerOf(tax), items: rooms, preview }),
     { title: 'ตัวอย่างเอกสารเต็มรูป', saveLabel: 'บันทึกและออกเอกสาร' });
-  const saveEdit = () => openPreview((preview) => ownerApi.editDoc(b.id, edit.no, { vat: edit.vat, buyer: buyerOf(edit), preview }),
+  const saveEdit = () => openPreview((preview) => ownerApi.editDoc(b.id, edit.no, { vat: edit.vat, buyer: buyerOf(edit), items: edit.items, preview }),
     { title: 'ตัวอย่างหลังแก้ไข · ' + edit.no, saveLabel: 'บันทึกการแก้ไข' });
-  const startEdit = (d) => { const by = d.buyer || {}; setEdit({ no: d.no, type: d.type, vat: d.vat, name: by.name || b.name, taxId: by.taxId || '', phone: by.phone || '', branch: by.branch || 'สำนักงานใหญ่', address: by.address || '' }); };
+  const startEdit = (d) => { const by = d.buyer || {}; setEdit({ no: d.no, type: d.type, vat: d.vat, items: d.items || b.items.map((i) => i.id), name: by.name || b.name, taxId: by.taxId || '', phone: by.phone || '', branch: by.branch || 'สำนักงานใหญ่', address: by.address || '' }); };
 
   return (
     <>
@@ -504,7 +530,8 @@ function DocsTab({ b, busy, run }) {
           {b.docs.map((d) => (
             <div key={d.no} className="stack-sm" style={{ borderTop: '1px solid var(--soft)', paddingTop: 8 }}>
               <div className="row between">
-                <span><b>{d.no}</b> <span className="muted sm">{d.title} · {th(d.at)}{d.buyer?.name ? ' · ' + d.buyer.name : ''}{d.edited ? ` · แก้ไขล่าสุด ${th(d.edited.at)}` : ''}</span></span>
+                <span><b>{d.no}</b> <span className="muted sm">{d.title} · {th(d.at)}{d.buyer?.name ? ' · ' + d.buyer.name : ''}{d.edited ? ` · แก้ไขล่าสุด ${th(d.edited.at)}` : ''}</span>
+                  {many && <span className="sm" style={{ display: 'block' }}>{d.items ? 'ห้อง ' + d.rooms : 'รวมทุกห้อง'} · {money(d.total)}</span>}</span>
                 <span className="row" style={{ gap: 6 }}>
                   <a className="btn sec sm" href={`/doc/${b.id}/${encodeURIComponent(d.no)}`} target="_blank" rel="noreferrer">เปิด / พิมพ์</a>
                   {mayIssue && <button className="btn ghost sm" onClick={() => (edit?.no === d.no ? setEdit(null) : startEdit(d))}>{edit?.no === d.no ? 'ปิดการแก้ไข' : 'แก้ไข'}</button>}
@@ -515,9 +542,14 @@ function DocsTab({ b, busy, run }) {
                 <form className="box" style={{ background: '#FFFBF2' }} onSubmit={(e) => { e.preventDefault(); saveEdit(); }}>
                   <b>แก้ไข {d.no}</b>
                   <span className="muted sm">เลขที่และวันที่ออกคงเดิม · รายการห้อง ยอดเงิน และการชำระ ดึงจากข้อมูลการจองล่าสุด (แก้ที่การจองได้เลย)</span>
+                  {many && <>
+                    <b className="sm">ห้องในบิลนี้</b>
+                    <RoomPick b={b} value={edit.items} onChange={(v) => setEdit({ ...edit, items: v })} />
+                    <span className="sm">ยอดบิลนี้ <b>{money(pickSum(b, edit.items, 'net'))}</b></span>
+                  </>}
                   <Check label={d.type === 'tax' ? 'มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน”' : 'แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)'} checked={edit.vat} onChange={setter(edit, setEdit)('vat')} />
                   <BuyerFields v={edit} set={setter(edit, setEdit)} tax={d.type === 'tax'} idp={'ed-' + d.no} />
-                  <div className="row"><button className="btn" disabled={pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างก่อนบันทึก'}</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>ยกเลิก</button></div>
+                  <div className="row"><button className="btn" disabled={pbusy || !edit.items.length}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างก่อนบันทึก'}</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>ยกเลิก</button></div>
                 </form>
               )}
             </div>
@@ -527,19 +559,26 @@ function DocsTab({ b, busy, run }) {
       {b.due > 0 && b.status !== 'cancelled' && <div className="banner" style={{ background: '#FBE7C2', color: '#4a3000', margin: 0, fontSize: 14 }}>ยังค้างชำระ {money(b.due)} — เอกสารจะแสดงยอดคงค้าง แนะนำให้รับชำระให้ครบก่อนออกเอกสาร</div>}
       {!mayIssue ? <p className="muted sm">คุณดูเอกสารได้ แต่ไม่มีสิทธิ์ออกหรือแก้ไขเอกสาร</p>
         : b.status === 'cancelled' ? <p className="muted">การจองถูกยกเลิก ไม่สามารถออกเอกสารใหม่ได้</p> : <>
+          {many && <div className="box">
+            <b>เลือกห้องในบิลนี้</b>
+            <span className="muted sm">บิลเดียว = ติ๊กทุกห้อง · แยกบิล = ติ๊กเฉพาะห้องที่อยู่ในบิลเดียวกัน ออกเสร็จแล้วระบบเลือกห้องที่เหลือให้ออกใบต่อไป</span>
+            <RoomPick b={b} value={rooms} onChange={setPick} note={(i) => (inDocs(i).length ? 'อยู่ในบิล ' + inDocs(i).join(', ') : '')} />
+            <KV k={`ยอดบิลนี้ (${rooms.length} จาก ${b.items.length} ห้อง)`}><b>{money(billSum)}</b></KV>
+            {again.length > 0 && <span className="sm" style={{ color: '#A35A00' }}>ห้อง {again.map((i) => i.roomNo).join(', ')} มีบิลแล้ว ออกอีกจะเป็นบิลซ้ำ · ถ้าต้องการแยกบิลที่ออกไปแล้ว ให้กด “แก้ไข” ที่บิลเดิม เอาห้องที่จะแยกออก แล้วค่อยออกบิลใหม่ให้ห้องนั้น</span>}
+          </div>}
           <form className="box" onSubmit={(e) => { e.preventDefault(); issueReceipt(); }}>
             <b>ใบเสร็จรับเงิน{rc.vat && ' / ใบกำกับภาษีอย่างย่อ'}</b>
-            <span className="muted sm">ยอด {money(b.total)} · ตรวจตัวอย่างก่อน แล้วกดบันทึกถึงจะออกเลขที่</span>
+            <span className="muted sm">ยอด {money(billSum)} · ตรวจตัวอย่างก่อน แล้วกดบันทึกถึงจะออกเลขที่</span>
             <BuyerFields v={rc} set={setter(rc, setRc)} idp="rc" />
             <Check label="แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)" checked={rc.vat} onChange={setter(rc, setRc)('vat')} />
-            <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy || pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างใบเสร็จ'}</button>
+            <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy || pbusy || !rooms.length}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างใบเสร็จ'}</button>
           </form>
           <form className="box" onSubmit={(e) => { e.preventDefault(); issueTax(); }}>
             <b>เอกสารเต็มรูป (ระบุข้อมูลผู้ซื้อ)</b>
             <Check label="มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน” · ไม่ติ๊ก → “ใบเสร็จรับเงิน (เต็มรูป)”" checked={tax.vat} onChange={setter(tax, setTax)('vat')} />
             {b.taxReq && <span className="pill st-trial" style={{ justifySelf: 'start' }}>ลูกค้าขอใบกำกับภาษีไว้ — กรอกข้อมูลให้แล้ว</span>}
             <BuyerFields v={tax} set={setter(tax, setTax)} tax idp="tax" />
-            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || pbusy}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างเอกสารเต็มรูป'}</button>
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || pbusy || !rooms.length}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างเอกสารเต็มรูป'}</button>
           </form>
         </>}
     </>
@@ -570,6 +609,9 @@ export default function BookingModal({ id, onClose, onChanged }) {
   if (error) return <Modal title="การจอง" onClose={onClose}><ErrorBox error={error} /></Modal>;
   if (!b) return <Modal title="การจอง" onClose={onClose}><Loading /></Modal>;
   const kd = b.keyDep || { amount: 0, status: 'none' };
+  // รับชำระ: ทั้งการจอง หรือเฉพาะห้อง (แยกจ่าย)
+  const payRooms = pay.items || b.items.map((i) => i.id), payDue = pay.items ? pickSum(b, payRooms, 'due') : b.due;
+  const payRoomTxt = (ids) => 'ห้อง ' + b.items.filter((i) => ids.includes(i.id)).map((i) => i.roomNo).join(', ');
   // สลิปทุกแหล่ง: ลูกค้าแนบเอง/แนบแทนลูกค้า · แนบตอนรับชำระ (เช่น Walk-in) · แนบตอนรับเงินประกัน
   const slips = [
     b.slip && { src: b.slip, label: 'สลิปการจอง' },
@@ -668,16 +710,20 @@ export default function BookingModal({ id, onClose, onChanged }) {
       {tab === 'pay' && <>
         <div className="box">
           <KV k="ค่าห้องรวม"><b>{money(b.total)}</b></KV>
-          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
+          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.items && ' · ' + payRoomTxt(p.items)}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
           <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.due ? '#A35A00' : 'var(--brand)' }}><span>{b.due ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}</span><span>{b.due ? money(b.due) : '✓'}</span></div>
         </div>
         {b.due > 0 && b.status !== 'cancelled' && can(user, 'payments') && (
-          <form className="box" onSubmit={(e) => { e.preventDefault(); ask(`บันทึกรับชำระ ${money(+pay.amount || b.due)} (${PM[pay.method] || pay.method})?`, () => run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || b.due, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })), { ok: 'บันทึกรับชำระ' }).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
+          <form className="box" onSubmit={(e) => { e.preventDefault(); ask(`บันทึกรับชำระ ${money(+pay.amount || payDue)} (${PM[pay.method] || pay.method})${pay.items ? ' · ' + payRoomTxt(payRooms) : ''}?`, () => run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || payDue, items: payRooms, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })), { ok: 'บันทึกรับชำระ' }).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
             <b>บันทึกรับชำระ</b>
-            <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={b.due} placeholder={String(b.due)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
+            {b.items.length > 1 && <>
+              <span className="muted sm">แยกจ่าย: ติ๊กเฉพาะห้องที่จ่ายครั้งนี้ เงินจะเข้าบิลของห้องนั้น · จ่ายรวม = ติ๊กทุกห้อง</span>
+              <RoomPick b={b} amount="due" value={payRooms} onChange={(v) => setPay({ ...pay, items: v.length === b.items.length ? null : v, amount: '' })} />
+            </>}
+            <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={payDue} placeholder={String(payDue)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
             <Radios name="paym" value={pay.method} onChange={(v) => setPay({ ...pay, method: v })} options={PAY_METHODS} />
             <PaySlip method={pay.method} value={pay.slip} onChange={(v) => setPay({ ...pay, slip: v })} />
-            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>บันทึกรับชำระ</button>
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || !payDue}>บันทึกรับชำระ</button>
           </form>
         )}
         {['paid_review', 'pending_payment'].includes(b.status) && <p className="muted sm">ยอดชำระออนไลน์จะถูกบันทึกเมื่อกด “ยืนยัน” การชำระเงินของการจองนี้</p>}

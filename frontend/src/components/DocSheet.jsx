@@ -64,7 +64,7 @@ export default function DocSheet({ view, draft, pdf }) {
           <b>{by.name}</b><div>{by.address}</div>
           {by.taxId && <div className="dsm">เลขประจำตัวผู้เสียภาษี {by.taxId}{by.branch && ' · ' + by.branch}</div>}
           {by.phone && <div className="dsm">โทร {by.phone}</div>}
-        </> : <><b>{by.name || b.name}</b><div className="dsm">โทร {b.phone}</div></>}
+        </> : <><b>{by.name || b.name}</b><div className="dsm">โทร {by.phone || b.phone}</div></>}
       </div>
       <table className="ditems">
         <thead><tr><th>#</th><th>รายการ</th><th className="r">จำนวน</th><th className="r">ราคา/หน่วย</th><th className="r">จำนวนเงิน (บาท)</th></tr></thead>

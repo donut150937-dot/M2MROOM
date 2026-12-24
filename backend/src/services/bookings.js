@@ -56,8 +56,45 @@ export const isSale = (b) => SALE_ST.includes(b.status) || keptPaid(b) > 0;
 // เงินประกันที่ยังไม่ได้เก็บ (การจองที่ยังไม่เช็คอิน) — นับเป็นยอดค้างจ่ายรวมกับค่าห้อง
 export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) ? b.keyDep.amount : 0);
 export const balanceDue = (b) => (b.status === 'cancelled' ? 0 : Math.max(0, b.total - paidSum(b)));
-export function payRec(amount, method, kind = 'counter', slip = null) {
-  return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}) };
+// items = id ของรายการห้องที่จ่ายให้ (ว่าง = จ่ายรวมทั้งการจอง)
+export function payRec(amount, method, kind = 'counter', slip = null, items = null) {
+  return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}), ...(items?.length ? { items } : {}) };
+}
+
+// ---------- ยอดของแต่ละห้อง (ใช้แยกบิล) ----------
+// แบ่งจำนวนเต็มตามน้ำหนัก ผลรวมตรงเป๊ะ (เศษให้รายการที่เศษมากสุดก่อน)
+function splitBy(amount, weights) {
+  const w = weights.some((x) => x > 0) ? weights : weights.map(() => 1), sum = w.reduce((a, x) => a + x, 0);
+  const raw = w.map((x) => (amount * x) / sum), out = raw.map(Math.floor);
+  const order = raw.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0, left = amount - out.reduce((a, x) => a + x, 0); k < left; k++) out[order[k][1]] += 1;
+  return out;
+}
+// คืนรายการเรียงตาม b.items: { id, sub: ค่าห้อง, off: ส่วนลด, net: สุทธิ, pays: [{ ...pay, amount }], paid, due }
+// รวมทุกห้อง = ยอดของการจองเสมอ · ส่วนลด % แบ่งตามราคาห้อง · บาท/ห้อง/คืน แบ่งเท่ากันทุกห้อง
+// เงินที่ชำระ: ระบุห้องไว้ = เข้าห้องนั้นก่อน (เกินจึงไปห้องอื่น) · ไม่ระบุ = แบ่งตามยอดที่ยังค้างของแต่ละห้อง
+export function roomShares(b) {
+  const subs = b.items.map((i) => i.total), off = subs.reduce((a, v) => a + v, 0) - b.total;
+  const even = b.discount?.type === 'night' && subs.every((v) => v >= Math.ceil(off / subs.length));
+  const offs = splitBy(off, even ? subs.map(() => 1) : subs), net = subs.map((v, k) => v - offs[k]);
+  const rem = [...net], pays = subs.map(() => []);
+  for (const p of b.pays || []) {
+    const got = subs.map(() => 0);
+    const give = (amt, on) => { // จ่ายเข้าห้องที่เลือก ไม่เกินยอดค้าง · คืนส่วนที่เหลือ
+      const w = rem.map((v, k) => (on(k) ? v : 0)), use = Math.min(amt, w.reduce((a, v) => a + v, 0));
+      if (use > 0) splitBy(use, w).forEach((v, k) => { rem[k] -= v; got[k] += v; });
+      return amt - use;
+    };
+    let left = p.amount;
+    if (p.items?.length) left = give(left, (k) => p.items.includes(b.items[k].id));
+    left = give(left, () => true);
+    if (left > 0) splitBy(left, net).forEach((v, k) => { got[k] += v; }); // ชำระเกินยอด (เช่น เลื่อนวันแล้วราคาลดลง)
+    got.forEach((v, k) => { if (v) pays[k].push({ id: p.id, kind: p.kind, method: p.method, at: p.at, amount: v }); });
+  }
+  return b.items.map((i, k) => ({
+    id: i.id, sub: subs[k], off: offs[k], net: net[k], pays: pays[k],
+    paid: pays[k].reduce((a, p) => a + p.amount, 0), due: b.status === 'cancelled' ? 0 : rem[k],
+  }));
 }
 
 // ---------- ประวัติการทำรายการ (ใครทำอะไร) ----------
@@ -119,11 +156,13 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     delete out.source;
     if (full) {
       out.taxReq = !!b.taxReq;
-      out.docs = (b.docs || []).map((d) => ({ no: d.no, type: d.type, vat: d.vat, at: d.at }));
+      out.docs = (b.docs || []).map((d) => ({ no: d.no, type: d.type, vat: d.vat, at: d.at, rooms: d.items ? items.filter((i) => d.items.includes(i.id)).map((i) => i.roomNo) : null })); // rooms = บิลแยกเฉพาะห้อง
     }
     return out;
   }
   if (full) {
+    const sh = roomShares(b);
+    out.items = items.map((it, k) => ({ ...it, net: sh[k].net, due: sh[k].due })); // ยอดสุทธิ / ค้างของแต่ละห้อง (แยกบิล · รับชำระรายห้อง)
     Object.assign(out, {
       note: b.note, slip: slipUrl(b.slip), pays: paysOut(b.pays), hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
       idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation,

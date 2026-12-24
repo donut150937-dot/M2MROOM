@@ -68,7 +68,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
         <div className="box"><b>{t('ใบเสร็จ / ใบกำกับภาษี')}</b>
           {b.docs.map((d) => (
             <div key={d.no} className="row between">
-              <span>{d.no} <span className="muted sm">{th(d.at)}</span></span>
+              <span>{d.no} <span className="muted sm">{th(d.at)}{d.rooms ? ' · ' + t('ห้อง {0}', [d.rooms.join(', ')]) : ''}</span></span>
               <Link className="btn sec sm" to={`/h/${site.slug}/doc/${b.token}/${encodeURIComponent(d.no)}`}>{t('เปิด / ดาวน์โหลด')}</Link>
             </div>
           ))}

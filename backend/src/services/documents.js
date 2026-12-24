@@ -1,16 +1,35 @@
 // ใบเสร็จรับเงิน / ใบกำกับภาษี
 //   type 'receipt' = ใบเสร็จ (ถ้า VAT = ใบเสร็จ/ใบกำกับภาษีอย่างย่อ)
 //   type 'tax'     = เอกสารเต็มรูป ระบุผู้ซื้อ (ถ้า VAT = ใบกำกับภาษี/ใบเสร็จรับเงิน)
+// doc.items = id ของรายการห้องในบิล (แยกบิล) · ไม่มี = ทั้งการจอง
 // เลขที่เอกสาร: <prefix><ปี พ.ศ. 2 หลัก><เดือน>-<ลำดับ 4 หลัก> เช่น RC6912-0001 (รันใหม่ทุกเดือน)
 import { today, diffDays } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
 import { roomNo, typeName } from './inventory.js';
-import { paidSum, balanceDue } from './bookings.js';
+import { paidSum, balanceDue, roomShares } from './bookings.js';
 
 export function docTitle(type, vat) {
   return type === 'tax'
     ? (vat ? 'ใบกำกับภาษี / ใบเสร็จรับเงิน' : 'ใบเสร็จรับเงิน (เต็มรูป)')
     : (vat ? 'ใบเสร็จรับเงิน / ใบกำกับภาษีอย่างย่อ' : 'ใบเสร็จรับเงิน');
+}
+
+// ---------- แยกบิลตามห้อง ----------
+// ห้องที่เลือก → doc.items · เลือกครบทุกห้อง = null (บิลเดียวทั้งการจอง)
+export function docItems(booking, ids) {
+  if (!Array.isArray(ids)) return null;
+  const pick = booking.items.filter((i) => ids.includes(i.id)).map((i) => i.id);
+  return pick.length === booking.items.length ? null : pick;
+}
+const inDoc = (doc) => (i) => !doc.items || doc.items.includes(i.id);
+export const docRooms = (ctx, b, doc) => b.items.filter(inDoc(doc)).map((i) => (i.roomId ? roomNo(ctx, i.roomId) : typeName(ctx, i.typeId))).join(', ');
+export const docTotal = (b, doc) => (doc.items ? roomShares(b).filter(inDoc(doc)).reduce((a, r) => a + r.net, 0) : b.total);
+// การจองเปลี่ยน (ห้อง / วัน / ราคา) → ยอดของแต่ละบิลที่ออกแล้ว · nb = การจองหลังเปลี่ยน { items, total, discount }
+export const retotal = (b, nb) => (b.docs || []).map((x) => ({ no: x.no, title: docTitle(x.type, x.vat), old: x.total, total: docTotal({ ...b, ...nb }, x) }));
+// onlyChanged = แก้เฉพาะบิลที่ยอดเปลี่ยน (เปลี่ยนห้อง) · ปกติทุกบิล (วันเข้าพักเปลี่ยน)
+export function retotalDocs(b, nb, by, onlyChanged = false) {
+  const t = retotal(b, nb);
+  return (b.docs || []).map((x, k) => (onlyChanged && t[k].total === x.total ? x : { ...x, total: t[k].total, edited: { at: today(), by: by?.name || by?.email || '', n: (x.edited?.n || 0) + 1 } }));
 }
 
 // ออกเลขที่ถัดไป · คืน { no, invoice } (invoice ที่อัปเดต seq แล้ว ให้นำไปบันทึก)
@@ -24,12 +43,13 @@ export function nextDocNo(invoice, type) {
 }
 
 // ออกเอกสารใหม่ (อัปเดตเลขรันของที่พักใน transaction เดียวกับการบันทึกเอกสาร)
-export async function issueDocument(prisma, tenantId, booking, { type, vat, buyer }) {
+export async function issueDocument(prisma, tenantId, booking, { type, vat, buyer, items }) {
   return prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId } });
     const s = settingsOf(t);
     const { no, invoice } = nextDocNo(s.invoice, type);
-    const doc = { no, type, vat: !!vat, at: today(), buyer: buyer || { name: booking.name, phone: booking.phone }, total: booking.total };
+    const doc = { no, type, vat: !!vat, at: today(), buyer: buyer || { name: booking.name, phone: booking.phone }, ...(items ? { items } : {}) };
+    doc.total = docTotal(booking, doc);
     await tx.tenant.update({ where: { id: t.id }, data: { settings: { ...s, invoice } } });
     await tx.booking.update({ where: { id: booking.id }, data: { docs: [...(booking.docs || []), doc] } });
     return doc;
@@ -41,15 +61,17 @@ export function peekDocNo(tenant, type) { return nextDocNo(settingsOf(tenant).in
 
 // แก้เอกสารที่ออกแล้ว (เลขที่เดิม) · คืน doc ใหม่ + ข้อความสรุปสิ่งที่เปลี่ยน
 const BUYER_LABEL = { name: 'ชื่อ', taxId: 'เลขผู้เสียภาษี', phone: 'โทร', branch: 'สาขา', address: 'ที่อยู่' };
-export function editedDoc(doc, { vat, buyer }, by, booking) {
+export function editedDoc(doc, { vat, buyer, items }, by, booking, ctx) {
   const ch = [];
+  const { items: oldItems, ...rest } = doc, scoped = items ? { ...rest, items } : rest;
+  if (String(items || '') !== String(oldItems || '')) ch.push(`ห้องในบิล ${docRooms(ctx, booking, doc)} → ${docRooms(ctx, booking, scoped)}`);
   if (!!vat !== !!doc.vat) ch.push(`VAT ${doc.vat ? 'มี' : 'ไม่มี'} → ${vat ? 'มี' : 'ไม่มี'}`);
   const ob = doc.buyer || {};
   for (const [k, l] of Object.entries(BUYER_LABEL)) {
     if (buyer[k] === undefined || (buyer[k] || '') === (ob[k] || '')) continue;
     ch.push(k === 'address' ? 'แก้ที่อยู่' : `${l} ${ob[k] || '-'} → ${buyer[k] || '-'}`);
   }
-  const next = { ...doc, vat: !!vat, buyer: { ...ob, ...buyer }, total: booking.total, edited: { at: today(), by: by?.name || by?.email || '', n: (doc.edited?.n || 0) + 1 } };
+  const next = { ...scoped, vat: !!vat, buyer: { ...ob, ...buyer }, total: docTotal(booking, scoped), edited: { at: today(), by: by?.name || by?.email || '', n: (doc.edited?.n || 0) + 1 } };
   return { doc: next, changes: ch };
 }
 
@@ -61,6 +83,19 @@ export function docView(tenant, ctx, b, no) {
 export function docViewOf(tenant, ctx, b, doc) {
   const s = settingsOf(tenant), inv = s.invoice;
   const nights = diffDays(b.checkin, b.checkout);
+  // ยอดในบิล: ทั้งการจอง หรือเฉพาะห้องที่แยกบิล (ส่วนลดและเงินที่ชำระแบ่งตามห้อง)
+  let sum = {
+    total: b.total, discount: b.discount ? { ...b.discount, sub: b.total + b.discount.amount } : null,
+    paid: paidSum(b), due: balanceDue(b), pays: b.pays || [],
+  };
+  if (doc.items) {
+    const sh = roomShares(b).filter(inDoc(doc)), add = (k) => sh.reduce((a, r) => a + r[k], 0), pays = new Map();
+    for (const p of sh.flatMap((r) => r.pays)) pays.set(p.id, { ...p, amount: p.amount + (pays.get(p.id)?.amount || 0) });
+    sum = {
+      total: add('net'), discount: b.discount && add('off') > 0 ? { ...b.discount, sub: add('sub'), amount: add('off') } : null,
+      paid: add('paid'), due: add('due'), pays: (b.pays || []).map((p) => pays.get(p.id)).filter(Boolean),
+    };
+  }
   return {
     doc: { ...doc, title: docTitle(doc.type, doc.vat) },
     seller: {
@@ -69,8 +104,8 @@ export function docViewOf(tenant, ctx, b, doc) {
     },
     booking: {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights,
-      total: b.total, discount: b.discount || null, paid: paidSum(b), due: balanceDue(b), pays: b.pays || [],
-      items: b.items.map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
+      ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
+      items: b.items.filter(inDoc(doc)).map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
     },
   };
 }

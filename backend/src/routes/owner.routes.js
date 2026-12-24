@@ -12,13 +12,13 @@ import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares } from '../services/bookings.js';
 import { cleanI18n, siteName } from '../lib/i18n.js';
 import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/notify.js';
 import { canLink, linkUrl, newLinkKey } from '../services/lineLink.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
-import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc } from '../services/documents.js';
+import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc, docItems, docRooms, docTotal, retotal, retotalDocs } from '../services/documents.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { syncOta, syncRooms, otaBoard, newOtaKey, exportUrl, cleanIcalUrl, fetchEvents, classify, takenOf, takenBookings, CHANNELS } from '../services/ota.js';
@@ -329,7 +329,7 @@ async function detail(req, b) {
     options: freeRooms(ctx, it.typeId, b.checkin, b.checkout, b.id).map((n) => ({ id: n.id, number: n.number, floor: n.floor })),
   }));
   out.messages = await prisma.outboxMessage.findMany({ where: { tenantId: req.tenant.id, code: b.code }, orderBy: { ts: 'desc' } });
-  out.docs = (b.docs || []).map((d) => ({ ...d, title: docTitle(d.type, d.vat) }));
+  out.docs = (b.docs || []).map((d) => ({ ...d, title: docTitle(d.type, d.vat), rooms: docRooms(ctx, b, d) }));
   out.invoiceVat = settingsOf(req.tenant).invoice.vat;
   out.idPhotos = await listIdPhotos(prisma, b.id); // รูปบัตร/พาสปอร์ต (เฉพาะหน้ารายละเอียด)
   out.idPhotoMax = ID_PHOTO_MAX;
@@ -511,13 +511,18 @@ r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), fres
     + (reason ? ` · เหตุผล: ${reason}` : '');
   // ใบเสร็จที่ออกแล้ว: ปรับยอดตามราคาห้องใหม่ (เลขเดิม) · เหมือนอยู่ต่อ / เลื่อนวัน
   let hist = histAdd(b, req.user, msg);
-  if (data.total != null && data.total !== b.total && (b.docs || []).length) {
-    data.docs = b.docs.map((x) => ({ ...x, total: data.total, edited: { at: today(), by: req.user.name, n: (x.edited?.n || 0) + 1 } }));
-    hist = [{ ...hist[0], text: `ปรับเอกสาร ${b.docs.map((x) => x.no).join(', ')} ตามการเปลี่ยนห้อง · ยอด ${money(b.total)} → ${money(data.total)}` }, ...hist];
+  const nb = { items: b.items.map((i, k) => ({ ...i, total: totals[k] })), total: data.total ?? b.total, discount: data.discount || b.discount };
+  const fixed = retotal(b, nb).filter((x) => x.total !== x.old).length;
+  if (fixed) {
+    data.docs = retotalDocs(b, nb, req.user, true);
+    hist = [{ ...hist[0], text: `ปรับเอกสารตามการเปลี่ยนห้อง · ${docsTxt(b, data.docs)}` }, ...hist];
   }
   const upd = await save(b, { ...data, hist });
-  res.json({ message: msg + (data.docs ? ` · ปรับใบเสร็จ ${data.docs.length} ฉบับ` : ''), booking: await detail(req, upd) });
+  res.json({ message: msg + (fixed ? ` · ปรับใบเสร็จ ${fixed} ฉบับ` : ''), booking: await detail(req, upd) });
 }));
+
+// ประวัติ: ยอดของแต่ละบิลที่ปรับ เช่น "RC6912-0001 ฿3,000 → ฿4,500"
+const docsTxt = (b, docs) => docs.map((x, k) => [x, b.docs[k]]).filter(([x, o]) => x !== o).map(([x, o]) => `${x.no} ${money(o.total)} → ${money(x.total)}`).join(', ');
 
 async function autoAssign(ctx, b) {
   const used = b.items.map((i) => i.roomId).filter(Boolean);
@@ -578,7 +583,7 @@ r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), fr
   });
   const addSum = plan.reduce((a, p) => a + p.extra, 0), total = b.total + addSum;
   const paid = paidSum(b), dueNew = Math.max(0, total - paid);
-  const docs = (b.docs || []).map((x) => ({ no: x.no, title: docTitle(x.type, x.vat), old: x.total, total }));
+  const nb = { items: b.items.map((i, k) => ({ ...i, total: i.total + plan[k].extra })), total }, docs = retotal(b, nb);
   const view = {
     checkin: ci, oldCheckin: oldCi, checkout: co, oldCheckout: oldCo, add, before, after, nights: diffDays(ci, co), from, typeOpts,
     items: plan.map((p) => ({
@@ -616,8 +621,8 @@ r.post('/bookings/:id/extend', requireActive, requirePerm('bookings_manage'), fr
     hist = [{ ...hist[0], at: today(), by: req.user.name, text: `รับชำระส่วนที่เพิ่มคืน ${money(payAmt)} (${PM[method]})` }, ...hist];
   }
   // ใบเสร็จที่ออกแล้ว: ปรับยอดตามการอยู่ต่อ (เลขเดิม)
-  const newDocs = (b.docs || []).map((x) => ({ ...x, total, edited: { at: today(), by: req.user.name, n: (x.edited?.n || 0) + 1 } }));
-  if (newDocs.length) hist = [{ ...hist[0], text: `ปรับเอกสาร ${newDocs.map((x) => x.no).join(', ')} ตามการเพิ่มคืน · ยอด ${money(b.total)} → ${money(total)}` }, ...hist];
+  const newDocs = retotalDocs(b, nb, req.user);
+  if (newDocs.length) hist = [{ ...hist[0], text: `ปรับเอกสารตามการเพิ่มคืน · ${docsTxt(b, newDocs)}` }, ...hist];
 
   await prisma.$transaction(plan.map((p) => prisma.bookingItem.update({ where: { id: p.it.id }, data: { typeId: p.typeId, roomId: p.roomId, total: p.it.total + p.extra } })));
   // เข้าพักเร็วขึ้น: เตือนก่อนเข้าพักใหม่ตามวันใหม่ · แจ้งลูกค้าได้ (วันเข้าพักเปลี่ยน)
@@ -668,7 +673,7 @@ r.post('/bookings/:id/dates', requireActive, requirePerm('bookings_manage'), fre
   const paid = paidSum(b), due = Math.max(0, total - paid), over = Math.max(0, paid - total);
   // รอลูกค้าโอนมัดจำทางเว็บ: มัดจำคิดใหม่ตามยอดใหม่ · อื่น ๆ คงยอดมัดจำเดิม (ชำระไปแล้ว)
   const deposit = b.status === 'pending_payment' && b.source === 'web' ? Math.round((total * s.depositPct) / 100) : b.deposit;
-  const docs = (b.docs || []).map((x) => ({ no: x.no, title: docTitle(x.type, x.vat), old: x.total, total }));
+  const nb = { items: b.items.map((i, k) => ({ ...i, total: plan[k].total })), total, discount }, docs = retotal(b, nb);
   const view = {
     checkin: ci, checkout: co, oldCheckin: b.checkin, oldCheckout: b.checkout, nights, oldNights: diffDays(b.checkin, b.checkout), minDay, typeOpts,
     items: plan.map((p) => ({
@@ -710,8 +715,8 @@ r.post('/bookings/:id/dates', requireActive, requirePerm('bookings_manage'), fre
     + (over ? ` · ชำระเกิน ${money(over)} (คืนลูกค้า)` : '')
     + (reason ? ` · เหตุผล: ${reason}` : '');
   let hist = histAdd(b, req.user, msg);
-  const newDocs = (b.docs || []).map((x) => ({ ...x, total, edited: { at: today(), by: req.user.name, n: (x.edited?.n || 0) + 1 } }));
-  if (newDocs.length) hist = [{ ...hist[0], text: `ปรับเอกสาร ${newDocs.map((x) => x.no).join(', ')} ตามการเลื่อนวัน · ${th(ci)} – ${th(co)} · ยอด ${money(b.total)} → ${money(total)}` }, ...hist];
+  const newDocs = retotalDocs(b, nb, req.user);
+  if (newDocs.length) hist = [{ ...hist[0], text: `ปรับเอกสารตามการเลื่อนวัน · ${th(ci)} – ${th(co)} · ${docsTxt(b, newDocs)}` }, ...hist];
 
   await prisma.$transaction(plan.map((p) => prisma.bookingItem.update({ where: { id: p.it.id }, data: { typeId: p.typeId, roomId: p.roomId, total: p.total } })));
   const upd = await save(b, {
@@ -863,40 +868,48 @@ r.post('/bookings/:id/slip', requireActive, requirePerm('payments'), ah(async (r
   res.json({ message: 'แนบสลิปแล้ว · ตรวจแล้วกด "สลิปถูกต้อง · ยืนยันการจอง"', booking: await detail(req, upd) });
 }));
 
-// บันทึกรับชำระที่เคาน์เตอร์
+// บันทึกรับชำระที่เคาน์เตอร์ · items = id ของห้องที่จ่าย (แยกจ่ายรายห้อง) · ไม่ส่ง / ครบทุกห้อง = จ่ายรวมทั้งการจอง
 r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(async (req, res) => {
   const b = await getBooking(req), amt = int(req.body?.amount), method = PM[req.body?.method] ? req.body.method : 'cash';
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิกแล้ว');
   if (amt <= 0) throw bad('กรอกจำนวนเงิน');
   if (amt > balanceDue(b)) throw bad('จำนวนเงินมากกว่ายอดคงค้าง');
+  const items = docItems(b, req.body?.items);
+  if (items && !items.length) throw bad('เลือกห้องที่ชำระอย่างน้อย 1 ห้อง');
+  const due = items ? roomShares(b).filter((x) => items.includes(x.id)).reduce((a, x) => a + x.due, 0) : balanceDue(b);
+  if (amt > due) throw bad(`จำนวนเงินมากกว่ายอดค้างของห้องที่เลือก (${money(due)})`);
   const slip = slipOf(req.body?.slip);
-  const upd = await save(b, { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip)], hist: histAdd(b, req.user, `รับชำระ ${money(amt)} (${PM[method]})`) });
-  res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})`, booking: await detail(req, upd) });
+  const forTxt = items ? ' · ห้อง ' + docRooms(await loadCtx(prisma, req.tenant.id), b, { items }) : '';
+  const upd = await save(b, { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip, items)], hist: histAdd(b, req.user, `รับชำระ ${money(amt)} (${PM[method]})${forTxt}`) });
+  res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})${forTxt}`, booking: await detail(req, upd) });
 }));
 
 // ---------- ใบเสร็จ / ใบกำกับภาษี ----------
 // ข้อมูลผู้ซื้อจากฟอร์ม · ใบเสร็จ: ชื่อ/โทร (ค่าเริ่มต้น = ผู้จอง) · เต็มรูป: ต้องมีชื่อ+ที่อยู่ (+เลขผู้เสียภาษีถ้ามี VAT)
+// items = id ของห้องในบิล (แยกบิล) · ไม่ส่ง / ครบทุกห้อง = ทั้งการจอง
 function docInput(req, b, type, d) {
-  const vat = !!d.vat, by = d.buyer || {};
-  if (type !== 'tax') return { type, vat, buyer: { name: str(by.name, 200) || b.name, phone: str(by.phone, 30) || b.phone } };
+  const vat = !!d.vat, by = d.buyer || {}, items = docItems(b, d.items);
+  if (items && !items.length) throw bad('เลือกห้องในบิลอย่างน้อย 1 ห้อง');
+  if (type !== 'tax') return { type, vat, items, buyer: { name: str(by.name, 200) || b.name, phone: str(by.phone, 30) || b.phone } };
   const buyer = { name: str(by.name, 200), taxId: str(by.taxId, 13), phone: str(by.phone, 30), branch: str(by.branch, 60), address: str(by.address, 500) };
   if (!buyer.name || !buyer.address) throw bad('กรอกชื่อและที่อยู่ผู้ซื้อ');
   if ((vat || buyer.taxId) && !/^\d{13}$/.test(buyer.taxId)) throw bad('เลขประจำตัวผู้เสียภาษีต้องเป็นตัวเลข 13 หลัก' + (vat ? ' (จำเป็นสำหรับใบกำกับภาษี)' : ''));
   if (vat && !/^\d{13}$/.test(settingsOf(req.tenant).invoice.taxId || '')) throw bad('ตั้งค่าเลขประจำตัวผู้เสียภาษีของที่พักก่อน (ตั้งค่าระบบจอง → ใบเสร็จ / ใบกำกับภาษี)');
-  return { type, vat, buyer };
+  return { type, vat, items, buyer };
 }
 
 // ออกเอกสาร · preview:true = ส่งตัวอย่างกลับไปให้ตรวจ ยังไม่บันทึกและยังไม่ใช้เลขที่
 r.post('/bookings/:id/docs', requireActive, requirePerm('docs'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิก ไม่สามารถออกเอกสารได้');
-  const { type, vat, buyer } = docInput(req, b, d.type === 'tax' ? 'tax' : 'receipt', d);
+  const { type, vat, buyer, items } = docInput(req, b, d.type === 'tax' ? 'tax' : 'receipt', d);
+  const ctx = await loadCtx(prisma, req.tenant.id);
   if (d.preview) {
-    const doc = { no: peekDocNo(req.tenant, type), type, vat, at: today(), buyer, total: b.total };
-    return res.json({ preview: docViewOf(req.tenant, await loadCtx(prisma, req.tenant.id), b, doc) });
+    const doc = { no: peekDocNo(req.tenant, type), type, vat, at: today(), buyer, ...(items ? { items } : {}) };
+    return res.json({ preview: docViewOf(req.tenant, ctx, b, { ...doc, total: docTotal(b, doc) }) });
   }
-  const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer });
-  const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}`), ...(type === 'tax' ? { taxReq: buyer } : {}) });
+  const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer, items });
+  const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}${items ? ` · แยกบิลห้อง ${docRooms(ctx, b, doc)} ${money(doc.total)}` : ''}`), ...(type === 'tax' ? { taxReq: buyer } : {}) });
   res.status(201).json({ message: `ออก${docTitle(type, vat)} เลขที่ ${doc.no}`, booking: await detail(req, upd) });
 }));
 
@@ -905,10 +918,11 @@ r.put('/bookings/:id/docs/:no', requireActive, requirePerm('docs'), ah(async (re
   const b = await getBooking(req), d = req.body || {};
   const old = (b.docs || []).find((x) => x.no === req.params.no);
   if (!old) throw notFound('ไม่พบเอกสาร');
-  const input = docInput(req, b, old.type, d);
-  const { doc, changes } = editedDoc(old, input, req.user, b);
-  if (d.preview) return res.json({ preview: docViewOf(req.tenant, await loadCtx(prisma, req.tenant.id), b, doc), changes });
-  if (!changes.length && old.total === b.total) throw bad('ข้อมูลเหมือนเดิม ไม่มีอะไรเปลี่ยน');
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  const input = docInput(req, b, old.type, { ...d, items: d.items === undefined ? old.items : d.items }); // ไม่ส่ง items = ห้องเดิม
+  const { doc, changes } = editedDoc(old, input, req.user, b, ctx);
+  if (d.preview) return res.json({ preview: docViewOf(req.tenant, ctx, b, doc), changes });
+  if (!changes.length && old.total === doc.total) throw bad('ข้อมูลเหมือนเดิม ไม่มีอะไรเปลี่ยน');
   const upd = await save(b, {
     docs: (b.docs || []).map((x) => (x.no === old.no ? doc : x)),
     hist: histAdd(b, req.user, `แก้ไขเอกสาร ${old.no}: ${changes.join(' · ') || 'อัปเดตยอดตามการจองล่าสุด'}`),
