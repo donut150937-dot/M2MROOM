@@ -47,7 +47,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
       {st === 'pending_payment' && actions && (
         <div className="stack"><b>{tx('แนบสลิปการชำระ {0}', [money(b.payNow)])}</b>
           <PayMethods s={s} amount={b.payNow} name={site.name} qrSize={140} />
-          <SlipInput value={slip} onChange={setSlip} demo={{ amount: b.payNow, from: b.name, to: site.name }} />
+          <SlipInput value={slip} onChange={setSlip} />
           <button className="btn" disabled={busy || !slip} onClick={() => run(() => publicApi.sendSlip(site.slug, b.token, slip), t('ส่งสลิปแล้ว รอที่พักตรวจสอบ'))}>{t('ส่งสลิป')}</button>
         </div>
       )}

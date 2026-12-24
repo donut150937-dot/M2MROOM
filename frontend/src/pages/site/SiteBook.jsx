@@ -222,7 +222,7 @@ export default function SiteBook() {
               </div>
               <PayMethods s={s} amount={quote.payNow} name={site.name} />
             </> : <p className="muted">{t('ที่พักจะติดต่อกลับเพื่อแจ้งช่องทางชำระ')}</p>}
-            <SlipInput value={slip} onChange={setSlip} demo={{ amount: quote.payNow, from: [f.fname, f.lname].filter(Boolean).join(' ') || t('ผู้จอง'), to: site.name }} />
+            <SlipInput value={slip} onChange={setSlip} />
             {kd.amount > 0 && <div className="banner" style={{ background: '#FBF3E4', color: '#4a3000', margin: 0, fontSize: 14, display: 'block' }}>{tx('{0} ({1}) {2} และได้รับคืนหลังเช็คเอาท์', [<b>{tx('{0} รวม {1}', [kd.label, money(kd.amount)])}</b>, kdBreak(kd.items, quote.lines.length), kd.online ? <b>{t('รวมอยู่ในยอดที่ต้องโอนตอนนี้แล้ว')}</b> : t('ชำระที่เคาน์เตอร์ตอนเช็คอิน')])}</div>}
             <p className="muted sm">{t('ยังไม่สะดวกแนบตอนนี้? กดจองได้ แล้วแนบสลิปผ่านลิงก์ที่ส่งให้ ภายในเวลาที่ล็อกห้องไว้')}</p>
           </div>
