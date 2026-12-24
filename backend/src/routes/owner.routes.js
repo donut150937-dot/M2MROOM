@@ -868,20 +868,29 @@ r.post('/bookings/:id/slip', requireActive, requirePerm('payments'), ah(async (r
   res.json({ message: 'แนบสลิปแล้ว · ตรวจแล้วกด "สลิปถูกต้อง · ยืนยันการจอง"', booking: await detail(req, upd) });
 }));
 
-// บันทึกรับชำระที่เคาน์เตอร์ · items = id ของห้องที่จ่าย (แยกจ่ายรายห้อง) · ไม่ส่ง / ครบทุกห้อง = จ่ายรวมทั้งการจอง
+// บันทึกรับชำระที่เคาน์เตอร์ · amount = ค่าห้อง · kd = รับเงินประกันพร้อมกัน (ค่าห้องครบแล้ว/ยังไม่จ่าย ส่ง amount 0 ได้) · items = id ของห้องที่จ่าย (แยกจ่ายรายห้อง) · ไม่ส่ง / ครบทุกห้อง = จ่ายรวมทั้งการจอง
 r.post('/bookings/:id/payments', requireActive, requirePerm('payments'), ah(async (req, res) => {
   const b = await getBooking(req), amt = int(req.body?.amount), method = PM[req.body?.method] ? req.body.method : 'cash';
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิกแล้ว');
-  if (amt <= 0) throw bad('กรอกจำนวนเงิน');
+  const kd = req.body?.kd ? b.keyDep : null; // รับเงินประกันเต็มจำนวนก่อนเช็คอิน (หลังเช็คอินเก็บไปแล้วตอนเช็คอิน)
+  if (kd && kd.status !== 'none') throw bad(`${kd.label}บันทึกไปแล้ว`);
+  if (kd && (b.status !== 'confirmed' || !(kd.amount > 0))) throw bad('รับเงินประกันไม่ได้ในสถานะนี้');
+  if (amt < 0 || (!amt && !kd)) throw bad('กรอกจำนวนเงิน');
   if (amt > balanceDue(b)) throw bad('จำนวนเงินมากกว่ายอดคงค้าง');
   const items = docItems(b, req.body?.items);
   if (items && !items.length) throw bad('เลือกห้องที่ชำระอย่างน้อย 1 ห้อง');
   const due = items ? roomShares(b).filter((x) => items.includes(x.id)).reduce((a, x) => a + x.due, 0) : balanceDue(b);
   if (amt > due) throw bad(`จำนวนเงินมากกว่ายอดค้างของห้องที่เลือก (${money(due)})`);
   const slip = slipOf(req.body?.slip);
-  const forTxt = items ? ' · ห้อง ' + docRooms(await loadCtx(prisma, req.tenant.id), b, { items }) : '';
-  const upd = await save(b, { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip, items)], hist: histAdd(b, req.user, `รับชำระ ${money(amt)} (${PM[method]})${forTxt}`) });
-  res.json({ message: `บันทึกรับชำระ ${money(amt)} (${PM[method]})${forTxt}`, booking: await detail(req, upd) });
+  const text = `รับชำระ ${money(amt + (kd?.amount || 0))} (${PM[method]})`
+    + (kd ? ` = ${amt ? `ค่าห้อง ${money(amt)} + ` : ''}${kd.label} ${money(kd.amount)}` : '')
+    + (items && amt ? ' · ห้อง ' + docRooms(await loadCtx(prisma, req.tenant.id), b, { items }) : '');
+  const upd = await save(b, {
+    ...(amt ? { pays: [...(b.pays || []), payRec(amt, method, 'counter', slip, items)] } : {}),
+    ...(kd ? { keyDep: { ...kd, status: 'held', collect: { method, at: today(), ...(slip && !amt ? { slip } : {}) } } } : {}), // สลิปเดียวกันเก็บกับค่าห้อง
+    hist: histAdd(b, req.user, text),
+  });
+  res.json({ message: 'บันทึก' + text, booking: await detail(req, upd) });
 }));
 
 // ---------- ใบเสร็จ / ใบกำกับภาษี ----------

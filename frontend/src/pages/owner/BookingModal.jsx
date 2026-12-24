@@ -611,6 +611,17 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const kd = b.keyDep || { amount: 0, status: 'none' };
   // รับชำระ: ทั้งการจอง หรือเฉพาะห้อง (แยกจ่าย)
   const payRooms = pay.items || b.items.map((i) => i.id), payDue = pay.items ? pickSum(b, payRooms, 'due') : b.due;
+  // เงินประกันที่ยังไม่เก็บ: รับพร้อมค่าห้องได้ก่อนเช็คอิน · เริ่มต้นติ๊กไว้ (แยกจ่ายรายห้อง = ไม่ติ๊ก) · ค่าห้องครบแล้ว = รับเฉพาะเงินประกัน
+  const kdLeft = b.status === 'confirmed' ? b.kdDue : 0;
+  const payKd = kdLeft > 0 && (!b.due || (pay.kd ?? !pay.items)) ? kdLeft : 0;
+  const payMax = payDue + payKd, payAmt = pay.amount === '' ? payMax : +pay.amount, payRoom = payAmt - payKd;
+  const payTxt = payKd ? `${payRoom ? `ค่าห้อง ${money(payRoom)} + ` : ''}${kd.label} ${money(payKd)}` : `ค่าห้อง ${money(payRoom)}`;
+  const submitPay = async (e) => {
+    e.preventDefault();
+    const done = await ask(`บันทึกรับชำระ ${money(payAmt)} (${PM[pay.method] || pay.method})?\n= ${payTxt}${pay.items && payRoom ? ' · ' + payRoomTxt(payRooms) : ''}`,
+      () => run(() => ownerApi.addPayment(b.id, { amount: payRoom, kd: payKd > 0, items: payRoom ? payRooms : undefined, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })), { ok: 'บันทึกรับชำระ' });
+    if (done) setPay({ amount: '', method: 'cash', slip: null });
+  };
   const payRoomTxt = (ids) => 'ห้อง ' + b.items.filter((i) => ids.includes(i.id)).map((i) => i.roomNo).join(', ');
   // สลิปทุกแหล่ง: ลูกค้าแนบเอง/แนบแทนลูกค้า · แนบตอนรับชำระ (เช่น Walk-in) · แนบตอนรับเงินประกัน
   const slips = [
@@ -622,7 +633,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const op = (o, confirmMsg, opts) => async () => { if (confirmMsg && !(await confirm(confirmMsg, opts))) return; run(() => ownerApi.bookingOp(b.id, o)); };
   // ทุกการบันทึกต้องยืนยันก่อน · คืน false ถ้าไม่ยืนยัน
   const ask = async (msg, fn, opts) => ((await confirm(msg, opts)) ? fn() : false);
-  const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.due && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
+  const tabs = [['info', 'ภาพรวม'], ['pay', 'การชำระเงิน' + (b.dueAll && b.status !== 'cancelled' ? ' •' : '')], ['dep', (kd.label || 'เงินประกัน') + (b.needRefund ? ' •' : '')], ['doc', 'ใบเสร็จ / ใบกำกับภาษี' + (b.taxReq && !b.docs.some((d) => d.type === 'tax') ? ' •' : '')], ['msg', 'แจ้งเตือน']];
   const manage = can(user, 'bookings_manage');
 
   return (
@@ -710,20 +721,24 @@ export default function BookingModal({ id, onClose, onChanged }) {
       {tab === 'pay' && <>
         <div className="box">
           <KV k="ค่าห้องรวม"><b>{money(b.total)}</b></KV>
+          {kd.amount > 0 && kd.status !== 'waived' && <KV k={kd.label}><b>{money(kd.amount)}</b></KV>}
           {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.items && ' · ' + payRoomTxt(p.items)}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
-          <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.due ? '#A35A00' : 'var(--brand)' }}><span>{b.due ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}</span><span>{b.due ? money(b.due) : '✓'}</span></div>
+          {kd.collect && <KV k={<>{th(kd.collect.at)} · {kd.label} · {PM[kd.collect.method] || kd.collect.method}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</>}>{money(kd.amount)}</KV>}
+          <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.dueAll ? '#A35A00' : 'var(--brand)' }}><span>{b.dueAll ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}{b.kdDue > 0 && <span className="muted sm" style={{ display: 'block', fontWeight: 400 }}>{b.due ? dueBreak(b) : `ค่าห้องครบแล้ว · เหลือ${kd.label}`}</span>}</span><span>{b.dueAll ? money(b.dueAll) : '✓'}</span></div>
         </div>
-        {b.due > 0 && b.status !== 'cancelled' && can(user, 'payments') && (
-          <form className="box" onSubmit={(e) => { e.preventDefault(); ask(`บันทึกรับชำระ ${money(+pay.amount || payDue)} (${PM[pay.method] || pay.method})${pay.items ? ' · ' + payRoomTxt(payRooms) : ''}?`, () => run(() => ownerApi.addPayment(b.id, { amount: +pay.amount || payDue, items: payRooms, method: pay.method, slip: pay.method === 'transfer' ? pay.slip : null })), { ok: 'บันทึกรับชำระ' }).then((ok) => ok && setPay({ amount: '', method: 'cash', slip: null })); }}>
-            <b>บันทึกรับชำระ</b>
-            {b.items.length > 1 && <>
+        {(b.due > 0 || kdLeft > 0) && b.status !== 'cancelled' && can(user, 'payments') && (
+          <form className="box" onSubmit={submitPay}>
+            <b>{b.due > 0 ? 'บันทึกรับชำระ' : `รับ${kd.label} ${money(kdLeft)}`}</b>
+            {b.due > 0 && b.items.length > 1 && <>
               <span className="muted sm">แยกจ่าย: ติ๊กเฉพาะห้องที่จ่ายครั้งนี้ เงินจะเข้าบิลของห้องนั้น · จ่ายรวม = ติ๊กทุกห้อง</span>
               <RoomPick b={b} amount="due" value={payRooms} onChange={(v) => setPay({ ...pay, items: v.length === b.items.length ? null : v, amount: '' })} />
             </>}
-            <div className="grid"><Field label="จำนวนเงิน (บาท)" type="number" min={1} max={payDue} placeholder={String(payDue)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
+            {b.due > 0 && kdLeft > 0 && <Check label={`รับ${kd.label}พร้อมกัน ${money(kdLeft)}`} checked={payKd > 0} onChange={(e) => setPay({ ...pay, kd: e.target.checked, amount: '' })} />}
+            {b.due > 0 && <div className="grid"><Field label={payKd ? `ยอดที่รับ รวม${kd.label} (บาท)` : 'จำนวนเงิน (บาท)'} type="number" min={payKd || 1} max={payMax} placeholder={String(payMax)} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>}
+            {b.due > 0 && payKd > 0 && payRoom >= 0 && <span className="muted sm">= {payTxt}</span>}
             <Radios name="paym" value={pay.method} onChange={(v) => setPay({ ...pay, method: v })} options={PAY_METHODS} />
             <PaySlip method={pay.method} value={pay.slip} onChange={(v) => setPay({ ...pay, slip: v })} />
-            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || !payDue}>บันทึกรับชำระ</button>
+            <button className="btn" style={{ justifySelf: 'start' }} disabled={busy || payAmt <= 0}>บันทึกรับชำระ</button>
           </form>
         )}
         {['paid_review', 'pending_payment'].includes(b.status) && <p className="muted sm">ยอดชำระออนไลน์จะถูกบันทึกเมื่อกด “ยืนยัน” การชำระเงินของการจองนี้</p>}
@@ -732,7 +747,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
       {tab === 'dep' && (kd.amount ? <>
         <div className="box">
           <KV k={kd.label}><b>{money(kd.amount)}</b> <span className="muted sm">({kdBreak(kd.items, b.items.length)})</span></KV>
-          <KV k="สถานะ"><b>{KD[kd.status]}</b></KV>
+          <KV k="สถานะ"><b>{KD[kd.status]}</b>{kdLeft > 0 && can(user, 'payments') && <> <button type="button" className="btn sec sm" onClick={() => setTab('pay')}>บันทึกรับ{kd.label}</button></>}</KV>
           <KV k="บัญชีโอนคืน"><AccLine acc={kd.refundAcc} toast={toast} /> {can(user, 'bookings_manage') && !accEdit && <button type="button" className="btn sec sm" onClick={() => { setAccDraft(kd.refundAcc || EMPTY_ACC); setAccEdit(true); }}>{kd.refundAcc ? 'แก้ไข' : '+ เพิ่มบัญชี'}</button>}</KV>
           {accEdit && <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); ask('บันทึกบัญชีโอนคืนเงินประกัน?', () => run(() => ownerApi.setRefundAcc(b.id, accDraft)), { ok: 'บันทึกบัญชี' }).then((ok) => ok && setAccEdit(false)); }}>
             <RefundAccFields value={accDraft} onChange={setAccDraft} />
