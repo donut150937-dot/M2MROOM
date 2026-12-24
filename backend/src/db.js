@@ -9,7 +9,7 @@ const isPg = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL || '');
 export const jsonPath = (key) => (isPg ? [key] : '$.' + key);
 
 // ทุกครั้งที่สร้าง/แก้การจอง: สลิปที่เป็นรูป (data URL) ย้ายไปเก็บในตาราง Photo อัตโนมัติ
-// (ครอบคลุมทุกเส้นทาง รวมถึงใน $transaction) · ดู services/slips.js
+// ยกเว้นใน $transaction(async (tx) => …): ต้องเรียก storeSlip ก่อนเปิด transaction ไม่งั้นค้างจนหมดเวลา · ดู services/slips.js
 export const prisma = base.$extends({
   query: {
     booking: {

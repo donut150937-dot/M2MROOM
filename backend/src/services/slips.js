@@ -44,6 +44,15 @@ export async function externalizeSlips(db, data, tenantIdOf) {
   return out;
 }
 
+// เก็บสลิปเป็นไฟล์ก่อนเปิด $transaction → { ref: ค่าที่ใส่ในช่อง slip, undo: ลบรูปทิ้งถ้าบันทึกการจองไม่สำเร็จ }
+// ห้ามปล่อยให้เก็บรูประหว่างอยู่ใน $transaction: บนเว็บจริงมีการเชื่อมต่อฐานข้อมูลเส้นเดียว (connection_limit=1)
+// การเก็บรูปต้องใช้อีกเส้น จึงรอกันเองจนครบ 5 วินาที แล้วการจองล้มเหลวทุกครั้ง
+export async function storeSlip(db, tenantId, slip) {
+  const ref = isData(slip) ? await store(db, tenantId, slip) : slip;
+  const undo = async () => { if (ref !== slip) await db.photo.deleteMany({ where: { id: ref.slice(REF.length), tenantId } }).catch(() => {}); };
+  return { ref, undo };
+}
+
 // ตอนส่งออก: photo:<id> → URL รูป (data URL เดิมที่ยังไม่ย้ายใช้ได้ตามปกติ)
 export const slipUrl = (v) => (typeof v === 'string' && v.startsWith(REF) ? `${config.apiUrl}/api/public/photos/${v.slice(REF.length)}` : v);
 export const paysOut = (pays) => (pays || []).map((p) => (p?.slip ? { ...p, slip: slipUrl(p.slip) } : p));

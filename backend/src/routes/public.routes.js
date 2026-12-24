@@ -17,6 +17,7 @@ import { config } from '../config.js';
 import { docView } from '../services/documents.js';
 import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
+import { storeSlip } from '../services/slips.js';
 
 const r = Router();
 
@@ -335,11 +336,12 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
     keyDep = { ...keyDep, refundAcc: acc };
   }
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
+  const file = await storeSlip(prisma, t.id, slip); // เก็บรูปให้เสร็จก่อนเปิด transaction (ดู services/slips.js)
   const b = await prisma.$transaction(async (tx) => {
     const created = await tx.booking.create({
       data: {
         tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: g, name, phone, email, note: str(d.note, 1000),
-        status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip, source: 'web',
+        status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip: file.ref, source: 'web',
         holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, lang: req.lang, // ภาษาที่ใช้ตอนจอง → อีเมล/LINE ภาษาเดียวกัน
           ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
         keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') }], taxReq, createdAt: today(),
@@ -347,9 +349,10 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
       },
       include: { items: { orderBy: { sort: 'asc' } } },
     });
-    await tx.hold.delete({ where: { key: holdKey } });
+    const { count } = await tx.hold.deleteMany({ where: { key: holdKey } });
+    if (!count) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true }); // ถูกใช้จองไปแล้ว (กดซ้ำ) หรือถูกปล่อยพอดี
     return created;
-  });
+  }).catch(async (e) => { await file.undo(); throw e; });
   const sent = await notifyGuest(prisma, t, ctx, b, 'created');
   res.status(201).json({ code: b.code, token: b.token, sent: channelsText(sent, req.lang) });
 }));
