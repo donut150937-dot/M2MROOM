@@ -34,6 +34,8 @@ export const dueBreak = (b) => (b.kdDue > 0 ? `ค่าห้อง ${money(b.d
 export const discText = (z) => (z ? (z.type === 'pct' ? `${z.value}%` : `${money(z.value)}/ห้อง/คืน`) : '');
 export const floorTxt = (f) => (/^\d+$/.test(f) ? 'ชั้น ' + f : f);
 export const kdBreak = (items, n) => (items || []).map((i) => `${i.label} ${money(i.unit)}${i.per === 'booking' ? '/การจอง' : n > 1 ? ` × ${n} ห้อง` : '/ห้อง'}`).join(' + ');
+// จำนวนห้องที่ใช้คิดเงินประกันของการจองนี้ (เอาห้องออกหลังรับเงินประกันแล้ว = ยังถือไว้ตามจำนวนเดิม)
+export const kdRooms = (kd, n) => { const i = (kd?.items || []).find((x) => x.per !== 'booking' && x.unit > 0 && x.amount > 0); return i ? Math.round(i.amount / i.unit) : n; };
 export const maskEmail = (e) => { if (!e) return ''; const [u, d] = e.split('@'); return u.slice(0, 2) + '***@' + (d || ''); };
 
 // ---------- เอกสาร ----------

@@ -6,6 +6,7 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyText } from '../../components/ui.jsx';
 import { th, money, hhmm, pm, kdBreak, discText } from '../../i18n/format.js';
+import { kdRooms } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
 import { LineConnected } from './SiteLine.jsx';
 import PayMethods from '../../components/PayMethods.jsx';
@@ -56,7 +57,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
       {kd.amount > 0 && (
         <div className="box" style={{ background: '#FBF3E4', borderColor: '#EBD3A6' }}>
           <KV k={kd.label}><b>{money(kd.amount)}</b></KV>
-          {(kd.items || []).length > 1 && <div className="muted sm">{kdBreak(kd.items, b.items.length)}</div>}
+          {(kd.items || []).length > 1 && <div className="muted sm">{kdBreak(kd.items, kdRooms(kd, b.items.length))}</div>}
           <KV k={t('สถานะ')}>{kd.status === 'none' ? (kd.mode === 'online' ? t('รวมในยอดชำระตอนจอง') : t('ชำระที่เคาน์เตอร์ตอนเช็คอิน')) : t(KD_GUEST[kd.status]) + (kdIn && kd.status === 'held' ? t(' (ชำระแล้วพร้อมค่าห้อง)') : '')}</KV>
           {kd.refundAcc && <KV k={t('บัญชีรับเงินคืน')}>{t(kd.refundAcc.bank)} {kd.refundAcc.no} · {kd.refundAcc.name}</KV>}
           {kd.refund && !kd.refund.forfeit && <KV k={t('คืนเงิน')}>{money(kd.refund.amount)} · {pm(kd.refund.method)} · {th(kd.refund.at)}</KV>}

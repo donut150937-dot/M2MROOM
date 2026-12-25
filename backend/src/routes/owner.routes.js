@@ -12,7 +12,7 @@ import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares, withoutRooms, kdFor } from '../services/bookings.js';
 import { cleanI18n, siteName } from '../lib/i18n.js';
 import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/notify.js';
 import { canLink, linkUrl, newLinkKey } from '../services/lineLink.js';
@@ -519,6 +519,65 @@ r.put('/bookings/:id/rooms', requireActive, requirePerm('bookings_manage'), fres
   }
   const upd = await save(b, { ...data, hist });
   res.json({ message: msg + (fixed ? ` · ปรับใบเสร็จ ${fixed} ฉบับ` : ''), booking: await detail(req, upd) });
+}));
+
+// เอาบางห้องออกจากการจอง (Admin): { itemIds, reason, notify, kdBack, preview }
+// หักยอดเท่าราคาสุทธิของห้องที่เอาออก · ต้องเหลืออย่างน้อย 1 ห้อง (เอาออกหมด = ยกเลิกการจอง) · ห้องที่เอาออกกลับมาขายได้ทันที
+// เงินประกัน: ยังไม่เก็บ = ลดตามจำนวนห้อง · รับไว้แล้ว = ถือไว้เท่าเดิมคืนตอนเช็คเอาท์ หรือ kdBack = คืนส่วนของห้องที่เอาออกให้ลูกค้าแล้ว
+r.post('/bookings/:id/rooms/remove', requireActive, requirePerm('bookings_manage'), admin, ah(async (req, res) => {
+  const t = req.tenant, s = settingsOf(t), b = await getBooking(req), d = req.body || {};
+  if (b.status === 'paid_review') throw bad('ตรวจสลิปและยืนยันการจองก่อน แล้วค่อยเอาห้องออก (เพื่อให้บันทึกเงินที่ลูกค้าโอนมาครบ)');
+  if (!['pending_payment', 'confirmed', 'checked_in'].includes(b.status)) throw bad(`เอาห้องออกไม่ได้ในสถานะ "${BK[b.status]}"`);
+  const ids = [...new Set((Array.isArray(d.itemIds) ? d.itemIds : []).map(String))], gone = b.items.filter((i) => ids.includes(i.id));
+  if (!gone.length || gone.length !== ids.length) throw bad('เลือกห้องที่จะเอาออก');
+  if (gone.length === b.items.length) throw bad('ต้องเหลืออย่างน้อย 1 ห้อง · ถ้าไม่พักเลย ใช้ "ยกเลิกการจอง"');
+  const ctx = await loadCtx(prisma, t.id), nb = withoutRooms(b, ids), n = nb.items.length;
+  const names = (list) => list.map((i) => (i.roomId ? roomNo(ctx, i.roomId) : typeName(ctx, i.typeId))).join(', ');
+  // บิลแยกห้อง: ตัดห้องที่เอาออก · บิลที่ไม่เหลือห้องเลยต้องแก้ก่อน (เลขที่ออกแล้วลบทิ้งไม่ได้)
+  const empty = (b.docs || []).filter((x) => x.items && x.items.every((i) => ids.includes(i)));
+  if (empty.length) throw bad(`ใบเสร็จ ${empty.map((x) => x.no).join(', ')} เป็นของห้องที่จะเอาออกทั้งใบ · แก้ใบเสร็จนั้นให้เป็นห้องอื่นก่อน (แท็บใบเสร็จ)`);
+  const b2 = { ...b, docs: (b.docs || []).map((x) => {
+    if (!x.items) return x;
+    const { items, ...rest } = x, left = docItems(nb, items);
+    return !left ? rest : left.length === items.length ? x : { ...rest, items: left };
+  }) };
+  const docs = retotal(b2, nb).filter((x) => x.total !== x.old);
+  const paid = paidSum(b), due = Math.max(0, nb.total - paid), over = Math.max(0, paid - nb.total);
+  const deposit = b.status === 'pending_payment' && b.source === 'web' ? Math.round((nb.total * s.depositPct) / 100) : b.deposit;
+  const kd = b.keyDep, kdNew = kdFor(kd, n), kdCut = kd?.amount > 0 && ['none', 'held'].includes(kd.status) ? kd.amount - kdNew.amount : 0;
+  const held = kd?.status === 'held', kdBack = held && kdCut > 0 && !!d.kdBack, kdLess = kdCut > 0 && (!held || kdBack);
+  const cap = nb.items.reduce((a, i) => a + (ctx.typeById.get(i.typeId)?.capacity || 0), 0);
+  if (d.preview) return res.json({
+    n, rooms: names(gone), left: names(nb.items), cut: nb.cut, oldTotal: b.total, total: nb.total, paid, due, over, deposit, oldDeposit: b.deposit, docs,
+    kd: kdCut > 0 ? { label: kd.label, old: kd.amount, now: kdNew.amount, cut: kdCut, held } : null,
+    guests: b.guests, cap, stayed: b.status === 'checked_in' ? Math.max(0, Math.min(diffDays(b.checkin, today()), diffDays(b.checkin, b.checkout))) : 0,
+  });
+  const reason = str(d.reason, 300);
+  if (!reason) throw bad('ระบุเหตุผลที่เอาห้องออก');
+
+  const msg = `เอาห้องออก: ${gone.map((i) => (i.roomId ? `${roomNo(ctx, i.roomId)} (${typeName(ctx, i.typeId)})` : typeName(ctx, i.typeId))).join(', ')} · เหลือ ${n} ห้อง`
+    + ` · ยอดรวม ${money(b.total)} → ${money(nb.total)}` + (over ? ` · ชำระเกิน ${money(over)} (คืนลูกค้า)` : '')
+    + (kdLess ? ` · ${kd.label} ${money(kd.amount)} → ${money(kdNew.amount)}${kdBack ? ` (คืนลูกค้าแล้ว ${money(kdCut)})` : ''}` : '');
+  let hist = histAdd(b, req.user, msg + ` · เหตุผล: ${reason}`);
+  const newDocs = retotalDocs(b2, nb, req.user, true);
+  if (docs.length) hist = [{ ...hist[0], text: `ปรับเอกสารตามการเอาห้องออก · ${docsTxt(b2, newDocs)}` }, ...hist];
+  // ห้องที่บันทึกจาก OTA: เอาออกแล้วกลับไปกันห้องตามปฏิทิน OTA (จนกว่า OTA จะยกเลิก)
+  const roomIds = gone.map((i) => i.roomId).filter(Boolean);
+  const links = (await prisma.otaLink.findMany({ where: { tenantId: t.id, roomId: { in: roomIds } } })).filter((l) => l.taken.some((x) => x.bookingId === b.id));
+  const done = await prisma.$transaction([
+    prisma.bookingItem.deleteMany({ where: { bookingId: b.id, id: { in: ids } } }),
+    ...links.map((l) => prisma.otaLink.update({ where: { id: l.id }, data: { taken: l.taken.filter((x) => x.bookingId !== b.id) } })),
+    prisma.booking.update({
+      where: { id: b.id }, include: { items: { orderBy: { sort: 'asc' } } },
+      data: { total: nb.total, deposit, pays: nb.pays, docs: newDocs, hist, ...(kdLess ? { keyDep: kdNew } : {}), ...(b.discount ? { discount: nb.discount || Prisma.DbNull } : {}) },
+    }),
+  ]);
+  const upd = done[done.length - 1];
+  const sent = d.notify ? await notifyGuest(prisma, t, await loadCtx(prisma, t.id), upd, 'changed') : [];
+  res.json({
+    message: msg + (due ? ` · ค้างชำระ ${money(due)}` : '') + (docs.length ? ` · ปรับใบเสร็จ ${docs.length} ฉบับ` : '') + (sent.length ? ' · แจ้งลูกค้าทาง ' + channelsText(sent) : ''),
+    booking: await detail(req, upd),
+  });
 }));
 
 // ประวัติ: ยอดของแต่ละบิลที่ปรับ เช่น "RC6912-0001 ฿3,000 → ฿4,500"

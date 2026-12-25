@@ -97,6 +97,30 @@ export function roomShares(b) {
   }));
 }
 
+// ---------- เอาบางห้องออกจากการจอง ----------
+// เงินประกันเมื่อเหลือ n ห้อง (ตามรายการที่บันทึกไว้ในการจอง: ต่อห้อง × n · ต่อการจองเท่าเดิม)
+export function kdFor(kd, n) {
+  if (!kd?.items?.length || kd.items.some((i) => !(i.unit >= 0))) return kd;
+  const items = kd.items.map((i) => ({ ...i, amount: i.per === 'booking' ? i.unit : i.unit * n }));
+  return { ...kd, items, amount: Math.min(kd.amount, items.reduce((a, i) => a + i.amount, 0)) };
+}
+// การจองหลังเอาห้อง ids ออก: หักเท่าราคาสุทธิของห้องนั้น (หลังส่วนลด) → ยอดของห้องที่เหลือไม่เปลี่ยน
+export function withoutRooms(b, ids) {
+  const out = (id) => ids.includes(id), gone = roomShares(b).filter((r) => out(r.id));
+  const items = b.items.filter((i) => !out(i.id)), add = (k) => gone.reduce((a, r) => a + r[k], 0);
+  const amount = b.discount ? b.discount.amount - add('off') : 0;
+  return {
+    items, total: b.total - add('net'), cut: add('net'),
+    discount: amount > 0 ? { ...b.discount, amount, sub: items.reduce((a, i) => a + i.total, 0) } : null,
+    // เงินที่รับไว้แบบระบุห้อง: ตัดห้องที่เอาออก (ไม่เหลือห้อง = นับรวมทั้งการจอง)
+    pays: (b.pays || []).map((p) => {
+      if (!p.items?.some(out)) return p;
+      const { items: old, ...rest } = p, left = old.filter((x) => !out(x));
+      return left.length ? { ...rest, items: left } : rest;
+    }),
+  };
+}
+
 // ---------- ประวัติการทำรายการ (ใครทำอะไร) ----------
 // ชื่อผู้จอง: ฟอร์มส่งแยก fname (ชื่อ) / lname (นามสกุล) → เก็บรวมเป็น name "ชื่อ นามสกุล" · รองรับ name แบบเดิม
 export function guestName(d, needLast = false) {
