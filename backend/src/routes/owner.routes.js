@@ -1082,13 +1082,14 @@ r.get('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(asyn
   }
   res.json({ room: { id: z.id, number: z.number, floor: z.floor, active: z.active, typeName: z.type.name }, month: m, today: d, days });
 }));
-// ปิด/เปิดห้องในวันที่เลือก · ปิดไม่ได้ถ้าห้องนี้มีแขกจองคืนนั้น หรือถ้าปิดแล้วห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง
+// ปิด/เปิดห้องในวันที่เลือก · วันที่ผ่านแล้วเปิดได้อย่างเดียว (บันทึกแขกย้อนหลัง) · ปิดไม่ได้ถ้าห้องนี้มีแขกจองคืนนั้น หรือถ้าปิดแล้วห้องในหมวดไม่พอสำหรับการจองที่ยังไม่จัดห้อง
 r.put('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(async (req, res) => {
   const z = await getRoom(req), d = today(), body = req.body || {};
-  const dates = [...new Set((Array.isArray(body.dates) ? body.dates : []).filter(isDate))].filter((x) => x >= d).sort();
-  if (!dates.length) throw bad('กรุณาเลือกวันที่ (วันนี้หรือหลังจากนี้)');
-  if (dates.length > 400) throw bad('เลือกได้ไม่เกิน 400 วันต่อครั้ง');
   const closed = !!body.closed, note = str(body.note, 120);
+  const dates = [...new Set((Array.isArray(body.dates) ? body.dates : []).filter(isDate))].sort();
+  if (!dates.length) throw bad('กรุณาเลือกวันที่');
+  if (closed && dates[0] < d) throw bad('ปิดห้องย้อนหลังไม่ได้ · เลือกวันนี้หรือหลังจากนี้');
+  if (dates.length > 400) throw bad('เลือกได้ไม่เกิน 400 วันต่อครั้ง');
   if (!closed) {
     const { count } = await prisma.roomBlock.deleteMany({ where: { roomId: z.id, date: { in: dates } } });
     return res.json({ message: count ? `เปิดห้อง ${z.number} แล้ว ${count} วัน` : 'วันที่เลือกเปิดอยู่แล้ว' });

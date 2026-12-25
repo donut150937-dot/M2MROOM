@@ -1,5 +1,6 @@
 // ปิดห้องรายห้องเป็นรายวัน (ซ่อม / ทำความสะอาดใหญ่ / เจ้าของใช้เอง)
 // ปฏิทินรายเดือน: คลิกเลือกหลายวัน แล้วกด "ปิดห้อง" หรือ "เปิดห้อง" · วันที่มีแขกจองห้องนี้ปิดไม่ได้
+// วันที่ผ่านแล้ว: เลือกได้เฉพาะวันที่ปิดอยู่ เพื่อเปิดแล้วบันทึกแขกย้อนหลัง (ปิดย้อนหลังไม่ได้)
 import { useEffect, useState } from 'react';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
@@ -25,6 +26,7 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
   const selectable = days.filter((z) => z.date >= t0);
   const pick = (mode) => setSel(mode === 'clear' ? [] : selectable.filter((z) => (mode === 'free' ? !z.closed && !z.booking && !z.ota : z.closed)).map((z) => z.date));
   const selDays = days.filter((z) => sel.includes(z.date));
+  const nPast = sel.filter((x) => x < t0).length;
   const nClosed = selDays.filter((z) => z.closed).length, nBooked = selDays.filter((z) => z.booking && !z.closed).length;
   const closedThisMonth = days.filter((z) => z.closed && z.date >= t0).length;
 
@@ -44,7 +46,7 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
           <div style={{ flex: '999 1 420px', minWidth: 0 }}>
             <p className="muted sm" style={{ marginBottom: 8 }}>{data.room.typeName}{data.room.floor ? ' · ' + floorTxt(data.room.floor) : ''} · ห้องที่ปิดจะไม่ขายบนหน้าเว็บ และไม่ถูกจัดให้แขกในวันนั้น (ห้องอื่นในหมวดยังขายได้ตามปกติ)</p>
             <div className="row between" style={{ marginBottom: 10 }}>
-              <button className="btn sec sm" onClick={() => setM(monthShift(m, -1))} disabled={m <= t0.slice(0, 7)} aria-label="เดือนก่อน">←</button>
+              <button className="btn sec sm" onClick={() => setM(monthShift(m, -1))} aria-label="เดือนก่อน">←</button>
               <b style={{ fontSize: 17 }}>{thMonth(m)}</b>
               <button className="btn sec sm" onClick={() => setM(monthShift(m, 1))} aria-label="เดือนถัดไป">→</button>
             </div>
@@ -54,7 +56,7 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
               {days.map((z) => {
                 const on = sel.includes(z.date);
                 return (
-                  <button key={z.date} type="button" className={'pday' + (on ? ' on' : '') + (z.closed ? ' rcl' : z.booking || z.ota ? ' rbk' : '')} disabled={z.date < t0} onClick={() => toggle(z.date)} aria-pressed={on}
+                  <button key={z.date} type="button" className={'pday' + (on ? ' on' : '') + (z.closed ? ' rcl' : z.booking || z.ota ? ' rbk' : '')} disabled={z.date < t0 && !z.closed} onClick={() => toggle(z.date)} aria-pressed={on}
                     aria-label={`${th(z.date)} ${z.closed ? 'ปิดอยู่' + (z.note ? ' ' + z.note : '') : z.booking ? 'มีแขก ' + z.booking.name : 'เปิด'}`} title={z.closed ? z.note || 'ปิดอยู่' : z.booking ? `${z.booking.name} · ${z.booking.code}` : z.ota ? 'ขายผ่าน ' + z.ota : ''}>
                     <span className="dn">{+z.date.slice(8)}</span>
                     <span className="tag">{z.closed ? 'ปิด' : z.booking ? 'มีแขก' : z.ota ? 'OTA' : ''}</span>
@@ -78,9 +80,10 @@ export default function RoomCloseModal({ room, onClose, onChanged }) {
             <b>{sel.length ? `เลือกอยู่ ${sel.length} วัน` : 'คลิกวันในปฏิทินเพื่อเลือก'}</b>
             {sel.length > 0 && <span className="muted sm">{[...sel].sort().map(thShort).join(', ')}</span>}
             {nBooked > 0 && <span className="sm" style={{ color: 'var(--danger)' }}>มี {nBooked} วันที่มีแขกจองห้องนี้ — ย้ายห้องให้แขกก่อนจึงจะปิดได้</span>}
+            {nPast > 0 && <span className="muted sm">วันที่ผ่านแล้วเปิดได้อย่างเดียว ปิดไม่ได้ · เปิดแล้วบันทึกแขกย้อนหลังได้ที่ “จองหน้าเคาน์เตอร์” โดยเลือกวันเข้าพักเป็นวันนั้น</span>}
             <Field label="เหตุผล (ไม่บังคับ)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={120} placeholder="เช่น ซ่อมแอร์" />
             <div className="chips">{REASONS.map((r) => <button type="button" key={r} className={'chip' + (note === r ? ' on' : '')} onClick={() => setNote(note === r ? '' : r)}>{r}</button>)}</div>
-            <button type="button" className="btn" disabled={busy || !sel.length} onClick={() => apply(true)}>ปิดห้อง {room.number}{sel.length ? ` ${sel.length} วัน` : ''}</button>
+            <button type="button" className="btn" disabled={busy || !sel.length || nPast > 0} onClick={() => apply(true)}>ปิดห้อง {room.number}{sel.length ? ` ${sel.length} วัน` : ''}</button>
             <button type="button" className="btn sec" disabled={busy || !nClosed} onClick={() => apply(false)}>เปิดห้องอีกครั้ง{nClosed ? ` ${nClosed} วัน` : ''}</button>
           </div>
         </div>
