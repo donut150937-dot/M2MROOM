@@ -82,10 +82,11 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
     extras: L('ที่พักได้ปรับรายการเสริมในการจองของคุณแล้ว กรุณาตรวจสอบยอดใหม่ด้านล่าง'),
     doc: doc ? L('{0} เลขที่ {1} ยอด {2} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง', [L(doc.title), doc.no, money(doc.total)]) : '',
   }[ev] || '';
-  const extras = (b.extras || []).map((x) => ({ name: lb(x.name), qty: x.qty, amount: x.amount })); // รายการเสริม
+  const exRoom = (x) => { const i = b.items.length > 1 && x.room && b.items.find((y) => y.id === x.room); return i && i.roomId ? L('ห้อง {0}', [roomNo(ctx, i.roomId)]) : ''; };
+  const extras = (b.extras || []).map((x) => ({ name: lb(x.name) + (x.qty > 1 ? ' × ' + x.qty : ''), room: exRoom(x), amount: x.amount })); // รายการเสริม · room = ห้องที่ขอ (จองหลายห้อง)
   const lines = [intro, '', L('รหัสการจอง: {0}', [b.code]), b.createdAt > b.checkin ? L('เช็คอิน: {0} · เข้าพักได้ทันที (จองหลังเที่ยงคืน)', [D(b.checkin)]) : L('เช็คอิน: {0} ตั้งแต่ {1} น.', [D(b.checkin), s.checkin]), L('เช็คเอาท์: {0} ก่อน {1} น.', [D(b.checkout), s.checkout]), L('จำนวน: {0} คืน · {1} ห้อง · {2} ท่าน', [diffDays(b.checkin, b.checkout), b.items.length, b.guests]),
     ...b.items.map((i) => L('• {0} · ห้อง {1}', [typeName(ctx, i.typeId), roomNo(ctx, i.roomId)])),
-    ...extras.map((x) => `• ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} · ${money(x.amount)}`),
+    ...extras.map((x) => `• ${x.name}${x.room ? ' · ' + x.room : ''} · ${money(x.amount)}`),
     ...(b.discount ? [L('ค่าห้อง: {0}', [money(b.discount.sub)]), L('ส่วนลด ({0}): -{1}', [discTxt(L, b.discount), money(b.discount.amount)])] : []), L('ยอดรวม: {0}', [money(b.total)])];
   if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup', 'extras'].includes(ev)) {
     lines.push(onlineKd(b) ? L('ชำระตอนนี้: {0} (รวม{1} {2} ได้คืนหลังเช็คเอาท์)', [money(payNow(b)), lb(b.keyDep.label), money(onlineKd(b))]) : L('ชำระตอนนี้: {0}', [money(payNow(b))]));

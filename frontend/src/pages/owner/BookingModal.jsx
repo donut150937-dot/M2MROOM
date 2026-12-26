@@ -213,10 +213,11 @@ function ExtrasBox({ b, busy, run }) {
   const admin = b.status !== 'cancelled' && can(user, 'bookings_manage') && can(user, 'admin'), nights = Math.max(1, b.nights);
   if (!b.extras.length && !admin) return null;
   const docs = (b.docs || []).length ? '\nใบเสร็จที่ออกแล้วจะปรับยอดตาม (เลขที่เดิม)' : '';
-  const add = async (x) => {
-    const amt = extraAmt(x, nights);
-    if (!(await confirm(`เพิ่ม ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} ${money(amt)} ใน ${b.code}?\nยอดรวม ${money(b.total)} → ${money(b.total + amt)}${b.status === 'checked_out' ? '\nแขกเช็คเอาท์แล้ว · รับเงินแล้วบันทึกที่แท็บการชำระเงิน' : ''}${docs}`, { ok: 'เพิ่มรายการ' }))) return false;
-    const done = await run(() => ownerApi.bookingExtras(b.id, { add: [x], notify }));
+  const many = b.items.length > 1, nameOf = (i) => (i.roomId ? 'ห้อง ' + i.roomNo : i.typeName);
+  const add = async (xs) => {
+    const amt = xs.reduce((a, x) => a + extraAmt(x, nights), 0), at = (x) => many ? ' · ' + nameOf(b.items.find((i) => i.id === x.room)) : '';
+    if (!(await confirm(`เพิ่ม ${xs[0].name} ${money(amt)} ใน ${b.code}?\n${many || xs[0].qty > 1 ? xs.map((x) => `${x.qty} ชิ้น${at(x)}`).join('\n') + '\n' : ''}ยอดรวม ${money(b.total)} → ${money(b.total + amt)}${b.status === 'checked_out' ? '\nแขกเช็คเอาท์แล้ว · รับเงินแล้วบันทึกที่แท็บการชำระเงิน' : ''}${docs}`, { ok: 'เพิ่มรายการ' }))) return false;
+    const done = await run(() => ownerApi.bookingExtras(b.id, { add: xs, notify }));
     if (done) setOpen(false);
     return done;
   };
@@ -225,18 +226,23 @@ function ExtrasBox({ b, busy, run }) {
     if (!(await confirm(`เอา ${x.name} ${money(x.amount)} ออกจาก ${b.code}?\nยอดรวม ${money(b.total)} → ${money(total)}${over > 0 ? `\nลูกค้าชำระเกิน ${money(over)} · คืนให้ลูกค้าเอง` : ''}${docs}`, { danger: true, ok: 'เอาออก' }))) return;
     run(() => ownerApi.bookingExtras(b.id, { remove: [x.id] }));
   };
+  const move = async (x, room) => {
+    if (!(await confirm(`${x.name} เป็นของ${nameOf(b.items.find((i) => i.id === room))}?\nยอดรวมเท่าเดิม · ยอดจะอยู่ในบิลของห้องนี้${docs}`, { ok: 'บันทึกห้อง' }))) return;
+    run(() => ownerApi.bookingExtras(b.id, { set: [{ id: x.id, room }] }));
+  };
   return (<>
     {b.extras.length > 0 && <div className="box">
       <b>รายการเสริม ({b.extras.length})</b>
       {b.extras.map((x) => (
         <div key={x.id} className="row between" style={{ gap: 8, borderTop: '1px solid var(--line2)', paddingTop: 8, flexWrap: 'nowrap' }}>
-          <span style={{ minWidth: 0 }}>{x.name}{x.qty > 1 && <b> × {x.qty}</b>}<span className="muted sm" style={{ display: 'block' }}>{[extraCalc(x, b.nights), x.roomNo && 'บิลห้อง ' + x.roomNo, `${x.by || 'ระบบ'} · ${th(x.at)}`].filter(Boolean).join(' · ')}</span></span>
+          <span style={{ minWidth: 0 }}>{x.name}{x.qty > 1 && <b> × {x.qty}</b>}<span className="muted sm" style={{ display: 'block' }}>{[extraCalc(x, b.nights), many && !admin && x.roomNo && 'ห้อง ' + x.roomNo, `${x.by || 'ระบบ'} · ${th(x.at)}`].filter(Boolean).join(' · ')}</span>
+            {many && admin && <select aria-label={'ห้องที่ขอ ' + x.name} style={{ width: 'auto', minHeight: 36, marginTop: 4, ...(x.room ? {} : { borderColor: '#A35A00' }) }} disabled={busy} value={x.room || ''} onChange={(e) => move(x, e.target.value)}>{!x.room && <option value="" disabled>ยังไม่ระบุห้อง</option>}{b.items.map((i) => <option key={i.id} value={i.id}>{nameOf(i)}</option>)}</select>}</span>
           <span className="row" style={{ gap: 8, flex: 'none', flexWrap: 'nowrap' }}><span>{money(x.amount)}</span>{admin && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} disabled={busy} aria-label={'เอาออก ' + x.name} onClick={() => del(x)}>เอาออก</button>}</span>
         </div>
       ))}
     </div>}
     {admin && (open ? <div className="stack-sm">
-      <ExtraForm menu={b.extraMenu} nights={nights} rooms={b.items} busy={busy} onAdd={add} onClose={() => setOpen(false)} />
+      <ExtraForm menu={b.extraMenu} nights={nights} rooms={b.items.map((i) => ({ id: i.id, name: nameOf(i), sub: i.typeName }))} busy={busy} onAdd={add} onClose={() => setOpen(false)} />
       <Check label="แจ้งลูกค้า (อีเมล / LINE ที่ลูกค้าเลือกไว้)" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
     </div> : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setOpen(true)}>+ เพิ่มรายการเสริม</button>)}
   </>);

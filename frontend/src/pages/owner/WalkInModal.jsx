@@ -49,7 +49,10 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
   const nights = Math.max(0, diffDays(f.ci, f.co));
   const dv = Math.max(0, +disc.value || 0);
   const discAmt = !disc.type || !dv ? 0 : Math.min(sub, disc.type === 'pct' ? Math.round((sub * Math.min(100, dv)) / 100) : Math.round(dv) * nights * sel.length);
-  const extSum = exs.reduce((a, x) => a + extraAmt(x, nights), 0);
+  // รายการเสริมผูกกับห้องที่ขอ · เอาห้องออก = ไม่นับรายการของห้องนั้น
+  const selRooms = (types || []).flatMap((t) => t.free.filter((n) => sel.includes(n.id)).map((n) => ({ id: n.id, name: 'ห้อง ' + n.number, sub: t.name })));
+  const exOn = exs.filter((x) => sel.includes(x.room)), exOff = exs.length - exOn.length;
+  const extSum = exOn.reduce((a, x) => a + extraAmt(x, nights), 0);
   const total = sub - discAmt + extSum; // ค่าห้องหลังหักส่วนลด + รายการเสริม
   const roomWord = extSum ? 'ค่าห้อง + รายการเสริม' : 'ค่าห้อง';
   const pctOptions = [...new Set([...PCTS, defPct])].sort((a, b) => a - b);
@@ -72,7 +75,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !(await confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)', { ok: 'สร้างการจองต่อ' }))) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, ota, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, extras: exs, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, ota, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, extras: exOn, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -119,9 +122,10 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
             </div>}
           </div>}
           {discAmt > 0 && <div className="kv"><b>ค่าห้องหลังหักส่วนลด</b><b>{money(sub - discAmt)}</b></div>}
-          {exs.map((x, k) => <div key={k} className="kv"><span>+ {x.name}{x.qty > 1 ? ' × ' + x.qty : ''} <span className="muted sm">{extraCalc(x, nights)}</span> <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', color: 'var(--danger)' }} onClick={() => setExs(exs.filter((_, n) => n !== k))}>เอาออก</button></span><span>{money(extraAmt(x, nights))}</span></div>)}
-          {isAdmin && (exOpen ? <ExtraForm menu={menu} nights={nights} onAdd={(x) => { setExs([...exs, x]); setExOpen(false); }} onClose={() => setExOpen(false)} />
-            : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} onClick={() => setExOpen(true)}>+ เพิ่มรายการเสริม</button>)}
+          {exOn.map((x, k) => <div key={k} className="kv"><span>+ {x.name}{x.qty > 1 ? ' × ' + x.qty : ''} <span className="muted sm">{[selRooms.find((z) => z.id === x.room)?.name, extraCalc(x, nights)].filter(Boolean).join(' · ')}</span> <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', color: 'var(--danger)' }} onClick={() => setExs(exs.filter((y) => y !== x))}>เอาออก</button></span><span>{money(extraAmt(x, nights))}</span></div>)}
+          {exOff > 0 && <span className="sm" style={{ color: '#A35A00' }}>รายการเสริม {exOff} รายการเป็นของห้องที่ไม่ได้เลือกแล้ว จะไม่ถูกบันทึก</span>}
+          {isAdmin && (exOpen && sel.length > 0 ? <ExtraForm menu={menu} nights={nights} rooms={selRooms} onAdd={(xs) => { setExs([...exs, ...xs]); setExOpen(false); }} onClose={() => setExOpen(false)} />
+            : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={!sel.length} onClick={() => setExOpen(true)}>+ เพิ่มรายการเสริม{!sel.length && ' (เลือกห้องก่อน)'}</button>)}
           {kdAmt > 0 && <div className="stack-sm">
             <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
             <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>

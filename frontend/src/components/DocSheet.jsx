@@ -72,7 +72,7 @@ export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
           <tr key={k}><td>{k + 1}</td><td>ค่าห้องพัก {i.typeName} ห้อง {i.roomNo}<div className="dsm">{th(b.checkin)} – {th(b.checkout)}</div></td>
             <td className="r">{b.nights} คืน</td><td className="r">{fmt2(i.total / b.nights)}</td><td className="r">{fmt2(i.total)}</td></tr>
         ))}{(b.extras || []).map((x, k) => (
-          <tr key={'x' + k}><td>{b.items.length + k + 1}</td><td>{x.name}</td>
+          <tr key={'x' + k}><td>{b.items.length + k + 1}</td><td>{x.name}{x.roomNo && ` ห้อง ${x.roomNo}`}</td>
             <td className="r">{x.qty}{x.per === 'night' ? ` × ${x.price ? Math.round(x.amount / x.price / x.qty) : b.nights} คืน` : ''}</td><td className="r">{fmt2(x.price)}</td><td className="r">{fmt2(x.amount)}</td></tr>
         ))}</tbody>
       </table>

@@ -585,7 +585,8 @@ r.post('/bookings/:id/rooms/remove', requireActive, requirePerm('bookings_manage
 }));
 
 // รายการเสริม (Admin): { add: [{ key?, name, price, per, qty, room? }], remove: [id], notify }
-// key = จากเมนู (settings.extras แก้ราคาได้) · ไม่มี key = พิมพ์ชื่อ/ราคาเอง · room = คิดในบิลของห้องนั้น (ไม่ระบุ = ทั้งการจอง)
+// key = จากเมนู (settings.extras แก้ราคาได้) · ไม่มี key = พิมพ์ชื่อ/ราคาเอง · room = ห้องที่ขอ (คิดในบิลของห้องนั้น · หลายห้องต้องระบุ)
+// set: [{ id, room }] = ระบุ/ย้ายห้องของรายการที่มีอยู่แล้ว (ยอดรวมเท่าเดิม)
 r.post('/bookings/:id/extras', requireActive, requirePerm('bookings_manage'), admin, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t), b = await getBooking(req), d = req.body || {};
   // เช็คเอาท์แล้วก็เพิ่มได้ (เช่น ลืมคิดเงิน) · ยอดที่เพิ่มเป็นยอดค้างชำระ รับเงินที่ POST /payments
@@ -594,19 +595,26 @@ r.post('/bookings/:id/extras', requireActive, requirePerm('bookings_manage'), ad
   if (gone.length !== rm.length) throw bad('ไม่พบรายการเสริมนี้ในการจอง (อาจถูกเอาออกไปแล้ว)');
   if (gone.length && b.status === 'paid_review') throw bad('ตรวจสลิปและยืนยันการจองก่อน แล้วค่อยเอารายการเสริมออก (เพื่อให้บันทึกเงินที่ลูกค้าโอนมาครบ)');
   const add = adminExtras(s, d.add, { nights: Math.max(1, diffDays(b.checkin, b.checkout)), items: b.items, by: req.user.name });
-  if (!add.length && !gone.length) throw bad('เลือกรายการเสริมที่จะเพิ่ม');
-  const extras = [...old.filter((x) => !gone.includes(x)), ...add];
+  const moved = (Array.isArray(d.set) ? d.set : []).map((m) => {
+    const x = old.find((y) => y.id === String(m?.id) && !gone.includes(y));
+    if (!x) throw bad('ไม่พบรายการเสริมนี้ในการจอง (อาจถูกเอาออกไปแล้ว)');
+    if (!b.items.some((i) => i.id === m.room)) throw bad('ไม่พบห้องที่เลือกในการจองนี้');
+    return { ...x, room: m.room, was: x.room };
+  }).filter((x) => x.room !== x.was);
+  if (!add.length && !gone.length && !moved.length) throw bad('เลือกรายการเสริมที่จะเพิ่ม');
+  const ctx = await loadCtx(prisma, t.id), noOf = b.items.length > 1 && ((id) => { const i = b.items.find((y) => y.id === id); return i?.roomId ? roomNo(ctx, i.roomId) : ''; });
+  const extras = [...old.filter((x) => !gone.includes(x)).map((x) => { const m = moved.find((y) => y.id === x.id); return m ? { ...x, room: m.room } : x; }), ...add];
   if (extras.length > 50) throw bad('รายการเสริมได้ไม่เกิน 50 รายการต่อการจอง');
   const total = b.total + extrasSum(add) - extrasSum(gone), paid = paidSum(b), due = Math.max(0, total - paid), over = Math.max(0, paid - total);
   const deposit = b.status === 'pending_payment' && b.source === 'web' ? Math.round((total * s.depositPct) / 100) : b.deposit;
   const nb = { items: b.items, total, discount: b.discount, extras };
-  const msg = [add.length && `เพิ่มรายการเสริม: ${extrasTxt(add)}`, gone.length && `เอารายการเสริมออก: ${extrasTxt(gone)}`].filter(Boolean).join(' · ')
+  const msg = [add.length && `เพิ่มรายการเสริม: ${extrasTxt(add, noOf)}`, gone.length && `เอารายการเสริมออก: ${extrasTxt(gone, noOf)}`, moved.length && `ระบุห้องของรายการเสริม: ${extrasTxt(moved, noOf)}`].filter(Boolean).join(' · ')
     + (total !== b.total ? ` · ยอดรวม ${money(b.total)} → ${money(total)}` : '') + (over ? ` · ชำระเกิน ${money(over)} (คืนลูกค้า)` : '');
   let hist = histAdd(b, req.user, msg);
   const docs = retotalDocs(b, nb, req.user, true), fixed = docs.filter((x, k) => x !== b.docs[k]).length;
   if (fixed) hist = [{ ...hist[0], text: `ปรับเอกสารตามรายการเสริม · ${docsTxt(b, docs)}` }, ...hist];
   const upd = await save(b, { extras, total, deposit, docs, hist });
-  const sent = d.notify ? await notifyGuest(prisma, t, await loadCtx(prisma, t.id), upd, 'extras') : [];
+  const sent = d.notify ? await notifyGuest(prisma, t, ctx, upd, 'extras') : [];
   res.json({
     message: msg + (due ? ` · ค้างชำระ ${money(due)}` : '') + (fixed ? ` · ปรับใบเสร็จ ${fixed} ฉบับ` : '') + (sent.length ? ' · แจ้งลูกค้าทาง ' + channelsText(sent) : ''),
     booking: await detail(req, upd),
@@ -1059,7 +1067,7 @@ r.get('/docs', requireActive, ah(async (req, res) => {
     prisma.booking.findMany({ where: { id: { in: ids } }, include: { items: { orderBy: { sort: 'asc' } } } }),
     loadCtx(prisma, req.tenant.id),
   ]);
-  const list = rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, ...docViewOf(req.tenant, ctx, b, x) })))
+  const list = rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, noRefund: !!b.noRefund, ...docViewOf(req.tenant, ctx, b, x) })))
     .sort((a, b) => (a.doc.at === b.doc.at ? a.doc.no.localeCompare(b.doc.no) : a.doc.at.localeCompare(b.doc.at)));
   res.json({ view, d, m, today: today(), list, signs: await signsFor(prisma, req.tenant.id, list) });
 }));
@@ -1123,13 +1131,13 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   if (rooms.length !== ids.length) throw bad('ไม่พบห้องที่เลือก');
   const busy = rooms.filter((z) => !freeRooms(ctx, z.typeId, ci, co).some((f) => f.id === z.id));
   if (busy.length) throw bad(`ห้อง ${busy.map((z) => z.number).join(', ')} ไม่ว่าง`);
-  const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
+  const items = rooms.map((z, k) => ({ id: 'i' + bookingToken(), typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
   const sub = items.reduce((a, i) => a + i.total, 0);
   // ส่วนลด: เฉพาะ Admin · % ของค่าห้อง หรือ บาทต่อห้องต่อคืน
   if (d.discount && d.discount.type && !can(req.user, 'admin')) throw forbidden('ให้ส่วนลดได้เฉพาะ Admin');
   const discount = calcDiscount(d.discount, sub, diffDays(ci, co), items.length);
   if (d.extras?.length && !can(req.user, 'admin')) throw forbidden('เพิ่มรายการเสริมได้เฉพาะ Admin');
-  const extras = adminExtras(s, (d.extras || []).map((x) => ({ ...x, room: null })), { nights: diffDays(ci, co), by: req.user.name });
+  const extras = adminExtras(s, (d.extras || []).map((x) => ({ ...x, room: x?.room ? items.find((i) => i.roomId === String(x.room))?.id || 'x' : null })), { nights: diffDays(ci, co), items, by: req.user.name }); // room = id ห้อง
   const total = sub - (discount ? discount.amount : 0) + extrasSum(extras);
   const paid = Math.min(total, Math.max(0, int(d.paid)));
   // รับเงินประกันพร้อมกันได้ (เลือกเอง) · สลิปโอนเก็บไว้กับรายการรับชำระ หรือกับเงินประกันถ้าไม่ได้รับค่าห้อง
@@ -1141,7 +1149,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   if (acc) { const e = refundAccErr(acc); if (e) throw bad(e); keyDep = { ...keyDep, refundAcc: acc }; }
   if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
-  const histText = (oe ? `บันทึกการจองจาก ${ol.channel} (${th(oe.start)} – ${th(oe.end)})` : 'สร้างการจองหน้าเคาน์เตอร์') + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras)}` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
+  const histText = (oe ? `บันทึกการจองจาก ${ol.channel} (${th(oe.start)} – ${th(oe.end)})` : 'สร้างการจองหน้าเคาน์เตอร์') + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras, rooms.length > 1 && ((id) => rooms[items.findIndex((i) => i.id === id)]?.number))}` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
   const b = await prisma.booking.create({
     data: {

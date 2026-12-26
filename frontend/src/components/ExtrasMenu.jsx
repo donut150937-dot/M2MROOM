@@ -23,7 +23,7 @@ export default function ExtrasMenu({ value, onChange }) {
             <div className="grid">
               <Field label="ราคา (บาท)" type="number" min={0} value={x.price} onChange={(e) => set(i, { price: e.target.value })} required />
               <Select label="คิดราคา" value={x.per} onChange={(e) => set(i, { per: e.target.value })} options={[['stay', 'ครั้งเดียวต่อการเข้าพัก'], ['night', 'ต่อคืน']]} />
-              <Field label="ลูกค้าเลือกได้สูงสุด (ชุด)" type="number" min={1} max={99} value={x.max} onChange={(e) => set(i, { max: e.target.value })} required />
+              <Field label="ลูกค้าเลือกได้สูงสุด (ชุด ต่อการจอง รวมทุกห้อง)" type="number" min={1} max={99} value={x.max} onChange={(e) => set(i, { max: e.target.value })} required />
             </div>
             <div className="row between" style={{ gap: 8 }}>
               <Check label="ให้ลูกค้าเห็นและเลือกเองตอนจอง (ไม่ติ๊ก = ลูกค้าต้องแจ้งที่พักก่อน)" checked={!!x.show} onChange={(e) => set(i, { show: e.target.checked })} />

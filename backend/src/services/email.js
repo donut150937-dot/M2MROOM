@@ -112,7 +112,7 @@ export function bookingEmailHtml(d) {
   const nights = Math.round((new Date(b.checkout) - new Date(b.checkin)) / 86400000);
   const row = (k, v, strong) => `<tr><td style="padding:8px 0;color:#55625F;font-size:14px;border-top:1px solid #EFEBE0;width:38%">${k}</td><td style="padding:8px 0;font-size:14px;border-top:1px solid #EFEBE0;text-align:right;${strong ? 'font-weight:700;font-size:16px' : ''}">${v}</td></tr>`;
   const rooms = d.rooms.map((r) => `<tr><td style="padding:6px 0;font-size:14px"><b>${esc(L('ห้อง {0}', [r.roomNo]))}</b> <span style="color:#55625F">${esc(r.typeName)}</span></td><td style="padding:6px 0;font-size:14px;text-align:right">${money(r.total)}</td></tr>`).join('')
-    + (d.extras || []).map((x) => `<tr><td style="padding:6px 0;font-size:14px">+ ${esc(x.name)}${x.qty > 1 ? ' × ' + x.qty : ''}</td><td style="padding:6px 0;font-size:14px;text-align:right">${money(x.amount)}</td></tr>`).join('');
+    + (d.extras || []).map((x) => `<tr><td style="padding:6px 0;font-size:14px">+ ${esc(x.name)}${x.room ? ` <span style="color:#55625F">${esc(x.room)}</span>` : ''}</td><td style="padding:6px 0;font-size:14px;text-align:right">${money(x.amount)}</td></tr>`).join('');
   const pay = d.payInfo ? `
     <div style="margin-top:14px;background:#FBF3E4;border:1px solid #EBD3A6;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.6">
       <b style="font-size:16px">${L('ชำระตอนนี้ {0}', [money(d.payInfo.amount)])}</b>${d.payInfo.note ? `<br><span style="color:#55625F">${esc(d.payInfo.note)}</span>` : ''}

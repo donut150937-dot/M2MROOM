@@ -222,7 +222,7 @@ r.get('/sites/:slug/availability', ah(async (req, res) => {
 }));
 
 // ใบเสนอราคา + ล็อกห้อง เมื่อลูกค้าเข้าหน้ากรอกข้อมูล/ชำระเงิน
-// extras = [{id, qty}] รายการเสริมที่ติ๊กไว้ (ไม่ส่ง = ตามที่เลือกไว้เดิม) · เก็บราคาไว้กับการล็อกห้อง (hold.draft.addons) ตอนจองใช้ค่านี้
+// extras = [{id, qty, room}] รายการเสริมที่เลือก · room = id ห้องที่ขอ (ไม่ส่ง = ตามที่เลือกไว้เดิม) · เก็บราคาไว้กับการล็อกห้อง (hold.draft.addons) ตอนจองใช้ค่านี้
 r.post('/sites/:slug/holds', ah(async (req, res) => {
   requireOpen(req);
   const t = req.site, s = req.siteSettings;
@@ -242,7 +242,7 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
   const hold = await holdRooms(prisma, t.id, holdKey, roomIds, ci, co, s.holdMinutes);
   const had = before && before.tenantId === t.id && before.until > new Date() ? before.draft?.addons || [] : [];
   const same = before && +before.until === +hold.until; // ล็อกรอบเดิม = คงรายการและราคาที่เลือกไว้ · รอบใหม่ = ตรวจกับเมนูล่าสุด
-  const { picks, gone: extrasGone } = guestPicks(s, Array.isArray(req.body?.extras) ? req.body.extras : had.map((p) => ({ id: p.key, qty: p.qty })), same ? had : []);
+  const { picks, gone: extrasGone } = guestPicks(s, Array.isArray(req.body?.extras) ? req.body.extras : had.map((p) => ({ id: p.key, qty: p.qty, room: p.room })), same ? had : [], rooms.map((z) => z.id));
   if (JSON.stringify(picks) !== JSON.stringify(hold.draft?.addons || [])) await prisma.hold.update({ where: { key: holdKey }, data: { draft: { ...(hold.draft || {}), addons: picks } } });
 
   const lines = rooms.map((z) => {
@@ -338,8 +338,8 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   const slip = d.slip ? (isImageDataUrl(d.slip) ? d.slip : null) : null;
   if (d.slip && !slip) throw bad('ไฟล์สลิปต้องเป็นรูปภาพ ขนาดไม่เกิน 5 MB');
 
-  const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
-  const extras = fromPicks(hold.draft?.addons, diffDays(ci, co)); // ตามที่แสดงในใบเสนอราคา
+  const items = rooms.map((z, k) => ({ id: 'i' + bookingToken(), typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
+  const extras = fromPicks(hold.draft?.addons, diffDays(ci, co), (id) => (items.find((i) => i.roomId === id) || items[0]).id); // ตามที่แสดงในใบเสนอราคา
   const total = items.reduce((a, i) => a + i.total, 0) + extrasSum(extras);
   // มีเงินประกัน → ต้องกรอกบัญชีสำหรับโอนคืน
   let keyDep = newKeyDep(s, items.length);
@@ -357,7 +357,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip: file.ref, source: 'web',
         holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, lang: req.lang, // ภาษาที่ใช้ตอนจอง → อีเมล/LINE ภาษาเดียวกัน
           ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
-        keyDep, extras, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras)}` : '') }], taxReq, createdAt: today(),
+        keyDep, extras, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras, rooms.length > 1 && ((id) => rooms[items.findIndex((i) => i.id === id)]?.number))}` : '') }], taxReq, createdAt: today(),
         items: { create: items },
       },
       include: { items: { orderBy: { sort: 'asc' } } },

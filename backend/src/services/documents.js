@@ -111,7 +111,7 @@ export function docViewOf(tenant, ctx, b, doc) {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights, cancelled: b.status === 'cancelled',
       ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
       items: b.items.filter(inDoc(doc)).map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
-      extras: (b.extras || []).filter((x) => !doc.items || doc.items.includes(extraRoom(b, x))).map((x) => ({ name: x.name, price: x.price, per: x.per, qty: x.qty, amount: x.amount })),
+      extras: (b.extras || []).filter((x) => !doc.items || doc.items.includes(extraRoom(b, x))).map((x) => ({ name: x.name, roomNo: b.items.length > 1 && x.room ? roomNo(ctx, b.items.find((i) => i.id === x.room)?.roomId) : '', price: x.price, per: x.per, qty: x.qty, amount: x.amount })),
     },
   };
 }

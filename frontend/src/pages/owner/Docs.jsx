@@ -43,7 +43,10 @@ export default function Docs() {
 
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const list = data?.list || [];
-  const sum = list.reduce((a, x) => a + (x.booking.total || 0), 0);
+  // ยอดรวมนับเหมือนรายได้: ใบที่ยังใช้อยู่ + เงินที่เก็บไว้จากการยกเลิกแบบไม่คืนเงิน · ยกเลิกแบบอื่นแยกแสดง ไม่นับ
+  const add = (l, k) => l.reduce((a, x) => a + (x.booking[k] || 0), 0), off = list.filter((x) => x.booking.cancelled);
+  const kept = off.filter((x) => x.noRefund && x.booking.paid > 0), gone = off.filter((x) => !kept.includes(x));
+  const sum = add(list.filter((x) => !x.booking.cancelled), 'total') + add(kept, 'paid');
   return (
     <>
       <div className="row between" style={{ marginBottom: 14 }}>
@@ -68,18 +71,18 @@ export default function Docs() {
           </div>}
         </div>
         {!data ? <Loading /> : !list.length ? <p className="muted">ยังไม่มีเอกสารที่ออกใน{view === 'all' ? 'ระบบ' : ' ' + label}</p> : <>
-          <span className="muted sm">{label} · {list.length} ฉบับ · ยอดรวม {money(sum)} · PDF ได้หน้าละ 1 ฉบับ เรียงตามวันที่และเลขที่</span>
+          <span className="muted sm">{label} · {list.length} ฉบับ · <b>ยอดรวม {money(sum)}</b>{kept.length > 0 && ` (รวมเงินที่ยกเลิกแล้วไม่คืน ${money(add(kept, 'paid'))})`}{gone.length > 0 && ` · ยกเลิก ${gone.length} ฉบับ ${money(add(gone, 'total'))} (ไม่นับในยอดรวม)`} · PDF ได้หน้าละ 1 ฉบับ เรียงตามวันที่และเลขที่</span>
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
               <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>ประเภท</th><th>ลูกค้า / ผู้ซื้อ</th><th>การจอง</th><th className="r">ยอด</th><th /></tr></thead>
               <tbody>{list.map((x) => (
                 <tr key={x.doc.no}>
-                  <td><b>{x.doc.no}</b>{x.doc.edited && <div className="muted sm">แก้ไข {th(x.doc.edited.at)}</div>}</td>
+                  <td><b>{x.doc.no}</b>{x.booking.cancelled && <div><span className="pill bk-cancelled">{x.noRefund ? 'ยกเลิก · ไม่คืนเงิน' : 'ยกเลิก'}</span></div>}{x.doc.edited && <div className="muted sm">แก้ไข {th(x.doc.edited.at)}</div>}</td>
                   <td>{th(x.doc.at)}</td>
                   <td className="sm">{x.doc.title}</td>
                   <td>{x.doc.buyer?.name || x.booking.name}</td>
                   <td>{x.booking.code}{x.booking.split && <div className="muted sm">แยกบิล · ห้อง {x.booking.rooms}</div>}</td>
-                  <td className="r">{money(x.booking.total)}</td>
+                  <td className="r">{x.booking.cancelled ? <s className="muted">{money(x.booking.total)}</s> : money(x.booking.total)}{kept.includes(x) && <div className="muted sm">เก็บไว้ {money(x.booking.paid)}</div>}</td>
                   <td><a className="btn sec sm" href={`/doc/${x.bookingId}/${encodeURIComponent(x.doc.no)}`} target="_blank" rel="noreferrer">เปิด</a></td>
                 </tr>
               ))}</tbody>

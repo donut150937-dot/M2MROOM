@@ -7,6 +7,7 @@ import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LinePr
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey, releaseHold, parkHold } from './SiteLayout.jsx';
 import { RefundAccFields } from '../../components/RefundAcc.jsx';
+import RoomQty from '../../components/RoomQty.jsx';
 import PayMethods, { hasPay } from '../../components/PayMethods.jsx';
 import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
 
@@ -31,7 +32,7 @@ export default function SiteBook() {
   const [expired, setExpired] = useState(false);
   const [xb, setXb] = useState(false); // กำลังคิดยอดใหม่หลังติ๊กรายการเสริม
   const picksRef = useRef(null);
-  picksRef.current = quote ? quote.extras.filter((x) => x.qty > 0).map((x) => ({ id: x.id, qty: x.qty })) : undefined;
+  picksRef.current = quote ? quote.extras.flatMap((x) => Object.entries(x.rooms).map(([room, qty]) => ({ id: x.id, qty, room }))) : undefined;
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState(null);
   const path = window.location.pathname + window.location.search;
@@ -85,10 +86,10 @@ export default function SiteBook() {
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
   const gotQuote = (q) => { setQuote(q); if (q.extrasGone.length) toast(t('{0} ไม่พร้อมให้บริการแล้ว จึงไม่ได้เพิ่มในการจอง', [q.extrasGone.join(', ')]), true); };
-  // ติ๊กรายการเสริม: เซิร์ฟเวอร์ตรวจว่ายังเปิดอยู่ แล้วคิดยอดใหม่ให้ (เวลาล็อกห้องเท่าเดิม)
-  const pickExtra = async (id, qty) => {
+  // เลือกรายการเสริมของห้อง room (จองหลายห้อง = ลูกค้าระบุว่าห้องไหนต้องการ): เซิร์ฟเวอร์ตรวจว่ายังเปิดอยู่ แล้วคิดยอดใหม่ให้ (เวลาล็อกห้องเท่าเดิม)
+  const pickExtra = async (id, room, qty) => {
     setXb(true);
-    try { gotQuote(await publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: [...picksRef.current.filter((x) => x.id !== id), ...(qty > 0 ? [{ id, qty }] : [])] })); }
+    try { gotQuote(await publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: [...picksRef.current.filter((x) => x.id !== id || x.room !== room), ...(qty > 0 ? [{ id, qty, room }] : [])] })); }
     catch (x) { toast(x.message, true); } finally { setXb(false); }
   };
   const hold = useCallback(() => {
@@ -175,6 +176,7 @@ export default function SiteBook() {
       toast(x.message, true);
     } finally { setBusy(false); }
   };
+  const many = quote.lines.length > 1, room1 = quote.lines[0].roomId;
   const kd = quote.keyDeposit, picked = quote.extras.filter((x) => x.qty > 0);
 
   return (
@@ -199,11 +201,17 @@ export default function SiteBook() {
             {quote.extras.map((x) => (
               <div key={x.id} className={'payset' + (x.qty ? ' on' : '')} style={{ gap: 6 }}>
                 <div className="row between" style={{ gap: 10, flexWrap: 'nowrap', alignItems: 'flex-start' }}>
-                  <Check label={<span><b>{x.name}</b>{x.desc && <span className="muted sm" style={{ display: 'block' }}>{x.desc}</span>}</span>} checked={x.qty > 0} disabled={xb} onChange={(e) => pickExtra(x.id, e.target.checked ? 1 : 0)} />
+                  {many ? <span><b>{x.name}</b>{x.desc && <span className="muted sm" style={{ display: 'block' }}>{x.desc}</span>}</span>
+                    : <Check label={<span><b>{x.name}</b>{x.desc && <span className="muted sm" style={{ display: 'block' }}>{x.desc}</span>}</span>} checked={x.qty > 0} disabled={xb} onChange={(e) => pickExtra(x.id, room1, e.target.checked ? 1 : 0)} />}
                   <span style={{ flex: 'none' }}>{x.per === 'night' ? t('{0} / คืน', [money(x.price)]) : money(x.price)}</span>
                 </div>
-                {x.qty > 0 && (x.max > 1 || x.per === 'night') && <div className="row between" style={{ gap: 10, paddingLeft: 30 }}>
-                  {x.max > 1 ? <label className="row sm" style={{ gap: 8 }}>{t('จำนวนที่ต้องการ')} <select style={{ width: 'auto', minHeight: 36 }} value={x.qty} disabled={xb} onChange={(e) => pickExtra(x.id, +e.target.value)}>{Array.from({ length: x.max }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label> : <span />}
+                {many && <div className="stack-sm">
+                  <span className="sm">{t('ห้องไหนต้องการ กด + ที่ห้องนั้น')} <span className="muted">{t('(รวมไม่เกิน {0} ต่อการจอง)', [x.max])}</span></span>
+                  <RoomQty rooms={quote.lines.map((l) => ({ id: l.roomId, name: t('ห้อง {0}', [l.number]), sub: l.typeName }))} value={x.rooms} max={x.max} disabled={xb} onChange={(room, n) => pickExtra(x.id, room, n)} />
+                  {x.qty > 0 && <div style={{ textAlign: 'right' }}><b>{money(x.amount)}</b></div>}
+                </div>}
+                {!many && x.qty > 0 && (x.max > 1 || x.per === 'night') && <div className="row between" style={{ gap: 10, paddingLeft: 30 }}>
+                  {x.max > 1 ? <label className="row sm" style={{ gap: 8 }}>{t('จำนวนที่ต้องการ')} <select style={{ width: 'auto', minHeight: 36 }} value={x.qty} disabled={xb} onChange={(e) => pickExtra(x.id, room1, +e.target.value)}>{Array.from({ length: x.max }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label> : <span />}
                   <b>{money(x.amount)}</b>
                 </div>}
               </div>
@@ -265,7 +273,7 @@ export default function SiteBook() {
               </details>
             </div>
           ))}
-          {picked.map((x) => <KV key={x.id} k={<>+ {x.name}{x.qty > 1 && ' × ' + x.qty}</>}>{money(x.amount)}</KV>)}
+          {picked.map((x) => <KV key={x.id} k={<>+ {x.name}{x.qty > 1 && ' × ' + x.qty}{many && <span className="muted sm" style={{ display: 'block' }}>{quote.lines.filter((l) => x.rooms[l.roomId]).map((l) => t('ห้อง {0}', [l.number]) + (x.rooms[l.roomId] > 1 ? ' × ' + x.rooms[l.roomId] : '')).join(', ')}</span>}</>}>{money(x.amount)}</KV>)}
           {quote.capacity < g && <div className="banner" style={{ background: '#FBE7C2', color: '#5b3a00', margin: 0, fontSize: 14 }}>{tx('ห้องที่เลือกรองรับ {0} ท่าน (คุณระบุ {1} ท่าน) {2}', [quote.capacity, g, <Link to={back}>{t('เพิ่มห้อง')}</Link>])}</div>}
           <div className="kv" style={{ fontSize: 19, fontWeight: 700 }}><span>{t('ยอดรวม')}</span><span>{money(quote.total)}</span></div>
           {kd.online > 0 && <KV k={t('{0} (ได้คืน)', [kd.label])}>{money(kd.online)}</KV>}
