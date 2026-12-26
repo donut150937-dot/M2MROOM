@@ -20,6 +20,7 @@ import { canLink, linkUrl, newLinkKey } from '../services/lineLink.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc, docItems, docRooms, docTotal, retotal, retotalDocs } from '../services/documents.js';
+import { signOf, mySign, setSign, signsFor } from '../services/signs.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { syncOta, syncRooms, otaBoard, newOtaKey, exportUrl, cleanIcalUrl, fetchEvents, classify, takenOf, takenBookings, CHANNELS } from '../services/ota.js';
@@ -1001,21 +1002,30 @@ function docInput(req, b, type, d) {
   return { type, vat, items, buyer };
 }
 
-// ออกเอกสาร · preview:true = ส่งตัวอย่างกลับไปให้ตรวจ ยังไม่บันทึกและยังไม่ใช้เลขที่
+// ลายเซ็นของผู้ใช้ที่เข้าสู่ระบบอยู่ (ตั้ง/ลบได้เฉพาะของตัวเอง) · image = PNG พื้นโปร่งใส
+r.get('/me/sign', requireActive, requirePerm('docs'), ah(async (req, res) => res.json({ ...(await mySign(prisma, req.tenant, req.user.id)), name: req.user.name })));
+r.put('/me/sign', requireActive, requirePerm('docs'), ah(async (req, res) => { await setSign(prisma, req.tenant.id, req.user.id, req.body?.image || ''); res.json({ message: 'บันทึกลายเซ็นแล้ว' }); }));
+r.delete('/me/sign', requireActive, requirePerm('docs'), ah(async (req, res) => { await setSign(prisma, req.tenant.id, req.user.id, null); res.json({ message: 'ลบลายเซ็นแล้ว · ใบที่ออกไปแล้วยังมีลายเซ็นเดิม' }); }));
+// ผู้ออกบิล = คนที่กดออก · on = false → เว้นช่องลายเซ็นไว้ (ยังพิมพ์ชื่อ)
+const signFor = (req, on) => ({ by: req.user.name || '', img: on ? signOf(req.tenant, req.user.id) : null });
+const withSigns = async (req, view) => ({ ...view, signs: await signsFor(prisma, req.tenant.id, [view]) });
+
+// ออกเอกสาร · sign:false = ไม่ใส่ลายเซ็น (ปกติใส่ของคนที่ออก ถ้าตั้งไว้) · preview:true = ส่งตัวอย่างกลับไปให้ตรวจ ยังไม่บันทึกและยังไม่ใช้เลขที่
 r.post('/bookings/:id/docs', requireActive, requirePerm('docs'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
   if (b.status === 'cancelled') throw bad('การจองถูกยกเลิก ไม่สามารถออกเอกสารได้');
   const { type, vat, buyer, items } = docInput(req, b, d.type === 'tax' ? 'tax' : 'receipt', d);
-  const ctx = await loadCtx(prisma, req.tenant.id);
+  const ctx = await loadCtx(prisma, req.tenant.id), sign = signFor(req, d.sign !== false);
   if (d.preview) {
-    const doc = { no: peekDocNo(req.tenant, type), type, vat, at: today(), buyer, ...(items ? { items } : {}) };
-    return res.json({ preview: docViewOf(req.tenant, ctx, b, { ...doc, total: docTotal(b, doc) }) });
+    const doc = { no: peekDocNo(req.tenant, type), type, vat, at: today(), buyer, sign, ...(items ? { items } : {}) };
+    return res.json({ preview: await withSigns(req, docViewOf(req.tenant, ctx, b, { ...doc, total: docTotal(b, doc) })) });
   }
-  const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer, items });
+  const doc = await issueDocument(prisma, req.tenant.id, b, { type, vat, buyer, items, sign });
   const upd = await save(await getBooking(req), { hist: histAdd(b, req.user, `ออก${docTitle(type, vat)} ${doc.no}${items ? ` · แยกบิลห้อง ${docRooms(ctx, b, doc)} ${money(doc.total)}` : ''}`), ...(type === 'tax' ? { taxReq: buyer } : {}) });
   res.status(201).json({ message: `ออก${docTitle(type, vat)} เลขที่ ${doc.no}`, booking: await detail(req, upd) });
 }));
 
+// sign: 'mine' = ใส่ลายเซ็นของฉัน · 'none' = เอาลายเซ็นออก · ไม่ส่ง = คงเดิม
 // แก้เอกสารที่ออกแล้ว (เลขที่และวันที่เดิม · ประเภทเดิม) · preview:true = ดูตัวอย่างก่อนบันทึก
 r.put('/bookings/:id/docs/:no', requireActive, requirePerm('docs'), ah(async (req, res) => {
   const b = await getBooking(req), d = req.body || {};
@@ -1023,8 +1033,10 @@ r.put('/bookings/:id/docs/:no', requireActive, requirePerm('docs'), ah(async (re
   if (!old) throw notFound('ไม่พบเอกสาร');
   const ctx = await loadCtx(prisma, req.tenant.id);
   const input = docInput(req, b, old.type, { ...d, items: d.items === undefined ? old.items : d.items }); // ไม่ส่ง items = ห้องเดิม
+  if (d.sign === 'mine') { input.sign = signFor(req, true); if (!input.sign.img) throw bad('ยังไม่ได้ตั้งลายเซ็นของคุณ'); }
+  if (d.sign === 'none') input.sign = { by: old.sign?.by || '', img: null };
   const { doc, changes } = editedDoc(old, input, req.user, b, ctx);
-  if (d.preview) return res.json({ preview: docViewOf(req.tenant, ctx, b, doc), changes });
+  if (d.preview) return res.json({ preview: await withSigns(req, docViewOf(req.tenant, ctx, b, doc)), changes });
   if (!changes.length && old.total === doc.total) throw bad('ข้อมูลเหมือนเดิม ไม่มีอะไรเปลี่ยน');
   const upd = await save(b, {
     docs: (b.docs || []).map((x) => (x.no === old.no ? doc : x)),
@@ -1049,7 +1061,7 @@ r.get('/docs', requireActive, ah(async (req, res) => {
   ]);
   const list = rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, ...docViewOf(req.tenant, ctx, b, x) })))
     .sort((a, b) => (a.doc.at === b.doc.at ? a.doc.no.localeCompare(b.doc.no) : a.doc.at.localeCompare(b.doc.at)));
-  res.json({ view, d, m, today: today(), list });
+  res.json({ view, d, m, today: today(), list, signs: await signsFor(prisma, req.tenant.id, list) });
 }));
 
 r.get('/bookings/:id/docs/:no', requireActive, ah(async (req, res) => {
@@ -1057,7 +1069,7 @@ r.get('/bookings/:id/docs/:no', requireActive, ah(async (req, res) => {
   const b = await getBooking(req);
   const view = docView(req.tenant, await loadCtx(prisma, req.tenant.id), b, req.params.no);
   if (!view) throw notFound('ไม่พบเอกสาร');
-  res.json(view);
+  res.json(await withSigns(req, view));
 }));
 
 r.post('/bookings/:id/docs/:no/send', requireActive, requirePerm('docs'), ah(async (req, res) => {
@@ -1480,7 +1492,7 @@ r.get('/settings', requireActive, admin, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t);
   res.json({
     name: t.name, type: t.type, slug: t.slug, colors: COLORS, propertyTypes: ROOM_TYPES_OF_PROPERTY,
-    settings: { ...s, notify: maskLine(s.notify), mail: maskMail(s.mail) }, // ไม่ส่งรหัสลับ (LINE / รหัสอีเมล) กลับไปที่หน้าเว็บ
+    settings: { ...s, signs: undefined, notify: maskLine(s.notify), mail: maskMail(s.mail) }, // ไม่ส่งรหัสลับ (LINE / รหัสอีเมล) กลับไปที่หน้าเว็บ
     lineCallbackUrl: lineCallbackUrl(),
     emailReady: emailReady(),
   });

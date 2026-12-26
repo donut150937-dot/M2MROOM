@@ -15,6 +15,7 @@ import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, 
 import { findLink, claimLink, linkPath } from '../services/lineLink.js';
 import { config } from '../config.js';
 import { docView } from '../services/documents.js';
+import { isSignId, signsFor } from '../services/signs.js';
 import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
 import { storeSlip } from '../services/slips.js';
@@ -82,7 +83,7 @@ function publicSettings(s, lang) {
 
 // รูปห้อง (ไฟล์ภาพ) — cache ที่เบราว์เซอร์/CDN ได้ 1 ปี เพราะ id ไม่ซ้ำและรูปไม่ถูกแก้ทับ
 r.get('/photos/:id', ah(async (req, res) => {
-  const p = await prisma.photo.findUnique({ where: { id: String(req.params.id) } });
+  const p = isSignId(req.params.id) ? null : await prisma.photo.findUnique({ where: { id: String(req.params.id) } }); // ลายเซ็นไม่เปิดเป็นลิงก์
   if (!p) throw notFound('ไม่พบรูป');
   // รูปห้อง/โลโก้: ให้ CDN ของ Vercel เก็บ cache ด้วย (s-maxage) จะได้ไม่ดึงจากฐานข้อมูลซ้ำ · สลิป (s_) เก็บเฉพาะในเบราว์เซอร์
   const cc = p.id.startsWith('s_') ? 'private, max-age=31536000, immutable' : 'public, max-age=31536000, s-maxage=31536000, immutable';
@@ -393,7 +394,7 @@ r.get('/sites/:slug/bookings/:token/docs/:no', ah(async (req, res) => {
   const b = await bookingByToken(req);
   const view = docView(req.site, await loadCtx(prisma, req.site.id), b, String(req.params.no));
   if (!view) throw notFound('ไม่พบเอกสาร');
-  res.json(view);
+  res.json({ ...view, signs: await signsFor(prisma, req.site.id, [view]) });
 }));
 
 // ค้นหาด้วยรหัส + เบอร์โทร → คืน token

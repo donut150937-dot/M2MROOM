@@ -2,6 +2,7 @@
 //   type 'receipt' = ใบเสร็จ (ถ้า VAT = ใบเสร็จ/ใบกำกับภาษีอย่างย่อ)
 //   type 'tax'     = เอกสารเต็มรูป ระบุผู้ซื้อ (ถ้า VAT = ใบกำกับภาษี/ใบเสร็จรับเงิน)
 // doc.items = id ของรายการห้องในบิล (แยกบิล) · ไม่มี = ทั้งการจอง
+// doc.sign  = { by: ชื่อผู้ออกบิล, img: id ลายเซ็น (services/signs.js) หรือ null = เว้นไว้เซ็นเอง } · ไม่มี = ใบเก่าก่อนมีลายเซ็น
 // เลขที่เอกสาร: <prefix><ปี พ.ศ. 2 หลัก><เดือน>-<ลำดับ 4 หลัก> เช่น RC6912-0001 (รันใหม่ทุกเดือน)
 import { today, diffDays } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
@@ -44,12 +45,12 @@ export function nextDocNo(invoice, type) {
 }
 
 // ออกเอกสารใหม่ (อัปเดตเลขรันของที่พักใน transaction เดียวกับการบันทึกเอกสาร)
-export async function issueDocument(prisma, tenantId, booking, { type, vat, buyer, items }) {
+export async function issueDocument(prisma, tenantId, booking, { type, vat, buyer, items, sign }) {
   return prisma.$transaction(async (tx) => {
     const t = await tx.tenant.findUnique({ where: { id: tenantId } });
     const s = settingsOf(t);
     const { no, invoice } = nextDocNo(s.invoice, type);
-    const doc = { no, type, vat: !!vat, at: today(), buyer: buyer || { name: booking.name, phone: booking.phone }, ...(items ? { items } : {}) };
+    const doc = { no, type, vat: !!vat, at: today(), buyer: buyer || { name: booking.name, phone: booking.phone }, ...(items ? { items } : {}), ...(sign ? { sign } : {}) };
     doc.total = docTotal(booking, doc);
     await tx.tenant.update({ where: { id: t.id }, data: { settings: { ...s, invoice } } });
     await tx.booking.update({ where: { id: booking.id }, data: { docs: [...(booking.docs || []), doc] } });
@@ -62,7 +63,8 @@ export function peekDocNo(tenant, type) { return nextDocNo(settingsOf(tenant).in
 
 // แก้เอกสารที่ออกแล้ว (เลขที่เดิม) · คืน doc ใหม่ + ข้อความสรุปสิ่งที่เปลี่ยน
 const BUYER_LABEL = { name: 'ชื่อ', taxId: 'เลขผู้เสียภาษี', phone: 'โทร', branch: 'สาขา', address: 'ที่อยู่' };
-export function editedDoc(doc, { vat, buyer, items }, by, booking, ctx) {
+// sign: undefined = คงเดิม
+export function editedDoc(doc, { vat, buyer, items, sign }, by, booking, ctx) {
   const ch = [];
   const { items: oldItems, ...rest } = doc, scoped = items ? { ...rest, items } : rest;
   if (String(items || '') !== String(oldItems || '')) ch.push(`ห้องในบิล ${docRooms(ctx, booking, doc)} → ${docRooms(ctx, booking, scoped)}`);
@@ -72,7 +74,9 @@ export function editedDoc(doc, { vat, buyer, items }, by, booking, ctx) {
     if (buyer[k] === undefined || (buyer[k] || '') === (ob[k] || '')) continue;
     ch.push(k === 'address' ? 'แก้ที่อยู่' : `${l} ${ob[k] || '-'} → ${buyer[k] || '-'}`);
   }
-  const next = { ...scoped, vat: !!vat, buyer: { ...ob, ...buyer }, total: docTotal(booking, scoped), edited: { at: today(), by: by?.name || by?.email || '', n: (doc.edited?.n || 0) + 1 } };
+  if (sign && ((sign.img || null) !== (doc.sign?.img || null) || (sign.img && sign.by !== doc.sign?.by))) ch.push(sign.img ? `ใส่ลายเซ็น ${sign.by}` : 'เอาลายเซ็นออก');
+  else sign = undefined;
+  const next = { ...scoped, ...(sign ? { sign } : {}), vat: !!vat, buyer: { ...ob, ...buyer }, total: docTotal(booking, scoped), edited: { at: today(), by: by?.name || by?.email || '', n: (doc.edited?.n || 0) + 1 } };
   return { doc: next, changes: ch };
 }
 

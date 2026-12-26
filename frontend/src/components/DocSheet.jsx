@@ -1,6 +1,6 @@
 // แผ่นเอกสาร ใบเสร็จรับเงิน / ใบกำกับภาษี (ขนาด A4 สำหรับพิมพ์หรือบันทึกเป็น PDF)
 // ไม่แสดงเงินประกัน (ค่าประกันกุญแจ) ในใบเสร็จ — เป็นเงินมัดจำที่คืนลูกค้า ไม่ใช่ค่าบริการ
-// ข้อมูลมาจาก API: { doc, seller, booking } (ดู backend/src/services/documents.js)
+// ข้อมูลมาจาก API: { doc, seller, booking, signs } (ดู backend/src/services/documents.js)
 import { useLayoutEffect, useRef, useState } from 'react';
 import { th, fmt2, vatSplit, bahtText, PM, discText } from '../utils/format.js';
 import { PLATFORM, bookingShort } from './PlatformHeader.jsx';
@@ -30,9 +30,9 @@ export function FitA4({ children }) {
   );
 }
 
-export default function DocSheet({ view, draft, pdf }) {
+export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
   const { doc: d, seller: s, booking: b } = view;
-  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {}, exSum = (b.extras || []).reduce((a, x) => a + x.amount, 0);
+  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {}, sg = d.sign || {}, sig = signs?.[sg.img], exSum = (b.extras || []).reduce((a, x) => a + x.amount, 0);
   return (
     <div className="docsheet">
       {draft && <div className="ddraft">ตัวอย่าง · ยังไม่บันทึก</div>}
@@ -88,11 +88,11 @@ export default function DocSheet({ view, draft, pdf }) {
         {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} ({PM[p.method] || p.method})</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
         {b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
       </div>
-      {/* ลงชื่อผู้ออกบิลอย่างเดียว ชิดล่างซ้ายของหน้า A4 เสมอ */}
+      {/* ลงชื่อผู้ออกบิลอย่างเดียว ชิดล่างซ้ายของหน้า A4 เสมอ · ลายเซ็นและชื่อของคนที่ออกบิล วันที่ = วันที่ของเอกสาร */}
       <div className="dsign">
-        <div className="dsl"><span className="dslb">ลงชื่อ</span><span className="dline" /> ผู้ออกบิล</div>
-        <div className="dsl"><span className="dslb">(</span><span className="dline" />)</div>
-        <div className="dsl"><span className="dslb">วันที่</span><span className="dline short" /></div>
+        <div className="dsl"><span className="dslb">ลงชื่อ</span><span className="dline sig">{sig && <img src={sig} alt="ลายเซ็นผู้ออกบิล" />}</span> ผู้ออกบิล</div>
+        <div className="dsl"><span className="dslb">(</span><span className="dline val">{sg.by}</span>)</div>
+        <div className="dsl"><span className="dslb">วันที่</span><span className="dline val short">{th(d.at)}</span></div>
       </div>
       <div className="dfoot">เอกสารนี้ออกโดยระบบ {PLATFORM} · {bookingShort(s.slug)}</div>
     </div>

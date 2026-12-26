@@ -6,6 +6,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox, Icon } from '../../components/ui.jsx';
+import SignatureModal from '../../components/SignatureModal.jsx';
 import DocSheet from '../../components/DocSheet.jsx';
 import { sheetsToPdf } from '../../utils/docsPdf.js';
 import { th, thMonth, money, todayIso, addDays, monthShift } from '../../utils/format.js';
@@ -23,6 +24,7 @@ export default function Docs() {
   const q = view === 'day' ? { view, d } : view === 'month' ? { view, m } : { view };
   const { data, error, reload } = useLoad(() => ownerApi.docs(q), [view, d, m]);
   const [pdf, setPdf] = useState(null); // { list, i, n } ระหว่างสร้างไฟล์
+  const [sign, setSign] = useState(false);
   const stage = useRef(null);
   const go = (p) => setSp({ v: view, ...(view === 'day' ? { d } : view === 'month' ? { m } : {}), ...p });
 
@@ -46,9 +48,10 @@ export default function Docs() {
     <>
       <div className="row between" style={{ marginBottom: 14 }}>
         <h1 className="ph1">ใบเสร็จ / ใบกำกับภาษี</h1>
+        <div className="row" style={{ gap: 8 }}><button className="btn sec" onClick={() => setSign(true)}>ลายเซ็นของฉัน</button>
         <button className="btn" onClick={download} disabled={!list.length || !!pdf}>
           <Icon name="download" /> {pdf ? `กำลังสร้าง PDF ${pdf.i}/${pdf.n}…` : `ดาวน์โหลด PDF${list.length ? ` (${list.length} ฉบับ)` : ''}`}
-        </button>
+        </button></div>
       </div>
       <div className="card stack">
         <div className="row" style={{ gap: 10 }}>
@@ -84,7 +87,8 @@ export default function Docs() {
           </div>
         </>}
       </div>
-      {pdf && <div className="pdfstage" ref={stage} aria-hidden="true">{pdf.list.map((x) => <DocSheet key={x.doc.no} view={x} pdf />)}</div>}
+      {pdf && <div className="pdfstage" ref={stage} aria-hidden="true">{pdf.list.map((x) => <DocSheet key={x.doc.no} view={x} signs={data.signs} pdf />)}</div>}
+      {sign && <SignatureModal onClose={() => setSign(false)} />}
     </>
   );
 }

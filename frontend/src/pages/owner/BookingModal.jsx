@@ -4,13 +4,14 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
-import { Modal, KV, Field, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
+import { Modal, KV, Field, Select, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
 import { th, money, hhmm, PM, KD, floorTxt, kdBreak, kdRooms, thaiIdOk, discText, dueBreak, addDays } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
 import LineLinkBox from '../../components/LineLinkBox.jsx';
 import ExtraForm, { extraAmt, extraCalc } from '../../components/ExtraForm.jsx';
+import SignatureModal from '../../components/SignatureModal.jsx';
 import DocPreview from '../../components/DocPreview.jsx';
 
 // บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
@@ -581,6 +582,19 @@ function BuyerFields({ v, set, tax, idp }) {
 const buyerOf = (v) => ({ name: v.name, taxId: v.taxId, phone: v.phone, branch: v.branch, address: v.address });
 const setter = (v, setV) => (k) => (e) => setV({ ...v, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
 
+// ลายเซ็นบนใบที่จะออก: ใส่ของฉันอัตโนมัติ (ตั้งครั้งเดียว) หรือเว้นช่องไว้เซ็นด้วยปากกา
+function SignBox({ me, on, setOn, onSet }) {
+  if (!me) return null;
+  return (
+    <div className="box"><b>ลายเซ็นผู้ออกบิล</b>
+      {me.sign ? <>
+        <div className="row between"><img src={me.sign} alt="ลายเซ็นของฉัน" className="signimg" style={{ opacity: on ? 1 : 0.25 }} /><button type="button" className="btn ghost sm" onClick={onSet}>เปลี่ยนลายเซ็น</button></div>
+        <Check label="ใส่ลายเซ็นของฉันในใบที่ออก (ไม่ติ๊ก = เว้นช่องไว้เซ็นด้วยปากกา)" checked={on} onChange={(e) => setOn(e.target.checked)} />
+      </> : <div className="row between"><span className="muted sm">ยังไม่ได้ตั้งลายเซ็น · ใบที่ออกจะมีชื่อและวันที่ แต่เว้นช่องเซ็นไว้</span><button type="button" className="btn sec sm" onClick={onSet}>ตั้งลายเซ็นของฉัน</button></div>}
+    </div>
+  );
+}
+
 // แท็บเอกสาร: ออกใบเสร็จ / ใบกำกับภาษีเต็มรูป · ทุกครั้งแสดงตัวอย่างก่อน กด "บันทึก" ถึงออกจริง · แก้เอกสารที่ออกแล้วได้ (เลขที่เดิม)
 function DocsTab({ b, busy, run }) {
   const { user } = useAuth();
@@ -592,6 +606,9 @@ function DocsTab({ b, busy, run }) {
   const [pv, setPv] = useState(null); // ตัวอย่างที่เปิดอยู่ { view, title, changes, saveLabel, save }
   const [pbusy, setPbusy] = useState(false);
   const mayIssue = can(user, 'docs');
+  const [me, setMe] = useState(null), [signOn, setSignOn] = useState(true), [signM, setSignM] = useState(false); // ลายเซ็นของฉัน { sign, name }
+  const loadSign = () => mayIssue && ownerApi.mySign().then(setMe).catch(() => {});
+  useEffect(() => { loadSign(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // แยกบิล: ห้องที่จะออกในบิลนี้ · เริ่มต้น = ห้องที่ยังไม่มีบิล (ออกครบแล้ว = ทุกห้อง)
   const many = b.items.length > 1;
   const inDocs = (i) => b.docs.filter((d) => !d.items || d.items.includes(i.id)).map((d) => d.no);
@@ -610,16 +627,17 @@ function DocsTab({ b, busy, run }) {
       setPv({ ...meta, view: r.preview, changes: r.changes, save: async () => { if (await run(() => call(false))) { setPv(null); setEdit(null); setPick(null); } } });
     } catch (x) { toast(x.message, true); } finally { setPbusy(false); }
   };
-  const issueReceipt = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rc.vat, buyer: { name: rc.name, phone: rc.phone }, items: rooms, preview }),
+  const issueReceipt = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'receipt', vat: rc.vat, buyer: { name: rc.name, phone: rc.phone }, items: rooms, sign: signOn, preview }),
     { title: 'ตัวอย่างใบเสร็จรับเงิน' + (rc.vat ? ' / ใบกำกับภาษีอย่างย่อ' : ''), saveLabel: 'บันทึกและออกใบเสร็จ' });
-  const issueTax = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: buyerOf(tax), items: rooms, preview }),
+  const issueTax = () => openPreview((preview) => ownerApi.issueDoc(b.id, { type: 'tax', vat: tax.vat, buyer: buyerOf(tax), items: rooms, sign: signOn, preview }),
     { title: 'ตัวอย่างเอกสารเต็มรูป', saveLabel: 'บันทึกและออกเอกสาร' });
-  const saveEdit = () => openPreview((preview) => ownerApi.editDoc(b.id, edit.no, { vat: edit.vat, buyer: buyerOf(edit), items: edit.items, preview }),
+  const saveEdit = () => openPreview((preview) => ownerApi.editDoc(b.id, edit.no, { vat: edit.vat, buyer: buyerOf(edit), items: edit.items, sign: edit.sign || undefined, preview }),
     { title: 'ตัวอย่างหลังแก้ไข · ' + edit.no, saveLabel: 'บันทึกการแก้ไข' });
   const startEdit = (d) => { const by = d.buyer || {}; setEdit({ no: d.no, type: d.type, vat: d.vat, items: d.items || b.items.map((i) => i.id), name: by.name || b.name, taxId: by.taxId || '', phone: by.phone || '', branch: by.branch || 'สำนักงานใหญ่', address: by.address || '' }); };
 
   return (
     <>
+      {signM && <SignatureModal onClose={() => setSignM(false)} onSaved={loadSign} />}
       {pv && <DocPreview view={pv.view} title={pv.title} changes={pv.changes} saveLabel={pv.saveLabel} busy={busy} onSave={pv.save} onBack={() => setPv(null)} />}
       {b.docs.length > 0 && (
         <div className="box"><b>เอกสารที่ออกแล้ว</b>
@@ -645,6 +663,7 @@ function DocsTab({ b, busy, run }) {
                   </>}
                   <Check label={d.type === 'tax' ? 'มี VAT 7% → “ใบกำกับภาษี/ใบเสร็จรับเงิน”' : 'แสดงภาษีมูลค่าเพิ่ม 7% (รวมในราคาแล้ว)'} checked={edit.vat} onChange={setter(edit, setEdit)('vat')} />
                   <BuyerFields v={edit} set={setter(edit, setEdit)} tax={d.type === 'tax'} idp={'ed-' + d.no} />
+                  <Select label="ลายเซ็นผู้ออกบิล" value={edit.sign || ''} onChange={(e) => setEdit({ ...edit, sign: e.target.value })} options={[['', d.sign?.img ? `คงเดิม (ลายเซ็น ${d.sign.by})` : 'คงเดิม (ไม่มีลายเซ็น)'], ...(me?.sign ? [['mine', `ใส่ลายเซ็นของฉัน (${me.name})`]] : []), ...(d.sign?.img ? [['none', 'เอาลายเซ็นออก เว้นไว้เซ็นเอง']] : [])]} />
                   <div className="row"><button className="btn" disabled={pbusy || !edit.items.length}>{pbusy ? 'กำลังเตรียมตัวอย่าง…' : 'ดูตัวอย่างก่อนบันทึก'}</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>ยกเลิก</button></div>
                 </form>
               )}
@@ -662,6 +681,7 @@ function DocsTab({ b, busy, run }) {
             <KV k={`ยอดบิลนี้ (${rooms.length} จาก ${b.items.length} ห้อง)`}><b>{money(billSum)}</b></KV>
             {again.length > 0 && <span className="sm" style={{ color: '#A35A00' }}>ห้อง {again.map((i) => i.roomNo).join(', ')} มีบิลแล้ว ออกอีกจะเป็นบิลซ้ำ · ถ้าต้องการแยกบิลที่ออกไปแล้ว ให้กด “แก้ไข” ที่บิลเดิม เอาห้องที่จะแยกออก แล้วค่อยออกบิลใหม่ให้ห้องนั้น</span>}
           </div>}
+          <SignBox me={me} on={signOn} setOn={setSignOn} onSet={() => setSignM(true)} />
           <form className="box" onSubmit={(e) => { e.preventDefault(); issueReceipt(); }}>
             <b>ใบเสร็จรับเงิน{rc.vat && ' / ใบกำกับภาษีอย่างย่อ'}</b>
             <span className="muted sm">ยอด {money(billSum)} · ตรวจตัวอย่างก่อน แล้วกดบันทึกถึงจะออกเลขที่</span>
