@@ -25,7 +25,7 @@ export default function Calendar() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const act = async (fn, msg, off) => { if (!canBlock) return; if (!(await confirm(msg, { danger: off, ok: off ? 'ปิดขาย' : 'เปิดขาย' }))) return; try { const r = await fn(); toast(r.message); reload({ silent: true }); } catch (x) { toast(x.message, true); } };
-  if (!data.rows.length) return <><h1 className="ph1">ปฏิทินห้อง</h1><div className="card empty" style={{ marginTop: 16 }}>ยังไม่มีห้องพัก {user.role === 'owner' && <Link to="/app/rooms">เพิ่มห้องพัก</Link>}</div></>;
+  if (!data.rows.length) return <><h1 className="ph1">ปฏิทินห้อง</h1><div className="card empty" style={{ marginTop: 16 }}>ยังไม่มีห้องพัก {can(user, 'admin') && <Link to="/app/rooms">เพิ่มห้องพัก</Link>}</div></>;
 
   return (
     <>

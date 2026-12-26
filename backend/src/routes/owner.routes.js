@@ -7,7 +7,7 @@ import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.j
 import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow, bookDay } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS, GUEST_ID_MODES } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
-import { BK, PM, PERMS, ROLE_PRESETS, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
+import { BK, PM, PERMS, ROLE_PRESETS, FULL_PERMS, isFull, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
@@ -1625,10 +1625,13 @@ r.post('/billing/payments', admin, ah(async (req, res) => {
 // ---------- ผู้ใช้งาน / Operator (Admin เท่านั้น) ----------
 r.get('/users', requireActive, admin, ah(async (req, res) => {
   const users = await prisma.user.findMany({ where: { tenantId: req.tenant.id }, orderBy: { createdAt: 'asc' } });
-  res.json({ users: users.map(publicUser), perms: PERMS, presets: ROLE_PRESETS });
+  res.json({ users: users.map(publicUser), perms: PERMS, presets: ROLE_PRESETS, canFull: req.user.role === 'owner' });
 }));
 
-function permsFrom(d) {
+// สิทธิ์เต็ม (perms.admin): เจ้าของเท่านั้นที่ให้/ถอน และแก้ไขหรือปิดบัญชีสิทธิ์เต็ม (กันผู้จัดการตั้งผู้จัดการเพิ่ม หรือยึดบัญชีกันเอง)
+const ownerOnly = (req) => { if (req.user.role !== 'owner') throw forbidden('ผู้ใช้สิทธิ์เต็ม จัดการได้เฉพาะเจ้าของที่พัก'); };
+function permsFrom(req, d) {
+  if (d.perms?.admin) { ownerOnly(req); return FULL_PERMS; }
   const perms = Object.fromEntries(PERMS.map((p) => [p[0], !!(d.perms || {})[p[0]]]));
   if (!Object.values(perms).some(Boolean)) throw bad('เลือกสิทธิ์อย่างน้อย 1 รายการ');
   return perms;
@@ -1638,13 +1641,14 @@ r.post('/users', requireActive, admin, ah(async (req, res) => {
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) throw bad('กรอกชื่อและอีเมลให้ถูกต้อง');
   if (String(d.password || '').length < 8) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร');
   if (await prisma.user.findUnique({ where: { email } })) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
-  await prisma.user.create({ data: { email, name, role: 'operator', tenantId: req.tenant.id, perms: permsFrom(d), passwordHash: await bcrypt.hash(String(d.password), 10) } });
+  await prisma.user.create({ data: { email, name, role: 'operator', tenantId: req.tenant.id, perms: permsFrom(req, d), passwordHash: await bcrypt.hash(String(d.password), 10) } });
   res.status(201).json({ message: 'สร้าง Operator แล้ว · เข้าสู่ระบบด้วย ' + email });
 }));
 
 r.patch('/users/:id', requireActive, admin, ah(async (req, res) => {
   const u = await prisma.user.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id, role: 'operator' } });
   if (!u) throw notFound();
+  if (isFull(u)) ownerOnly(req);
   const d = req.body || {}, data = {};
   if (d.name !== undefined) data.name = str(d.name, 120);
   if (d.email !== undefined) {
@@ -1653,7 +1657,7 @@ r.patch('/users/:id', requireActive, admin, ah(async (req, res) => {
     if (other && other.id !== u.id) throw bad('อีเมลนี้มีผู้ใช้แล้ว');
     data.email = em;
   }
-  if (d.perms) data.perms = permsFrom(d);
+  if (d.perms) data.perms = permsFrom(req, d);
   if (typeof d.active === 'boolean') data.active = d.active;
   if (d.password) { if (String(d.password).length < 8) throw bad('รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'); data.passwordHash = await bcrypt.hash(String(d.password), 10); }
   await prisma.user.update({ where: { id: u.id }, data });

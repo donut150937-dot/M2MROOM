@@ -53,6 +53,5 @@ export const useAuth = () => useContext(AuthCtx);
 export function can(user, perm) {
   if (!user) return false;
   if (user.role === 'super' || user.role === 'owner') return true;
-  if (perm === 'admin') return false;
-  return !!(user.perms || {})[perm];
+  return !!user.perms?.admin || !!user.perms?.[perm]; // perms.admin = สิทธิ์เต็ม เท่าเจ้าของ
 }

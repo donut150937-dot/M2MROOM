@@ -8,7 +8,7 @@ import { th } from '../../utils/format.js';
 import { bookingShort, PLATFORM } from '../../components/PlatformHeader.jsx';
 
 const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', docs: 'docs', rooms: 'admin', guests: 'guests', settings: 'admin', users: 'admin', billing: 'admin' };
-const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : 'Operator');
+const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : u.perms?.admin ? 'ผู้จัดการ (สิทธิ์เต็ม)' : 'Operator');
 
 function SubBanner({ t, st, page }) {
   const l = st.daysLeft;
@@ -45,7 +45,7 @@ export default function OwnerLayout() {
 
   let body;
   if (!allowed) body = <LockCard danger={false} title="ไม่มีสิทธิ์เข้าถึงส่วนนี้" text="ส่วนนี้สำหรับ Admin (เจ้าของที่พัก) หรือผู้ที่ได้รับสิทธิ์ · ติดต่อ Admin ของที่พักเพื่อขอสิทธิ์" action={<Link className="btn sec" to={'/app/' + (menu[0]?.[0] || '')}>กลับหน้าแรก</Link>} />;
-  else if (locked) body = user.role === 'owner'
+  else if (locked) body = can(user, 'admin')
     ? <LockCard title={st.status === 'off' ? 'บัญชีถูกระงับ' : 'ระบบถูกล็อกชั่วคราว'} text={st.status === 'off' ? 'ผู้ดูแลแพลตฟอร์มได้ระงับบัญชีนี้ ข้อมูลทั้งหมดยังถูกเก็บไว้ กรุณาติดต่อทีมงาน' : 'ครบกำหนดการใช้งานแล้ว ข้อมูลห้อง การจอง และแขกยังอยู่ครบ ชำระเงินและแนบสลิปเพื่อใช้งานต่อได้ทันที'} action={st.status !== 'off' && <Link className="btn" to="/app/billing">ไปหน้าชำระเงิน</Link>} />
     : <LockCard title="ระบบถูกล็อกชั่วคราว" text="กรุณาแจ้งเจ้าของที่พัก (Admin) เพื่อชำระค่าบริการระบบ" />;
   else body = <Outlet context={{ ov, reloadOverview: () => reload({ silent: true }), page }} />;
@@ -54,7 +54,7 @@ export default function OwnerLayout() {
     <div className="shell" style={{ minHeight: '100vh' }}>
       <aside className="side">
         <span className="brand">{t.name}</span><span className="sub">{bookingShort(t.slug)}</span>
-        <div className="who"><b>{user.name || user.email}</b><span className={'pill ' + (user.role === 'owner' ? 'st-active' : 'st-trial')}>{roleName(user)}</span></div>
+        <div className="who"><b>{user.name || user.email}</b><span className={'pill ' + (can(user, 'admin') ? 'st-active' : 'st-trial')}>{roleName(user)}</span></div>
         <nav>
           {menu.map(([k, label, badge]) => (
             <NavLink key={k} to={'/app/' + k} className={() => (page === k ? 'on' : '')}>{label}{badge ? <span className="badge">{badge}</span> : null}</NavLink>
@@ -65,7 +65,7 @@ export default function OwnerLayout() {
       </aside>
       <main className="main">
         {asAdmin && <div className="banner" style={{ background: '#1B2B2A', color: '#fff' }}>โหมด Super Admin · กำลังใช้งานในนาม {user.name || user.email}<button className="btn sec sm" onClick={async () => { await backToAdmin(); nav('/admin/tenants'); }}>กลับไป Super Admin</button></div>}
-        {(user.role === 'owner' || page === 'billing') && <SubBanner t={t} st={st} page={page} />}
+        {(can(user, 'admin') || page === 'billing') && <SubBanner t={t} st={st} page={page} />}
         {body}
       </main>
     </div>

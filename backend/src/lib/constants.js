@@ -8,6 +8,7 @@ export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเ�
 export const ROOM_TYPES_OF_PROPERTY = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];
 
 // สิทธิ์ของ Operator — [key, คำอธิบาย, กลุ่ม]
+// นอกจากนี้มี perms.admin = สิทธิ์เต็ม ทำได้ทุกอย่างเท่าเจ้าของ (เจ้าของเท่านั้นที่ให้/ถอนได้)
 export const PERMS = [
   ['dashboard', 'ดูหน้าภาพรวม (เช็คอิน/เช็คเอาท์วันนี้)', 'ดูข้อมูล'],
   ['revenue', 'ดูรายได้และยอดเงินสรุป', 'ดูข้อมูล'],
@@ -23,16 +24,17 @@ export const PERMS = [
   ['guests_export', 'ส่งออก CSV (ข้อมูลการจอง/แขก)', 'สิทธิ์พิเศษ'],
 ];
 const allOn = () => Object.fromEntries(PERMS.map((p) => [p[0], true]));
+export const FULL_PERMS = { ...allOn(), admin: true };
+export const isFull = (u) => u?.role === 'operator' && !!u.perms?.admin;
 export const ROLE_PRESETS = {
   counter: { name: 'พนักงานหน้าเคาน์เตอร์', perms: { dashboard: true, bookings_view: true, calendar_view: true, guests: true, bookings_manage: true, payments: true, deposit: true, docs: true } },
-  manager: { name: 'หัวหน้ากะ / ผู้จัดการ', perms: allOn() },
+  manager: { name: 'หัวหน้ากะ', perms: allOn() },
   view: { name: 'แม่บ้าน / ดูอย่างเดียว', perms: { dashboard: true, bookings_view: true, calendar_view: true } },
 };
 
-// สิทธิ์: Super Admin และ Owner ทำได้ทุกอย่าง · 'admin' = เฉพาะ Owner
+// สิทธิ์: Super Admin, Owner และผู้ใช้สิทธิ์เต็ม (perms.admin) ทำได้ทุกอย่าง · 'admin' = งานที่สิทธิ์รายข้อให้ไม่ได้ (ห้องและราคา ตั้งค่า ผู้ใช้ ฯลฯ)
 export function can(user, perm) {
   if (!user) return false;
   if (user.role === 'super' || user.role === 'owner') return true;
-  if (perm === 'admin') return false;
-  return !!(user.perms || {})[perm];
+  return !!user.perms?.admin || !!user.perms?.[perm];
 }

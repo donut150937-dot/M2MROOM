@@ -11,7 +11,7 @@ import { downloadCsv } from '../../utils/csv.js';
 
 const PAGE = 20;
 const ROLES = [['all', 'ทั้งหมด'], ['owner', 'Admin'], ['operator', 'Operator']];
-const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : 'Operator');
+const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : u.full ? 'ผู้จัดการ (สิทธิ์เต็ม)' : 'Operator');
 
 export default function AdminUsers() {
   const [sp, setSp] = useSearchParams();
@@ -34,7 +34,7 @@ export default function AdminUsers() {
   const list = data?.items || [];
   const pages = Math.max(1, Math.ceil(list.length / PAGE)), p = Math.min(page, pages);
   const csv = () => downloadCsv('users_' + role, [['ชื่อ', 'อีเมล', 'บทบาท', 'ที่พัก', 'ลิงก์ที่พัก', 'สถานะที่พัก', 'จำนวนสิทธิ์', 'สถานะผู้ใช้', 'สร้างเมื่อ'],
-    ...list.map((u) => [u.name, u.email, roleName(u), u.tenant?.name || '', u.tenant?.slug || '', u.tenant?.statusLabel || '', u.role === 'owner' ? 'ทุกส่วน' : u.permCount, u.active === false ? 'ปิดใช้งาน' : 'ใช้งาน', String(u.createdAt).slice(0, 10)])]);
+    ...list.map((u) => [u.name, u.email, roleName(u), u.tenant?.name || '', u.tenant?.slug || '', u.tenant?.statusLabel || '', u.role === 'owner' || u.full ? 'ทุกส่วน' : u.permCount, u.active === false ? 'ปิดใช้งาน' : 'ใช้งาน', String(u.createdAt).slice(0, 10)])]);
 
   return (
     <>
@@ -60,7 +60,7 @@ export default function AdminUsers() {
                 <tr key={u.id}>
                   <td><b>{u.name || '-'}</b><div className="muted sm">{u.email}</div></td>
                   <td>{u.tenant ? <><Link to={'/admin/tenants/' + u.tenant.id}>{u.tenant.name}</Link><div><span className={'pill st-' + u.tenant.status}>{u.tenant.statusLabel}</span></div></> : '-'}</td>
-                  <td><span className={'pill ' + (u.role === 'owner' ? 'st-active' : 'st-trial')}>{roleName(u)}</span>{u.role === 'operator' && <div className="muted sm">{u.permCount} จาก {data.perms} สิทธิ์</div>}</td>
+                  <td><span className={'pill ' + (u.role === 'owner' ? 'st-active' : 'st-trial')}>{roleName(u)}</span>{u.role === 'operator' && <div className="muted sm">{u.full ? 'ทุกส่วน' : `${u.permCount} จาก ${data.perms} สิทธิ์`}</div>}</td>
                   <td>{u.active === false ? <span className="pill bk-cancelled">ปิดใช้งาน</span> : <span className="pill py-approved">ใช้งาน</span>}</td>
                   <td><div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
                     <button className="btn sm" disabled={u.active === false} onClick={() => asUser(u)}>เข้าใช้งานในนามนี้</button>

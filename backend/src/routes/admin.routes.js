@@ -3,7 +3,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { prisma } from '../db.js';
-import { PERMS } from '../lib/constants.js';
+import { PERMS, isFull } from '../lib/constants.js';
 import { ah, bad, notFound, str, int } from '../lib/http.js';
 import { today, addDays, diffDays, th } from '../lib/dates.js';
 import { authenticate, requireRole, signToken, publicUser } from '../middleware/auth.js';
@@ -145,7 +145,7 @@ r.get('/users', ah(async (req, res) => {
   const tById = Object.fromEntries(rows.map((t) => [t.id, t]));
   const list = users.map((u) => {
     const t = tById[u.tenantId];
-    return { ...publicUser(u), active: u.active, createdAt: u.createdAt, permCount: Object.values(u.perms || {}).filter(Boolean).length, tenant: t ? { id: t.id, name: t.name, slug: t.slug, status: t.status, statusLabel: t.statusLabel } : null };
+    return { ...publicUser(u), active: u.active, createdAt: u.createdAt, permCount: Object.values(u.perms || {}).filter(Boolean).length, full: isFull(u), tenant: t ? { id: t.id, name: t.name, slug: t.slug, status: t.status, statusLabel: t.statusLabel } : null };
   }).filter((u) => !q || (u.name + u.email + (u.tenant?.name || '')).toLowerCase().includes(q))
     .sort((a, b) => (a.tenant?.name || '').localeCompare(b.tenant?.name || '') || (a.role === 'owner' ? -1 : 1));
   const counts = await prisma.user.groupBy({ by: ['role'], _count: { _all: true }, where: { role: { in: ['owner', 'operator'] } } });

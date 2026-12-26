@@ -67,7 +67,7 @@ export default function Dashboard() {
   return (
     <>
       <div className="row between" style={{ marginBottom: 18 }}><h1 className="ph1">ภาพรวมวันนี้ · {th(d.today)}</h1>{can(user, 'bookings_manage') && <button className="btn" onClick={() => setWalkIn(true)}>+ จองหน้าเคาน์เตอร์ (Walk-in)</button>}</div>
-      {d.todo.some((x) => !x.done) && user.role === 'owner' && (
+      {d.todo.some((x) => !x.done) && can(user, 'admin') && (
         <div className="card stack-sm" style={{ marginBottom: 18 }}><b>เริ่มต้นใช้งาน ({d.todo.filter((x) => x.done).length}/{d.todo.length})</b>
           {d.todo.map((x) => <div key={x.text} className="row" style={{ gap: 10 }}><span className="dot" style={{ background: x.done ? 'var(--brand)' : 'var(--soft)', color: x.done ? '#fff' : 'var(--muted)' }}>{x.done ? '✓' : ''}</span>{x.done ? <span className="muted" style={{ textDecoration: 'line-through' }}>{x.text}</span> : <Link to={x.to}>{x.text}</Link>}</div>)}
         </div>

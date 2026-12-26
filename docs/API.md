@@ -43,7 +43,7 @@
 
 ## หลังบ้านที่พัก — `/api/owner` (role: owner / operator)
 
-สิทธิ์ของ Operator ตรวจที่ backend ทุก endpoint (ดู `PERMS` ใน [`backend/src/lib/constants.js`](../backend/src/lib/constants.js)) · `admin` = เฉพาะเจ้าของ · ถ้าแพ็กเกจหมดอายุจะได้ HTTP 402 `{locked:true}` (ยกเว้น billing)
+สิทธิ์ของ Operator ตรวจที่ backend ทุก endpoint (ดู `PERMS` ใน [`backend/src/lib/constants.js`](../backend/src/lib/constants.js)) · `admin` = เจ้าของ และผู้ใช้สิทธิ์เต็ม (`perms.admin:true` ทำได้ทุกอย่าง) · ถ้าแพ็กเกจหมดอายุจะได้ HTTP 402 `{locked:true}` (ยกเว้น billing)
 
 | Method | Path | สิทธิ์ | คำอธิบาย |
 |---|---|---|---|
@@ -103,8 +103,8 @@
 | POST/DELETE | `/settings/bank-qr` | admin | รูป QR ของบัญชีธนาคาร (`bankQr`, ไม่บังคับ) · แสดงให้ลูกค้าเฉพาะเมื่อเปิดใช้เลขบัญชี (เว็บจอง อีเมล และการ์ด LINE) |
 | GET | `/billing` | admin | ไซซ์ + ราคาต่อระยะเวลา + ประวัติชำระ |
 | POST | `/billing/payments` | admin | แนบสลิปค่าแพ็กเกจ `{planId,slip}` |
-| GET/POST | `/users` | admin | รายการ / สร้าง Operator |
-| PATCH | `/users/:id` | admin | แก้ไข / เปิด-ปิดใช้งาน |
+| GET/POST | `/users` | admin | รายการ / สร้าง Operator · `perms.admin:true` = สิทธิ์เต็ม ให้/ถอนได้เฉพาะเจ้าของ (`canFull`) |
+| PATCH | `/users/:id` | admin | แก้ไข / เปิด-ปิดใช้งาน · ผู้ใช้สิทธิ์เต็มแก้ได้เฉพาะเจ้าของ |
 
 ## Super Admin — `/api/admin` (role: super)
 
