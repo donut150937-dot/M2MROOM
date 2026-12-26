@@ -3,6 +3,7 @@
 // ข้อมูลมาจาก API: { doc, seller, booking, signs } (ดู backend/src/services/documents.js)
 import { useLayoutEffect, useRef, useState } from 'react';
 import { th, fmt2, vatSplit, bahtText, payWay, discText } from '../utils/format.js';
+import { itemTxt } from '../utils/lease.js';
 import { PLATFORM, bookingShort } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
@@ -54,7 +55,7 @@ export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
           <table className="dmeta"><tbody>
             <tr><td>เลขที่</td><td><b>{d.no}</b></td></tr>
             <tr><td>วันที่</td><td>{th(d.at)}</td></tr>
-            <tr><td>อ้างอิงการจอง</td><td>{b.code}</td></tr>
+            <tr><td>{b.lease ? 'อ้างอิงสัญญา' : 'อ้างอิงการจอง'}</td><td>{b.code}</td></tr>
           </tbody></table>
         </div>
       </div>
@@ -74,7 +75,9 @@ export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
         ))}{(b.extras || []).map((x, k) => (
           <tr key={'x' + k}><td>{b.items.length + k + 1}</td><td>{x.name}{x.roomNo && ` ห้อง ${x.roomNo}`}</td>
             <td className="r">{x.qty}{x.per === 'night' ? ` × ${x.price ? Math.round(x.amount / x.price / x.qty) : b.nights} คืน` : ''}</td><td className="r">{fmt2(x.price)}</td><td className="r">{fmt2(x.amount)}</td></tr>
-        ))}</tbody>
+        ))}{(b.lease?.items || []).map((i, k) => { const x = itemTxt(i, b.lease); return (
+          <tr key={'l' + k}><td>{k + 1}</td><td>{x.name}{x.sub && <div className="dsm">{x.sub}</div>}</td><td className="r">{x.qty}</td><td className="r">{fmt2(x.price)}</td><td className="r">{fmt2(i.amount)}</td></tr>
+        ); })}</tbody>
       </table>
       <div className="dsum">
         <div className="dwords">({bahtText(b.total)})</div>

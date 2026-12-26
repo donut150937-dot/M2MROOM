@@ -29,6 +29,6 @@ export function bookDay(lateUntil, at = now()) { return lateWindow(lateUntil, at
 
 const TM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 export function th(s) { if (!s) return '-'; const d = parse(s); return d.getDate() + ' ' + TM[d.getMonth()] + ' ' + (d.getFullYear() + 543); }
-export function money(n) { return '฿' + Math.round(Number(n) || 0).toLocaleString('th-TH'); }
+export function money(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH'); }
 // ยอดที่อาจมีเศษสตางค์ (เช่น รวม VAT) · เต็มบาทไม่แสดงทศนิยม
 export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return '฿' + v.toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }

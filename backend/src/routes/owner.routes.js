@@ -11,7 +11,7 @@ import { BK, PM, PERMS, ROLE_PRESETS, FULL_PERMS, isFull, ROOM_TYPES_OF_PROPERTY
 import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '../middleware/auth.js';
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
-import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, leaseOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
 import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares, withoutRooms, kdFor, feeOf, receivedOf, otaInput, otaPay, otaTxt, splitBy } from '../services/bookings.js';
 import { cleanI18n, siteName } from '../lib/i18n.js';
 import { cleanCatalog, adminExtras, extrasAt, extrasSum, extrasTxt } from '../services/extras.js';
@@ -19,12 +19,15 @@ import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/
 import { canLink, linkUrl, newLinkKey } from '../services/lineLink.js';
 import { maskMail, mergeMail, verifySmtp } from '../services/email.js';
 import { isImageDataUrl } from './public.routes.js';
-import { issueDocument, docView, docViewOf, docTitle, peekDocNo, editedDoc, docItems, docRooms, docTotal, retotal, retotalDocs } from '../services/documents.js';
+import { issueDocument, docView, docViewOf, leaseDocView, docTitle, peekDocNo, editedDoc, docItems, docRooms, docTotal, retotal, retotalDocs } from '../services/documents.js';
 import { signOf, mySign, setSign, signsFor } from '../services/signs.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { syncOta, syncRooms, otaBoard, newOtaKey, exportUrl, cleanIcalUrl, fetchEvents, classify, takenOf, takenBookings, CHANNELS } from '../services/ota.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl, isFriend } from '../services/lineSettings.js';
+
+import leaseRoutes from './lease.routes.js';
+import { leaseSum } from '../services/leases.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -38,24 +41,29 @@ const requireActive = ah(async (req, _res, next) => {
 const admin = requirePerm('admin');
 // ย้ายห้อง/เปลี่ยนวัน: อัปเดตปฏิทิน OTA ก่อนตรวจห้องว่าง
 const freshOta = ah(async (req, _res, next) => { await syncOta(prisma, { tenantId: req.tenant.id }, { maxAge: 2 * 60000 }); next(); });
+r.use('/leases', requireActive, leaseRoutes); // ห้องเช่ารายเดือน
 // คอลัมน์ที่หน้ารายการ/ภาพรวมไม่ใช้ (หนัก) — ไม่ต้องดึงจากฐานข้อมูล
 const LIST_OMIT = { docs: true, notify: true, taxReq: true };
 
 // ---------- ภาพรวมบัญชี (ใช้สร้างเมนู) ----------
 r.get('/overview', ah(async (req, res) => {
   const t = req.tenant;
-  const [st, review] = await Promise.all([
+  const [st, review, leaseLate] = await Promise.all([
     tenantStatus(prisma, t),
     prisma.booking.count({ where: { tenantId: t.id, status: 'paid_review' } }),
+    can(req.user, 'leases') ? prisma.leaseBill.count({ where: { tenantId: t.id, due: { lt: today() }, paid: { lt: prisma.leaseBill.fields.total }, lease: { status: { not: 'cancelled' } } } }) : 0,
   ]);
   res.json({
     tenant: { id: t.id, slug: t.slug, name: t.name, type: t.type, plan: t.plan, expiresAt: t.expiresAt, color: settingsOf(t).color, depositPct: settingsOf(t).depositPct, lateUntil: settingsOf(t).lateUntil, guestId: settingsOf(t).guestId },
-    status: st, user: publicUser(req.user), reviewCount: review, perms: PERMS, today: today(),
+    status: st, user: publicUser(req.user), reviewCount: review, leaseLate, perms: PERMS, today: today(),
   });
 }));
 
 // สรุปการจองผ่าน OTA: n การจอง · gross ลูกค้าจ่าย · fee ค่าบริการที่หัก · wait ยังไม่ได้ใส่ยอดที่ได้รับจริง
 const otaSum = (list) => { const l = list.filter((b) => b.ota); return { n: l.length, gross: l.reduce((a, b) => a + b.ota.gross, 0), fee: l.reduce((a, b) => a + feeOf(b), 0), wait: l.filter((b) => b.ota.net == null).length }; };
+
+// บิลห้องรายเดือนที่เกี่ยวกับช่วงตั้งแต่วันที่ from: เดือนของบิล หรือวันที่รับเงิน อยู่ในช่วงนั้น (บิลเก่าที่เพิ่งจ่าย)
+const leaseBills = (tenantId, from) => prisma.leaseBill.findMany({ where: { tenantId, month: { gte: monthShift(from.slice(0, 7), -12) }, lease: { status: { not: 'cancelled' } } }, include: { lease: { select: { code: true, name: true, room: { select: { number: true } } } } }, omit: { docs: true } });
 
 // ---------- แดชบอร์ด ----------
 r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res) => {
@@ -64,7 +72,7 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
   // ดึงเฉพาะที่ใช้ (ไม่ดึงการจองทั้งหมดตั้งแต่เริ่มใช้ระบบ — ข้อมูลจะโตทุกเดือน): ห้องคืนนี้ · เข้า/ออกวันนี้ · นับตามสถานะ · รอคืนเงินประกัน · ยอดขาย 6 เดือน
   const lw = lateWindow(s.lateUntil), yday = addDays(d, -1), W = { tenantId: t.id };
   const showRev = can(req.user, 'revenue'), months = [...Array(6)].map((_, k) => monthShift(m, k - 5));
-  const [ctx, near, byStatus, held, sales] = await Promise.all([
+  const [ctx, near, byStatus, held, sales, bills] = await Promise.all([
     loadCtx(prisma, t.id, { from: d, to: addDays(d, 1) }),
     prisma.booking.findMany({
       where: { ...W, OR: [{ checkin: { in: [yday, d] }, status: { in: ['confirmed', 'paid_review', 'pending_payment'] } }, { checkout: d, status: 'checked_in' }] },
@@ -76,6 +84,7 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
       where: { ...W, checkin: { gte: months[0] + '-01', lt: monthShift(m, 1) + '-01' } },
       select: { status: true, total: true, noRefund: true, pays: true, ota: true, checkin: true, checkout: true, items: { select: { id: true } } },
     }) : [],
+    showRev ? leaseBills(t.id, months[0] + '-01') : [],
   ]);
   const nOf = (st) => byStatus.find((x) => x.status === st)?._count._all || 0;
   const ser = (b) => serializeBooking(ctx, b);
@@ -89,7 +98,7 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
     today: d, lateNight: lw,
     arrivals: arrivals.map(ser), departures: departures.map(ser),
     inHouse: nOf('checked_in'),
-    occupied, roomsTotal,
+    occupied, roomsTotal, leased: ctx.rooms.filter((z) => z.active && leaseOn(ctx, z.id, d)).length,
     review: nOf('paid_review'),
     unpaid: nOf('pending_payment'),
     refundCount: refund.length, refundAmount: refund.reduce((a, b) => a + b.keyDep.amount, 0),
@@ -110,7 +119,8 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
       bookings: inM.length,
       roomNights: inM.filter((b) => paidSt.includes(b.status)).reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
       pending: sales.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
-      series: months.map((x) => ({ month: x, total: sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
+      lease: leaseSum(bills, (x) => x === m, (x) => x.startsWith(m)),
+      series: months.map((x) => ({ month: x, lease: leaseSum(bills, (y) => y === x, () => false).billed, total: sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
     };
   }
   res.json(out);
@@ -133,6 +143,7 @@ r.get('/calendar', requireActive, requirePerm('calendar_view'), ah(async (req, r
           free: blocked ? [] : freeRooms(ctx, x.id, d, addDays(d, 1)).map((n) => n.number),
           closed: roomsOf(ctx, x.id, true).filter((n) => roomShut(ctx, n.id, d)).map((n) => n.number),
           ota: roomsOf(ctx, x.id, true).filter((n) => otaOn(ctx, n.id, d)).map((n) => ({ number: n.number, channel: otaOn(ctx, n.id, d).channel })),
+          lease: roomsOf(ctx, x.id, true).filter((n) => leaseOn(ctx, n.id, d)).map((n) => ({ number: n.number, name: leaseOn(ctx, n.id, d).name })),
         };
       }),
     })),
@@ -155,10 +166,10 @@ r.get('/room-status', requireActive, requirePerm('calendar_view'), ah(async (req
   const types = ctx.roomTypes.map((x) => {
     const blocked = isBlocked(ctx, x.id, d);
     const rooms = roomsOf(ctx, x.id, false).map((z) => {
-      const b = byRoom.get(z.id), ota = b ? null : otaOn(ctx, z.id, d);
-      const state = b ? 'booked' : ota ? 'ota' : !z.active ? 'off' : roomClosed(ctx, z.id, d) ? 'closed' : blocked || !x.active ? 'blocked' : 'free';
-      if (z.active) { total++; if (state === 'free') free++; if (b || ota) occupied++; }
-      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}), ...(ota ? { ota } : {}), ...(state === 'closed' ? { note: roomClosedNote(ctx, z.id, d) } : {}) };
+      const b = byRoom.get(z.id), ota = b ? null : otaOn(ctx, z.id, d), ls = b || ota ? null : leaseOn(ctx, z.id, d);
+      const state = b ? 'booked' : ota ? 'ota' : ls ? 'lease' : !z.active ? 'off' : roomClosed(ctx, z.id, d) ? 'closed' : blocked || !x.active ? 'blocked' : 'free';
+      if (z.active) { total++; if (state === 'free') free++; if (b || ota || ls) occupied++; }
+      return { number: z.number, floor: z.floor, state, ...(b ? { booking: guest(b) } : {}), ...(ota ? { ota } : {}), ...(ls ? { lease: { name: ls.name, out: ls.out } } : {}), ...(state === 'closed' ? { note: roomClosedNote(ctx, z.id, d) } : {}) };
     });
     const un = unassigned.get(x.id) || [];
     occupied += un.length;
@@ -286,6 +297,13 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
   const rows = Object.fromEntries(keys.map((k) => [k, { key: k, bookings: 0, roomNights: 0, revenue: 0, pending: 0, received: 0, kd: 0, fee: 0 }]));
   const ctx = await loadCtx(prisma, t.id);
   const all = await prisma.booking.findMany({ where: { tenantId: t.id }, include: { items: { orderBy: { sort: 'asc' } } } });
+  // ห้องรายเดือน แยกจากรายวัน: billed = ยอดบิลของเดือน/ปีนั้น · received = เงินที่รับในช่วง · dep = หักจากเงินประกันตอนย้ายออก
+  const span = view === 'day' ? m : y, bills = await leaseBills(t.id, view === 'day' ? m + '-01' : y + '-01-01'), hitS = (x) => x.startsWith(span);
+  const lease = {
+    ...leaseSum(bills, hitS, hitS),
+    rows: keys.map((k) => { const x = leaseSum(bills, (z) => z === k, (z) => keyOf(z) === k); return { key: k, billed: x.billed, received: x.received, dep: x.dep }; }),
+    list: bills.filter((b) => hitS(b.month)).sort((a, b) => a.month.localeCompare(b.month) || a.lease.room.number.localeCompare(b.lease.room.number, undefined, { numeric: true })).map((b) => ({ id: b.id, month: b.month, kind: b.kind, room: b.lease.room.number, name: b.lease.name, total: b.total, paid: b.paid })),
+  };
   const paidSt = ['confirmed', 'checked_in', 'checked_out'], pendSt = ['pending_payment', 'paid_review'];
   const details = [], sold = [];
   // รายการรับเงินจริง (เฉพาะมุมมองรายวัน): 1 แถว = 1 การจองต่อ 1 วันที่รับเงิน · ค่าห้องแยกตามวิธีชำระ + เงินประกัน
@@ -314,7 +332,7 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
   const list = keys.map((k) => rows[k]);
   const sum = (f) => list.reduce((a, x) => a + x[f], 0);
   res.json({
-    view, month: m, year: y, today: d, rows: list,
+    view, month: m, year: y, today: d, rows: list, lease,
     totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received'), kd: sum('kd'), fee: sum('fee'), ota: otaSum(sold) },
     details: details.sort((a, b) => a.checkin.localeCompare(b.checkin)),
     receipts: [...rec.values()].sort((a, b) => a.day.localeCompare(b.day) || a.code.localeCompare(b.code)),
@@ -1113,11 +1131,13 @@ r.get('/docs', requireActive, ah(async (req, res) => {
   const hit = (x) => (view === 'day' ? x.at === d : view === 'month' ? String(x.at).startsWith(m) : true);
   const heads = await prisma.booking.findMany({ where: { tenantId: req.tenant.id }, select: { id: true, docs: true } });
   const ids = heads.filter((h) => Array.isArray(h.docs) && h.docs.some(hit)).map((h) => h.id);
-  const [rows, ctx] = await Promise.all([
+  const seeRent = can(req.user, 'leases');
+  const [rows, ctx, bills] = await Promise.all([
     prisma.booking.findMany({ where: { id: { in: ids } }, include: { items: { orderBy: { sort: 'asc' } } } }),
     loadCtx(prisma, req.tenant.id),
+    seeRent ? prisma.leaseBill.findMany({ where: { tenantId: req.tenant.id, paid: { gt: 0 } }, include: { lease: { select: { code: true, name: true, phone: true, room: { select: { number: true } } } } } }) : [],
   ]);
-  const list = rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, noRefund: !!b.noRefund, ...docViewOf(req.tenant, ctx, b, x) })))
+  const list = [...bills.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: 'rent-' + b.id, noRefund: false, ...leaseDocView(req.tenant, b.lease, b, x) }))), ...rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, noRefund: !!b.noRefund, ...docViewOf(req.tenant, ctx, b, x) })))]
     .sort((a, b) => (a.doc.at === b.doc.at ? a.doc.no.localeCompare(b.doc.no) : a.doc.at.localeCompare(b.doc.at)));
   res.json({ view, d, m, today: today(), list, signs: await signsFor(prisma, req.tenant.id, list) });
 }));
@@ -1223,6 +1243,8 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
 }));
 
 // ---------- ห้องพักและราคา (Admin เท่านั้น) ----------
+const leaseBrief = (ctx, roomId, d) => { const l = ctx.leases.find((x) => x.roomId === roomId && x.until > d); return l ? { id: l.id, name: l.name, start: l.start, out: l.out } : null; };
+const noLease = async (where) => { if (await prisma.lease.count({ where })) throw bad('มีประวัติสัญญาเช่ารายเดือน ลบไม่ได้ — ใช้ปิดใช้งานแทน'); };
 r.get('/room-types', requireActive, admin, ah(async (req, res) => {
   const ctx = await loadCtx(prisma, req.tenant.id), d = today();
   // แขกในห้องวันนี้ (เข้าพักอยู่ หรือมีการจองคืนนี้)
@@ -1235,7 +1257,7 @@ r.get('/room-types', requireActive, admin, ah(async (req, res) => {
   const closed = {};
   for (const [k, note] of ctx.roomBlocks) { const [id, date] = k.split('|'); if (date >= d) (closed[id] ||= []).push({ date, note }); }
   for (const a of Object.values(closed)) a.sort((p, q) => p.date.localeCompare(q.date));
-  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false).map((z) => ({ ...z, guest: guestIn(z.id), closed: closed[z.id] || [] })) })));
+  res.json(ctx.roomTypes.map((x) => ({ ...x, rooms: roomsOf(ctx, x.id, false).map((z) => ({ ...z, guest: guestIn(z.id), lease: leaseBrief(ctx, z.id, d), closed: closed[z.id] || [] })) })));
 }));
 
 // ---------- ปิดห้องรายห้องเป็นรายวัน (ซ่อม / ทำความสะอาดใหญ่ / เจ้าของใช้เอง) ----------
@@ -1252,7 +1274,7 @@ r.get('/rooms/:id/blocks', requireActive, requirePerm('calendar_block'), ah(asyn
   const days = [];
   for (let x = from; x < to; x = addDays(x, 1)) {
     const b = ctx.bookings.find((y) => y.checkin <= x && x < y.checkout && y.items.some((i) => i.roomId === z.id));
-    days.push({ date: x, closed: roomShut(ctx, z.id, x), ota: otaOn(ctx, z.id, x)?.channel || '', note: roomClosedNote(ctx, z.id, x), booking: b ? { code: b.code, name: b.name } : null });
+    days.push({ date: x, closed: roomShut(ctx, z.id, x), ota: otaOn(ctx, z.id, x)?.channel || '', lease: leaseOn(ctx, z.id, x)?.name || '', note: roomClosedNote(ctx, z.id, x), booking: b ? { code: b.code, name: b.name } : null });
   }
   res.json({ room: { id: z.id, number: z.number, floor: z.floor, active: z.active, typeName: z.type.name }, month: m, today: d, days });
 }));
@@ -1432,6 +1454,7 @@ r.delete('/room-types/:id', requireActive, admin, ah(async (req, res) => {
   const x = await prisma.roomType.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
   if (!x) throw notFound();
   if (await prisma.bookingItem.count({ where: { typeId: x.id } })) throw bad('หมวดนี้มีประวัติการจอง ลบไม่ได้ — ใช้ "ปิดขาย" แทน');
+  await noLease({ room: { typeId: x.id } });
   await prisma.roomType.delete({ where: { id: x.id } });
   await deletePhotos(prisma, req.tenant.id, (x.photos || []).map((p) => p.id));
   res.json({ message: `ลบหมวด ${x.name} แล้ว` });
@@ -1548,6 +1571,7 @@ r.delete('/rooms/:id', requireActive, admin, ah(async (req, res) => {
   const z = await prisma.room.findFirst({ where: { id: req.params.id, tenantId: req.tenant.id } });
   if (!z) throw notFound();
   if (await prisma.bookingItem.count({ where: { roomId: z.id, booking: { status: { in: ['pending_payment', 'paid_review', 'confirmed', 'checked_in'] } } } })) throw bad('ห้องนี้มีการจองที่ยังไม่จบ ลบไม่ได้ — ใช้ "ปิดใช้งาน" แทน');
+  await noLease({ roomId: z.id });
   await prisma.room.delete({ where: { id: z.id } });
   res.json({ message: `ลบห้อง ${z.number} แล้ว` });
 }));

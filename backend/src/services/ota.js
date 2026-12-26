@@ -16,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { config } from '../config.js';
 import { today, addDays, nightsList, iso, isDate } from '../lib/dates.js';
 import { bad } from '../lib/http.js';
+import { leaseEnd } from './leases.js';
 
 export const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'checked_in', 'checked_out'];
 export const CHANNELS = ['Agoda', 'Airbnb', 'Booking.com', 'Expedia', 'Trip.com', 'Vrbo'];
@@ -195,7 +196,7 @@ export async function busyRanges(prisma, link) {
   const room = await prisma.room.findUnique({ where: { id: link.roomId }, include: { type: { select: { active: true } } } });
   if (!room.active || !room.type.active) return [[from, to]]; // ห้อง/หมวดปิดใช้งาน = ปิดขายทั้งหมด
   const date = { gte: from, lt: to };
-  const [items, roomBlocks, blocks, others] = await Promise.all([
+  const [items, roomBlocks, blocks, others, leases] = await Promise.all([
     prisma.bookingItem.findMany({
       where: { roomId: room.id, booking: { status: { in: LIVE_STATUSES }, checkout: { gt: from }, NOT: { status: 'pending_payment', holdUntil: { lte: new Date() } } } },
       select: { booking: { select: { checkin: true, checkout: true } } },
@@ -203,9 +204,11 @@ export async function busyRanges(prisma, link) {
     prisma.roomBlock.findMany({ where: { roomId: room.id, date }, select: { date: true } }),
     prisma.block.findMany({ where: { typeId: room.typeId, date }, select: { date: true } }),
     prisma.otaLink.findMany({ where: { roomId: room.id, id: { not: link.id } } }),
+    prisma.lease.findMany({ where: { roomId: room.id, status: { in: ['active', 'ended'] } } }),
   ]);
   const days = new Set([...roomBlocks, ...blocks].map((x) => x.date));
   for (const { booking: b } of items) for (const d of nightsList(b.checkin, b.checkout)) days.add(d);
+  for (const l of leases) { const e = leaseEnd(l); for (const d of nightsList(l.start > from ? l.start : from, e < to ? e : to)) days.add(d); } // ผู้เช่ารายเดือน
   for (const k of (await otaMap(prisma, others)).keys()) days.add(k.split('|')[1]);
   const out = [];
   for (const d of [...days].filter((x) => x >= from && x < to).sort()) {
@@ -231,7 +234,9 @@ export async function otaBoard(prisma, tenantId) {
     where: { roomId: { in: links.map((l) => l.roomId) }, booking: { tenantId, status: { in: LIVE_STATUSES }, checkout: { gt: t0 }, NOT: { status: 'pending_payment', holdUntil: { lte: new Date() } } } },
     select: { roomId: true, booking: { select: { id: true, code: true, name: true, checkin: true, checkout: true } } },
   });
-  const brief = (b) => ({ id: b.id, code: b.code, name: b.name, checkin: b.checkin, checkout: b.checkout });
+  // ห้องที่ปล่อยเช่ารายเดือน แต่ OTA ขายไปแล้ว = ซ้อนกันเหมือนการจอง
+  const leases = (await prisma.lease.findMany({ where: { tenantId, status: 'active', roomId: { in: links.map((l) => l.roomId) } } })).map((l) => ({ roomId: l.roomId, booking: { id: l.id, code: l.code, name: l.name, checkin: l.start, checkout: leaseEnd(l), lease: true } }));
+  const brief = (b) => ({ id: b.id, code: b.code, name: b.name, checkin: b.checkin, checkout: b.checkout, ...(b.lease ? { lease: true } : {}) });
   const stays = [], alerts = [];
   for (const l of links) {
     const base = { linkId: l.id, channel: l.channel, roomId: l.roomId, roomNo: l.room.number, typeName: l.room.type.name };
@@ -241,7 +246,7 @@ export async function otaBoard(prisma, tenantId) {
       const s = { ...base, uid: e.uid, start: e.start, end: e.end, sum: e.sum, info: e.info, booking: b && b.status !== 'cancelled' ? brief(b) : null, clash: [], also: [] };
       if (nights.length) {
         const hit = (x, y) => nights.some((d) => x <= d && d < y);
-        s.clash = items.filter((i) => i.roomId === l.roomId && i.booking.id !== b?.id && hit(i.booking.checkin, i.booking.checkout)).map((i) => brief(i.booking));
+        s.clash = [...items, ...leases].filter((i) => i.roomId === l.roomId && i.booking.id !== b?.id && hit(i.booking.checkin, i.booking.checkout)).map((i) => brief(i.booking));
         s.also = links.filter((o) => o.id !== l.id && o.roomId === l.roomId && (o.events || []).some((x) => eventNights(o, x, bks).some((d) => nights.includes(d)))).map((o) => o.channel);
       }
       stays.push(s);

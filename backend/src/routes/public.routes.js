@@ -92,6 +92,13 @@ r.get('/photos/:id', ah(async (req, res) => {
 }));
 
 // รูปบัตร/พาสปอร์ต — เปิดได้เฉพาะลิงก์ที่มีลายเซ็นจากหน้ารายละเอียดการจองของพนักงาน · cache เฉพาะในเบราว์เซอร์ (private)
+// รูปบัตร/สัญญาของผู้เช่ารายเดือน (ลิงก์มีลายเซ็นเหมือนรูปบัตรผู้เข้าพัก)
+r.get('/leasephotos/:id/:sig', ah(async (req, res) => {
+  const id = String(req.params.id), p = idPhotoSigOk('lease:' + id, req.params.sig) && await prisma.leasePhoto.findUnique({ where: { id }, select: { mime: true, data: true } });
+  if (!p) throw notFound('ไม่พบรูป');
+  res.set({ 'Content-Type': p.mime, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+  res.send(Buffer.from(p.data));
+}));
 r.get('/idphotos/:id/:sig', ah(async (req, res) => {
   const id = String(req.params.id);
   if (!idPhotoSigOk(id, req.params.sig)) throw notFound('ไม่พบรูป');

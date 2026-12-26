@@ -162,6 +162,26 @@
 - ลูกค้าไม่เห็น `ota` · ใบเสร็จแสดงยอดเต็มและ "ชำระผ่าน …" ไม่แสดงค่าบริการ
 - เลื่อนวัน = คงราคาเดิม · อยู่ต่อ = คืนที่เพิ่มเก็บที่ที่พัก · เอาห้องออก = ต้องแก้ยอด OTA เอง
 
+## ห้องรายเดือน — `/api/owner/leases` (ตาราง `Lease`, `LeaseBill`, `LeasePhoto`)
+ห้องที่มีสัญญา = ปิดขายรายวันอัตโนมัติ (เว็บจอง หน้าเคาน์เตอร์ และปฏิทินที่ส่ง OTA) ตั้งแต่ `start` จนถึงวันย้ายออก · `end` ใช้เตือนว่าครบสัญญา ไม่ได้เปิดห้องเอง · การคำนวณอยู่ใน `services/leases.js`
+
+บิลเดือน M = ค่าเช่าของเดือน M + ค่าน้ำ/ไฟที่ใช้มาจนถึงวันจด · บิลแรกของผู้เช่าใหม่คิดค่าเช่าตามจำนวนวันและออกให้ตอนทำสัญญา · ปัดเป็นบาทเต็มทุกรายการ · เงินประกันไม่นับเป็นรายได้ จนกว่าจะหักตอนย้ายออก
+
+| Method | Path | สิทธิ์ | ใช้ทำ |
+|---|---|---|---|
+| GET | `/?m=YYYY-MM` · `/contracts` · `/:id` | leases | บิลของเดือน + ห้องที่รอจดมิเตอร์ · รายการสัญญา · รายละเอียด (เลขบัตรและรูปเห็นเฉพาะ admin) |
+| GET | `/rooms?start=` | admin | ห้องที่ทำสัญญาได้ (`busy` = เหตุผลที่ไม่ว่าง) |
+| POST | `/` | admin | ทำสัญญา `{roomId, name, phone, idcard?, start, end?, rent, dueDay, water, elec, fees, meter, deposit, depositPaid, depositMethod, depositSlip?, photos?, old?, from?}` · water/elec = `{mode:'meter'\|'flat'\|'none', rate, flat}` · `old` = ผู้เช่าอยู่มาก่อน เริ่มออกบิลเดือน `from` |
+| PUT | `/:id` | admin | แก้/ต่อสัญญา (ส่งเฉพาะช่องที่แก้) · ราคาใหม่มีผลกับบิลที่ออกหลังจากนี้ |
+| POST | `/:id/deposit` · `/:id/notice` · `/:id/settle` · `/:id/cancel` | admin | รับเงินประกัน · แจ้งย้ายออก `{out}` · ปิดสัญญา `{out, water, elec, adds, back, method, slip, preview?}` · ยกเลิกสัญญาที่ทำผิด (ยังไม่มีเงินเข้า) |
+| POST/DELETE | `/:id/photos` · `/:id/photos/:pid` | admin | รูปบัตร/สัญญา (ลิงก์มีลายเซ็น `/api/public/leasephotos/:id/:sig`) |
+| POST | `/bills` | leases | ออกบิลหลายห้อง `{month, rows:[{leaseId, water:{prev?,cur}, elec:{prev?,cur}, adds?}]}` · ผิดห้องเดียวไม่ออกทั้งชุด · ต้องออกเรียงเดือน |
+| PUT/DELETE | `/bills/:bid` | leases | แก้บิล (ก่อนออกใบเสร็จ) · ลบบิลล่าสุดที่ยังไม่รับเงิน |
+| POST | `/bills/:bid/pay` | leases + payments | รับเงิน `{amount, method, slip?}` · `DELETE /bills/:bid/pays/:pid` (admin) ลบรายการที่บันทึกผิด |
+| POST | `/bills/:bid/docs` | leases + docs | ใบเสร็จ (เลขรันชุดเดียวกับการจอง ไม่มี VAT) `{preview?}` · เปิดที่หน้า `/doc/rent-<billId>/<เลขที่>` |
+
+`GET /revenue` และ `/dashboard` ส่ง `lease` แยกจากยอดรายวัน: `billed` ยอดบิล · `received` เงินที่รับ · `dep` หักจากเงินประกัน · `due` ค้างจ่าย
+
 ## รายการเสริม (`settings.extras`, `Booking.extras`)
 
 - เมนู (PUT `/api/owner/settings {extras:[…]}`): `{id, name, desc, price, per, max, show, active}` · `active:false` = ของหมด/ปิด ลูกค้าเลือกไม่ได้ · `show:false` = ลูกค้าไม่เห็น Admin เพิ่มให้

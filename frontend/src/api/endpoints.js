@@ -66,6 +66,22 @@ export const ownerApi = {
   doc: (id, no) => api.get(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`),
   sendDoc: (id, no) => api.post(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}/send`),
   editDoc: (id, no, body) => api.put(`/owner/bookings/${id}/docs/${encodeURIComponent(no)}`, body), // body.preview = ดูตัวอย่างก่อนบันทึก
+  // ห้องรายเดือน
+  leases: (m) => api.get('/owner/leases' + qs({ m })),
+  leaseList: () => api.get('/owner/leases/contracts'),
+  leaseRooms: (start) => api.get('/owner/leases/rooms' + qs({ start })),
+  lease: (id) => api.get('/owner/leases/' + id),
+  createLease: (body) => api.post('/owner/leases', body),
+  editLease: (id, body) => api.put('/owner/leases/' + id, body),
+  leaseOp: (id, op, body) => api.post(`/owner/leases/${id}/${op}`, body || {}), // cancel | deposit | notice | settle | photos
+  delLeasePhoto: (id, pid) => api.del(`/owner/leases/${id}/photos/${pid}`),
+  issueBills: (month, rows) => api.post('/owner/leases/bills', { month, rows }),
+  editBill: (id, body) => api.put('/owner/leases/bills/' + id, body),
+  delBill: (id) => api.del('/owner/leases/bills/' + id),
+  payBill: (id, body) => api.post(`/owner/leases/bills/${id}/pay`, body),
+  delBillPay: (id, pid) => api.del(`/owner/leases/bills/${id}/pays/${pid}`),
+  issueLeaseDoc: (id, body) => api.post(`/owner/leases/bills/${id}/docs`, body),
+  leaseDoc: (id, no) => api.get(`/owner/leases/bills/${id}/docs/${encodeURIComponent(no)}`),
   docs: (q) => api.get('/owner/docs?' + new URLSearchParams(q)),
   addPhoto: (typeId, body) => api.post(`/owner/room-types/${typeId}/photos`, body),
   setPhotos: (typeId, ids) => api.put(`/owner/room-types/${typeId}/photos`, { ids }),

@@ -81,7 +81,7 @@ export default function Docs() {
                   <td>{th(x.doc.at)}</td>
                   <td className="sm">{x.doc.title}</td>
                   <td>{x.doc.buyer?.name || x.booking.name}</td>
-                  <td>{x.booking.code}{x.booking.split && <div className="muted sm">แยกบิล · ห้อง {x.booking.rooms}</div>}</td>
+                  <td>{x.booking.code}{x.booking.lease && <div className="muted sm">รายเดือน · ห้อง {x.booking.lease.roomNo}</div>}{x.booking.split && <div className="muted sm">แยกบิล · ห้อง {x.booking.rooms}</div>}</td>
                   <td className="r">{x.booking.cancelled ? <s className="muted">{money(x.booking.total)}</s> : money(x.booking.total)}{kept.includes(x) && <div className="muted sm">เก็บไว้ {money(x.booking.paid)}</div>}</td>
                   <td><a className="btn sec sm" href={`/doc/${x.bookingId}/${encodeURIComponent(x.doc.no)}`} target="_blank" rel="noreferrer">เปิด</a></td>
                 </tr>

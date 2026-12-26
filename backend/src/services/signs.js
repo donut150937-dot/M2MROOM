@@ -49,6 +49,7 @@ export async function setSign(db, tenantId, userId, image) {
   // รูปเดิม: ลบทิ้งถ้าไม่มีเอกสารไหนใช้
   if (old) {
     const rows = await db.booking.findMany({ where: { tenantId }, select: { docs: true } });
-    if (!rows.some((b) => (b.docs || []).some((d) => d.sign?.img === old))) await db.photo.deleteMany({ where: { id: old, tenantId } });
+    const bills = await db.leaseBill.findMany({ where: { tenantId }, select: { docs: true } });
+    if (![...rows, ...bills].some((b) => (b.docs || []).some((d) => d.sign?.img === old))) await db.photo.deleteMany({ where: { id: old, tenantId } });
   }
 }

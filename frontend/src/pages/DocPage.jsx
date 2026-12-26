@@ -9,8 +9,9 @@ import { t } from '../i18n/index.js';
 
 export default function DocPage({ guest }) {
   const { id, slug, token, no } = useParams();
-  const { data, error } = useLoad(() => (guest ? publicApi.doc(slug, token, no) : ownerApi.doc(id, no)), [id, token, no]);
-  const back = guest ? `/h/${slug}/my/${token}` : '/app/bookings';
+  const rent = id?.startsWith('rent-') ? id.slice(5) : null; // ใบเสร็จของบิลห้องรายเดือน
+  const { data, error } = useLoad(() => (guest ? publicApi.doc(slug, token, no) : rent ? ownerApi.leaseDoc(rent, no) : ownerApi.doc(id, no)), [id, token, no]);
+  const back = guest ? `/h/${slug}/my/${token}` : rent ? '/app/monthly' : '/app/bookings';
   if (error) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{t('ไม่พบเอกสาร')}</h1><Link className="btn" to={back}>{t('กลับ')}</Link></div>;
   if (!data) return <Loading />;
   return (

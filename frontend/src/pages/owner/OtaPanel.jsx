@@ -16,7 +16,7 @@ export default function OtaPanel({ board, part, onChanged, onSync, syncing }) {
   const [open, setOpen] = useState(null), [rec, setRec] = useState(null);
   const manage = can(user, 'bookings_manage'), view = can(user, 'bookings_view'), t0 = todayIso();
   if (!board?.linked) return null;
-  const bkBtn = (b) => (view ? <button type="button" className="linkb" onClick={() => setOpen(b.id)}>{b.name} ({b.code})</button> : <b>{b.code}</b>);
+  const bkBtn = (b) => (b.lease ? <b>ผู้เช่ารายเดือน {b.name} ({b.code})</b> : view ? <button type="button" className="linkb" onClick={() => setOpen(b.id)}>{b.name} ({b.code})</button> : <b>{b.code}</b>);
   const recBtn = (s, label = 'บันทึกเป็นการจอง') => manage && !s.booking && <button type="button" className="btn sec sm" onClick={() => setRec(s)}>{label}</button>;
   const errs = board.alerts.filter((a) => a.kind === 'error');
   const arrive = part === 'today' ? board.stays.filter((s) => s.start === t0 && !s.booking && !s.clash.length && !s.also.length) : [];

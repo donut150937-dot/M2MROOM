@@ -27,6 +27,7 @@ import Settings from './pages/owner/Settings.jsx';
 import Users from './pages/owner/Users.jsx';
 import Billing from './pages/owner/Billing.jsx';
 import Docs from './pages/owner/Docs.jsx';
+import Monthly from './pages/owner/Monthly.jsx';
 import AdminLayout from './pages/admin/AdminLayout.jsx';
 import AdminDashboard from './pages/admin/AdminDashboard.jsx';
 import Tenants from './pages/admin/Tenants.jsx';
@@ -81,6 +82,7 @@ export default function App() {
         <Route path="users" element={<Users />} />
         <Route path="billing" element={<Billing />} />
         <Route path="docs" element={<Docs />} />
+        <Route path="monthly" element={<Monthly />} />
       </Route>
 
       <Route path="/admin" element={<RequireRole roles={['super']}><AdminLayout /></RequireRole>}>

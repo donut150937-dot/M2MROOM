@@ -74,6 +74,7 @@ model Tenant {
   outbox     OutboxMessage[]
   photos     Photo[]
   otaLinks   OtaLink[]
+  leases     Lease[]
 }
 
 // หมวดหมู่ห้อง เช่น "ห้องดีลักซ์"
@@ -114,6 +115,7 @@ model Room {
   items    BookingItem[]
   blocks   RoomBlock[]
   otaLinks OtaLink[]
+  leases   Lease[]
 
   @@index([tenantId, typeId])
 }
@@ -259,6 +261,75 @@ model BookingItem {
 
 // รูปภาพ (รูปห้อง) เก็บเป็นไฟล์ในฐานข้อมูล แล้วเปิดผ่าน /api/public/photos/:id (cache ได้ 1 ปี)
 // RoomType.photos เก็บเฉพาะ [{id,w,h,kb}] เพื่อให้ข้อมูลหน้าเว็บเบา
+model Lease {
+  id        String   @id @default(cuid())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  code      String // RM123456
+  status    String   @default("active") // active | ended | cancelled
+  name      String
+  phone     String
+  email     String   @default("")
+  people    Int      @default(1)
+  idcard    String   @default("")
+  start     String // วันเข้าอยู่ YYYY-MM-DD
+  end       String   @default("") // วันสิ้นสุดตามสัญญา (ไม่บังคับ · ใช้เตือน ไม่ได้เปิดห้องเอง)
+  out       String   @default("") // วันย้ายออก (แจ้งแล้ว/ย้ายแล้ว) · ห้องกลับมาขายตั้งแต่วันนี้
+  rent      Int
+  dueDay    Int
+  terms     Json // {from:'YYYY-MM' เดือนแรกที่ออกบิลในระบบ, water:{mode,rate,flat}, elec:{…}, fees:[{name,amount}]}
+  meter     Json // เลขมิเตอร์ตอนเริ่ม {water, elec}
+  deposit   Json // {amount, status:'none'|'held'|'settled', collect?, settle?}
+  note      String   @default("")
+  hist      Json // [{at,time,by,text}]
+  createdAt String
+  createdTs DateTime @default(now())
+
+  bills  LeaseBill[]
+  photos LeasePhoto[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status])
+  @@index([roomId])
+}
+
+// บิลของห้องเช่ารายเดือน
+model LeaseBill {
+  id        String @id @default(cuid())
+  tenantId  String
+  leaseId   String
+  lease     Lease  @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  kind      String @default("month") // month | final (บิลปิดสัญญา)
+  month     String // YYYY-MM
+  from      String // ช่วงค่าเช่าในบิล
+  to        String
+  items     Json // [{k:'rent'|'water'|'elec'|'fee'|'add'|'back', name, amount, prev?, cur?, qty?, price?, days?, of?}]
+  total     Int
+  paid      Int    @default(0) // = รวม pays
+  due       String // ครบกำหนดจ่าย
+  pays      Json // [{id,kind:'counter'|'deposit',amount,method,at,slip?}]
+  docs      Json // ใบเสร็จ
+  createdAt String
+
+  @@unique([leaseId, month, kind])
+  @@index([tenantId, month])
+}
+
+// รูปบัตรผู้เช่า / รูปสัญญา (ข้อมูลส่วนบุคคล เปิดได้เฉพาะลิงก์ที่มีลายเซ็น เหมือน IdPhoto)
+model LeasePhoto {
+  id        String   @id @default(cuid())
+  leaseId   String
+  lease     Lease    @relation(fields: [leaseId], references: [id], onDelete: Cascade)
+  mime      String
+  data      Bytes
+  by        String   @default("")
+  createdAt DateTime @default(now())
+
+  @@index([leaseId])
+}
+
 model Photo {
   id        String   @id @default(cuid())
   tenantId  String

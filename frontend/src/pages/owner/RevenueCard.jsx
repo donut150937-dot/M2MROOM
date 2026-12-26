@@ -1,6 +1,7 @@
 // รายได้บนหน้าภาพรวม: รายวัน (แยกทุกวันในเดือน) / รายเดือน (6 เดือนล่าสุด) + ดาวน์โหลด CSV
 // ยอดจอง = การจองที่ยืนยันแล้ว นับตามวันเข้าพัก · รับเงินจริง = เงินที่รับในวันนั้น (ค่าห้อง + เงินประกัน) ไม่นับการจองที่ยกเลิก
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
@@ -52,6 +53,21 @@ function OtaLine({ o }) {
     </div>
   );
 }
+// ห้องรายเดือน (แยกจากรายวัน): x = { n, billed, received, dep, due } · daily = ยอดรายวันของเดือนเดียวกัน
+function LeaseBox({ x, daily, onCsv }) {
+  if (!x || !(x.n || x.received || x.dep)) return null;
+  return (
+    <div className="box stack-sm">
+      <div className="row between"><b>ห้องรายเดือน ({x.n} บิล)</b><Link className="sm" to="/app/monthly">ดูบิล</Link></div>
+      <div className="kv"><span>ยอดบิลของเดือนนี้</span><b>{money(x.billed)}</b></div>
+      <div className="kv"><span>รับเงินในเดือนนี้{x.dep ? <span className="muted sm"> · {x.dep > 0 ? `หักจากเงินประกันอีก ${money(x.dep)}` : `คืนค่าเช่าล่วงหน้า ${money(-x.dep)}`}</span> : null}</span><span>{money(x.received)}</span></div>
+      {x.due > 0 && <div className="kv" style={{ color: '#A35A00' }}><span>ยังค้างจ่าย</span><span>{money(x.due)}</span></div>}
+      <div className="kv"><b>รวมรายวัน + รายเดือน</b><b style={{ color: 'var(--brand)' }}>{money(daily + x.billed)}</b></div>
+      <div className="row between"><span className="muted sm">ตัวเลขอื่นในหน้านี้เป็นรายวันเท่านั้น · ไม่รวมเงินประกันผู้เช่า</span>{onCsv && <button className="btn sec sm" onClick={onCsv}>CSV ห้องรายเดือน</button>}</div>
+    </div>
+  );
+}
+const leaseCsv = (list) => [['เดือน', 'เลขห้อง', 'ผู้เช่า', 'ประเภท', 'ยอดบิล', 'ชำระแล้ว', 'คงค้าง'], ...list.map((b) => [b.month, b.room, b.name, b.kind === 'final' ? 'บิลปิดสัญญา' : 'บิลประจำเดือน', b.total, b.paid, Math.max(0, b.total - b.paid)])];
 // วันล่าสุดที่มีเงินเข้า (ไม่เกินวันนี้) ใช้เป็นค่าเริ่มต้นของ CSV รายวัน
 const lastDay = (rows, today) => [...rows].reverse().find((x) => x.received && x.key <= today)?.key || rows[0]?.key;
 
@@ -77,6 +93,7 @@ function DayView({ month, today, onOpenDay }) {
         <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(t.pending)}</span></div>
       </div>
       <OtaLine o={t.ota} />
+      <LeaseBox x={data.lease} daily={t.revenue} onCsv={data.lease.list.length ? () => downloadCsv('monthly_rent_' + month, leaseCsv(data.lease.list)) : null} />
       <div className="dbar" role="img" aria-label={'ยอดจองรายวัน ' + thMonth(month)}>
         {data.rows.map((x) => (
           <button key={x.key} type="button" className={x.key === today ? 'on' : ''} title={`${th(x.key)} · ${money(x.revenue)}`} onClick={() => onOpenDay(x.key)}>
@@ -118,7 +135,7 @@ function DayView({ month, today, onOpenDay }) {
 export default function RevenueCard({ rv, month, setMonth, today, view, setView, onOpenDay }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const m = rv.month, mx = Math.max(1, ...rv.series.map((x) => x.total));
+  const m = rv.month, mx = Math.max(1, ...rv.series.map((x) => x.total + x.lease));
   const year = m.slice(0, 4);
   const csvYear = async () => {
     setBusy(true);
@@ -159,11 +176,13 @@ export default function RevenueCard({ rv, month, setMonth, today, view, setView,
           <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(rv.pending)}</span></div>
         </div>
         <OtaLine o={rv.ota} />
+        <LeaseBox x={rv.lease} daily={rv.total} />
         <div className="mbar">{rv.series.map((x) => (
-          <a key={x.month} href="#" onClick={(e) => { e.preventDefault(); setMonth(x.month); }} className={x.month === m ? 'on' : ''} title={money(x.total)}>
-            <span className="bv">{x.total ? money(x.total) : '–'}</span><span className="bb" style={{ height: Math.max(3, (x.total / mx) * 90) }} /><span className="bl">{TM[+x.month.slice(5) - 1]}</span>
+          <a key={x.month} href="#" onClick={(e) => { e.preventDefault(); setMonth(x.month); }} className={x.month === m ? 'on' : ''} title={x.lease ? `รายวัน ${money(x.total)} + รายเดือน ${money(x.lease)}` : money(x.total)}>
+            <span className="bv">{x.total + x.lease ? money(x.total + x.lease) : '–'}</span>{x.lease > 0 && <span className="bb ls" style={{ height: (x.lease / mx) * 90 }} />}<span className="bb" style={{ height: Math.max(3, (x.total / mx) * 90) }} /><span className="bl">{TM[+x.month.slice(5) - 1]}</span>
           </a>
         ))}</div>
+        {rv.series.some((x) => x.lease > 0) && <span className="muted sm"><span className="lg" style={{ background: 'var(--brand)' }} />รายวัน <span className="lg" style={{ background: 'var(--amber)', marginLeft: 10 }} />รายเดือน</span>}
         <div className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>
           <button className="btn sec sm" disabled={busy} onClick={csvYear}>CSV รายเดือน · ปี {+year + 543}</button>
           <button className="btn sec sm" disabled={busy} onClick={csvList}>CSV รายการจอง · {thMonth(m)}</button>

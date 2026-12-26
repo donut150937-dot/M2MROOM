@@ -147,15 +147,16 @@ export function RoomsTab({ data, act, setRoomForm, onChanged }) {
         {x.rooms.length ? (
           <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fill,minmax(205px,1fr))', gap: 10 }}>
             {x.rooms.map((n) => {
-              const g = n.guest, cl = n.closed || [], t0 = todayIso(), closedToday = cl[0]?.date === t0;
+              const g = n.guest, ls = n.lease, cl = n.closed || [], t0 = todayIso(), closedToday = cl[0]?.date === t0;
               const pill = !n.active ? <span className="pill bk-checked_out">ปิดใช้งาน</span>
                 : closedToday && !g ? <span className="pill cl-off">ปิดวันนี้</span>
                 : g ? <span className={'pill ' + (g.status === 'checked_in' ? 'bk-checked_in' : 'bk-confirmed')}>{g.status === 'checked_in' ? 'มีแขก' : 'จองแล้ว'}</span>
-                  : <span className="pill cl-free">ว่าง</span>;
+                  : ls && ls.start <= t0 ? <span className="pill st-trial">รายเดือน</span> : <span className="pill cl-free">ว่าง</span>;
               return (
                 <div key={n.id} className={'roomcard' + (n.active ? '' : ' off')}>
                   <div className="row between"><b style={{ fontSize: 20 }}>{n.number}</b>{pill}</div>
                   <span className="muted sm">{n.floor ? floorTxt(n.floor) : ' '}{g ? ' · ' + g.name : ''}</span>
+                  {ls && <span className="sm" style={{ color: '#173F6E' }}>รายเดือน: {ls.name}{ls.start > t0 ? ` · เริ่ม ${thShort(ls.start)}` : ''}{ls.out ? ` · ย้ายออก ${thShort(ls.out)}` : ''}</span>}
                   {n.note && <span className="sm">{n.note}</span>}
                   {cl.length > 0 && <span className="sm rclose" title={cl.map((c) => thShort(c.date) + (c.note ? ' ' + c.note : '')).join(', ')}>ปิด {cl.length} วัน: {cl.slice(0, 3).map((c) => thShort(c.date)).join(', ')}{cl.length > 3 ? ' …' : ''}{cl[0].note ? ` (${cl[0].note})` : ''}</span>}
                   <div className="row" style={{ gap: 2 }}>

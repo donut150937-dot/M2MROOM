@@ -48,6 +48,7 @@ export default function Calendar() {
                     {!c.blocked && c.free.length > 0 && <span className="frn">{c.free.slice(0, MAXCHIP).map((n) => <i key={n}>{n}</i>)}{c.free.length > MAXCHIP && <i className="more">+{c.free.length - MAXCHIP}</i>}</span>}
                     {!c.blocked && c.closed?.length > 0 && <span className="frn" title={'ปิดรายห้อง: ' + c.closed.join(', ')}>{c.closed.slice(0, 4).map((n) => <i key={n} className="cls">{n}</i>)}{c.closed.length > 4 && <i className="more">+{c.closed.length - 4}</i>}</span>}
                     {!c.blocked && c.ota?.length > 0 && <span className="frn" title={'ขายผ่าน OTA: ' + c.ota.map((n) => `${n.number} ${n.channel}`).join(', ')}>{c.ota.slice(0, 4).map((n) => <i key={n.number} className="ota">{n.number}</i>)}{c.ota.length > 4 && <i className="more">+{c.ota.length - 4}</i>}</span>}
+                    {!c.blocked && c.lease?.length > 0 && <span className="frn" title={'ห้องรายเดือน: ' + c.lease.map((n) => `${n.number} ${n.name}`).join(', ')}>{c.lease.slice(0, 4).map((n) => <i key={n.number} className="ls">{n.number}</i>)}{c.lease.length > 4 && <i className="more">+{c.lease.length - 4}</i>}</span>}
                     <span className={'cpr' + (c.special ? ' sp' : '')}>{c.special && '★'}{c.price.toLocaleString()}</span>
                   </button></td>
                 );
@@ -56,7 +57,7 @@ export default function Calendar() {
           ))}</tbody>
         </table>
       </div>
-      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span><span className="muted sm"><s>101</s> = ห้องที่ปิดรายห้อง (ตั้งได้ที่เมนูห้องพัก → แท็บห้อง → "ปิดบางวัน")</span>{data.ota?.linked && <span className="muted sm"><span className="pill ch-ota">101</span> = ขายผ่าน OTA</span>}</div>
+      <div className="row" style={{ marginTop: 12, fontSize: 13 }}><span className="pill cl-free">ว่างทั้งหมด</span><span className="pill cl-part">ว่างบางส่วน</span><span className="pill cl-full">เต็ม</span><span className="pill cl-off">ปิดขาย</span>{data.rows.some((x) => x.cells.some((c) => c.lease?.length)) && <span className="muted sm"><i className="lsk">101</i> = ห้องรายเดือน (ปิดขายรายวันให้อัตโนมัติ)</span>}<span className="muted sm"><s>101</s> = ห้องที่ปิดรายห้อง (ตั้งได้ที่เมนูห้องพัก → แท็บห้อง → "ปิดบางวัน")</span>{data.ota?.linked && <span className="muted sm"><span className="pill ch-ota">101</span> = ขายผ่าน OTA</span>}</div>
       <div style={{ marginTop: 18 }}><OtaPanel board={data.ota} part="list" onChanged={() => reload({ silent: true })} onSync={sync} syncing={syncing} /></div>
       {copy && <RoomStatusCopy onClose={() => setCopy(false)} />}
     </>

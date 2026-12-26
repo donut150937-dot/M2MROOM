@@ -3,6 +3,7 @@
 import { Prisma } from '@prisma/client';
 import { addDays, nightsList, parse } from '../lib/dates.js';
 import { LIVE_STATUSES, otaMap } from './ota.js';
+import { leaseEnd } from './leases.js';
 
 /**
  * โหลดข้อมูลห้องและการจองของที่พัก
@@ -12,7 +13,7 @@ import { LIVE_STATUSES, otaMap } from './ota.js';
 export async function loadCtx(prisma, tenantId, opts = {}) {
   const { from, to } = opts;
   const dateFilter = from && to ? { date: { gte: from, lt: to } } : {};
-  const [roomTypes, rooms, bookings, blocks, prices, holds, roomBlocks, otaLinks] = await Promise.all([
+  const [roomTypes, rooms, bookings, blocks, prices, holds, roomBlocks, otaLinks, leases] = await Promise.all([
     prisma.roomType.findMany({ where: { tenantId }, orderBy: [{ sort: 'asc' }, { name: 'asc' }] }),
     prisma.room.findMany({ where: { tenantId } }),
     prisma.booking.findMany({
@@ -31,6 +32,7 @@ export async function loadCtx(prisma, tenantId, opts = {}) {
     prisma.hold.findMany({ where: { tenantId, until: { gt: new Date() } } }),
     prisma.roomBlock.findMany({ where: { tenantId, ...dateFilter } }),
     prisma.otaLink.findMany({ where: { tenantId, url: { not: '' } }, select: { id: true, roomId: true, channel: true, events: true, taken: true } }),
+    prisma.lease.findMany({ where: { tenantId, status: { in: ['active', 'ended'] } }, select: { id: true, code: true, name: true, roomId: true, start: true, end: true, out: true, status: true } }),
   ]);
   const priceMap = {};
   for (const p of prices) (priceMap[p.typeId] ||= {})[p.date] = p.price;
@@ -39,6 +41,7 @@ export async function loadCtx(prisma, tenantId, opts = {}) {
     blocks: new Set(blocks.map((b) => b.typeId + '|' + b.date)),
     roomBlocks: new Map(roomBlocks.map((b) => [b.roomId + '|' + b.date, b.note || ''])), // ห้องที่ปิดรายวัน → หมายเหตุ
     ota: await otaMap(prisma, otaLinks, opts.skipOta), // ห้อง|วันที่ ที่ขายผ่าน OTA (ยังไม่ได้บันทึกเป็นการจอง)
+    leases: leases.map((l) => ({ ...l, until: leaseEnd(l) })), // สัญญาเช่ารายเดือน · until = วันแรกที่ห้องกลับมาว่าง
     otaRooms: new Set(otaLinks.map((l) => l.roomId)), // ห้องที่ลงขายใน OTA
     prices: priceMap,
     typeById: new Map(roomTypes.map((x) => [x.id, x])),
@@ -60,10 +63,12 @@ export function priceOn(ctx, x, date) { const o = (ctx.prices[x.id] || {})[date]
 export function priceRange(ctx, x, ci, co) { return nightsList(ci, co).reduce((a, d) => a + priceOn(ctx, x, d), 0); }
 export const isBlocked = (ctx, typeId, date) => ctx.blocks.has(typeId + '|' + date);
 // ห้องนี้ถูกปิดรายห้องในคืนนั้นหรือไม่ · หมายเหตุการปิด
+// leaseOn = มีผู้เช่ารายเดือน
+export const leaseOn = (ctx, roomId, date) => ctx.leases.find((l) => l.roomId === roomId && l.start <= date && date < l.until) || null;
 // roomShut = พนักงานปิดเอง · otaOn = ขายผ่าน OTA แล้ว · roomClosed = อย่างใดอย่างหนึ่ง (ห้องนี้ขายไม่ได้)
 export const roomShut = (ctx, roomId, date) => ctx.roomBlocks.has(roomId + '|' + date);
 export const otaOn = (ctx, roomId, date) => ctx.ota.get(roomId + '|' + date) || null;
-export const roomClosed = (ctx, roomId, date) => roomShut(ctx, roomId, date) || ctx.ota.has(roomId + '|' + date);
+export const roomClosed = (ctx, roomId, date) => roomShut(ctx, roomId, date) || ctx.ota.has(roomId + '|' + date) || !!leaseOn(ctx, roomId, date);
 export const roomClosedNote = (ctx, roomId, date) => ctx.roomBlocks.get(roomId + '|' + date) || '';
 const closedAny = (ctx, roomId, ci, co) => nightsList(ci, co).some((d) => roomClosed(ctx, roomId, d));
 

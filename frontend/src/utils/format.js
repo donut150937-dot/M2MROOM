@@ -13,7 +13,7 @@ export function th(s) { if (!s) return '-'; const d = parse(s); return d.getDate
 export function thShort(s) { const d = parse(s); return d.getDate() + ' ' + TM[d.getMonth()]; }
 export function thMonth(m) { const [y, mm] = m.split('-').map(Number); return TM[mm - 1] + ' ' + (y + 543); }
 export function hhmm(v) { const d = new Date(v); return z(d.getHours()) + ':' + z(d.getMinutes()); }
-export function money(n) { return '฿' + Math.round(Number(n) || 0).toLocaleString('th-TH'); }
+export function money(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH'); }
 // ยอดที่อาจมีเศษสตางค์ (เช่น รวม VAT) · เต็มบาทไม่แสดงทศนิยม
 export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return '฿' + v.toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }
 
@@ -21,7 +21,7 @@ export const BK = { pending_payment: 'รอชำระเงิน', paid_revi
 export const PY = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ปฏิเสธ' };
 export const PM = { cash: 'เงินสด', transfer: 'โอนเงิน', card: 'บัตรเครดิต/เดบิต', promptpay: 'พร้อมเพย์' };
 // วิธีชำระของรายการรับเงิน · จ่ายผ่าน OTA (Agoda ฯลฯ) = เงินไม่ได้ผ่านเคาน์เตอร์
-export const payWay = (p) => (p.via ? `ชำระผ่าน ${p.via}` : `${p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} (${PM[p.method] || p.method})`);
+export const payWay = (p) => (p.kind === 'deposit' ? (p.amount < 0 ? 'ยอดคืน รวมคืนกับเงินประกัน' : 'หักจากเงินประกัน') : p.via ? `ชำระผ่าน ${p.via}` : `${p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} (${PM[p.method] || p.method})`);
 export const srcTxt = (b) => b.ota?.channel || b.via || (b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ');
 export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเงินประกันไว้', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
 export const PROPERTY_TYPES = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];

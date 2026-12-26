@@ -58,6 +58,18 @@ export async function issueDocument(prisma, tenantId, booking, { type, vat, buye
   });
 }
 
+// ใบเสร็จของบิลห้องรายเดือน (เลขรันชุดเดียวกัน · ไม่มี VAT) · doc.total = ยอดบิล ณ ตอนออก (บิลที่ออกใบเสร็จแล้วแก้ไม่ได้)
+export async function issueLeaseDoc(prisma, tenantId, bill, { buyer, sign }) {
+  return prisma.$transaction(async (tx) => {
+    const t = await tx.tenant.findUnique({ where: { id: tenantId } }), s = settingsOf(t);
+    const { no, invoice } = nextDocNo(s.invoice, 'receipt');
+    const doc = { no, type: 'receipt', vat: false, at: today(), buyer, sign, total: bill.total };
+    await tx.tenant.update({ where: { id: t.id }, data: { settings: { ...s, invoice } } });
+    await tx.leaseBill.update({ where: { id: bill.id }, data: { docs: [...bill.docs, doc] } });
+    return doc;
+  });
+}
+
 // เลขที่ที่จะได้ถ้าออกตอนนี้ (ใช้แสดงในตัวอย่าง ยังไม่จองเลข)
 export function peekDocNo(tenant, type) { return nextDocNo(settingsOf(tenant).invoice, type).no; }
 
@@ -80,13 +92,31 @@ export function editedDoc(doc, { vat, buyer, items, sign }, by, booking, ctx) {
   return { doc: next, changes: ch };
 }
 
+// ผู้ออกเอกสาร (ที่พัก)
+export function sellerOf(tenant) {
+  const s = settingsOf(tenant), inv = s.invoice;
+  return {
+    name: inv.legalName || tenant.name, address: inv.address || s.address, phone: s.phone,
+    taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: inv.logo || s.logo || null, // แสดงโลโก้เดียว: ตราใบเสร็จก่อน
+  };
+}
+// l = สัญญาเช่า { code, name, phone, room: { number, type } } · booking.lease = ใบเสร็จของห้องรายเดือน (DocSheet แสดงรายการตาม lease.items)
+export function leaseDocView(tenant, l, b, doc) {
+  return {
+    doc: { ...doc, title: docTitle(doc.type, doc.vat) }, seller: sellerOf(tenant),
+    booking: {
+      code: l.code, name: l.name, phone: l.phone, rooms: l.room.number, cancelled: false, items: [], extras: [], discount: null,
+      total: b.total, paid: b.paid, due: Math.max(0, b.total - b.paid), pays: b.pays.map(({ slip, ...p }) => p), // eslint-disable-line no-unused-vars
+      lease: { month: b.month, kind: b.kind, roomNo: l.room.number, items: b.items },
+    },
+  };
+}
 // ข้อมูลทั้งหมดที่ใช้แสดง/พิมพ์เอกสาร
 export function docView(tenant, ctx, b, no) {
   const doc = (b.docs || []).find((d) => d.no === no);
   return doc ? docViewOf(tenant, ctx, b, doc) : null;
 }
 export function docViewOf(tenant, ctx, b, doc) {
-  const s = settingsOf(tenant), inv = s.invoice;
   const nights = Math.max(1, diffDays(b.checkin, b.checkout)); // เช็คเอาท์วันเดียวกับที่เข้าพัก = คิดเป็น 1 คืน
   // ยอดในบิล: ทั้งการจอง หรือเฉพาะห้องที่แยกบิล (ส่วนลดและเงินที่ชำระแบ่งตามห้อง)
   let sum = {
@@ -103,10 +133,7 @@ export function docViewOf(tenant, ctx, b, doc) {
   }
   return {
     doc: { ...doc, title: docTitle(doc.type, doc.vat) },
-    seller: {
-      name: inv.legalName || tenant.name, address: inv.address || s.address, phone: s.phone,
-      taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: inv.logo || s.logo || null, // แสดงโลโก้เดียว: ตราใบเสร็จก่อน
-    },
+    seller: sellerOf(tenant),
     booking: {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights, cancelled: b.status === 'cancelled',
       ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
