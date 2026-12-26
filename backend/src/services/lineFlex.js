@@ -75,7 +75,7 @@ export function bookingFlex(d) {
     row(L('ยอดรวม'), money(b.total), { big: true }),
     ...(d.paidInfo ? [row(L('ชำระแล้ว'), money(d.paidInfo.all), { bold: true })] : []),
     ...(d.paidInfo?.note ? [txt(d.paidInfo.note, { size: 'xs', color: GRAY, align: 'end', margin: 'xs' })] : []),
-    ...(d.paidInfo?.due ? [row(b.status === 'checked_in' ? L('คงเหลือชำระ') : L('คงเหลือชำระตอนเช็คอิน'), money(d.paidInfo.due), { bold: true, color: '#A35A00' })] : []),
+    ...(d.paidInfo?.due ? [row(['checked_in', 'checked_out'].includes(b.status) ? L('คงเหลือชำระ') : L('คงเหลือชำระตอนเช็คอิน'), money(d.paidInfo.due), { bold: true, color: '#A35A00' })] : []),
     ...(d.doc ? [row(L('เอกสาร'), twoLine(d.doc.title, d.doc.no))] : []),
   ];
 

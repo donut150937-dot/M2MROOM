@@ -97,11 +97,11 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
   const ps = paidSummary(b);
   const paidInfo = !['pending_payment', 'cancelled'].includes(b.status) && ps.all > 0 ? {
     all: ps.all, note: ps.kd ? L(extras.length ? 'ค่าห้องและรายการเสริม {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์' : 'ค่าห้อง {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์', [money(ps.room), lb(ps.label), money(ps.kd), lb(ps.label)]) : '',
-    due: ['confirmed', 'paid_review', 'checked_in'].includes(b.status) ? ps.due : 0,
+    due: ['confirmed', 'paid_review', 'checked_in'].includes(b.status) || (b.status === 'checked_out' && extras.length) ? ps.due : 0, // เช็คเอาท์แล้ว: แจ้งเฉพาะที่มีรายการเสริมเพิ่ม
   } : null;
   if (paidInfo) {
     lines.push(L('ชำระแล้ว: {0}', [money(paidInfo.all)]) + (paidInfo.note ? ` (${paidInfo.note})` : ''));
-    if (paidInfo.due) lines.push(b.status === 'checked_in' ? L('คงเหลือชำระ: {0}', [money(paidInfo.due)]) : L('คงเหลือชำระตอนเช็คอิน: {0}', [money(paidInfo.due)]));
+    if (paidInfo.due) lines.push(['checked_in', 'checked_out'].includes(b.status) ? L('คงเหลือชำระ: {0}', [money(paidInfo.due)]) : L('คงเหลือชำระตอนเช็คอิน: {0}', [money(paidInfo.due)]));
   }
   // เงื่อนไขการจอง (ข้อความรายละเอียดการจอง) + ลิงก์แผนที่ (ทุกข้อความที่ยังไม่ยกเลิก)
   const terms = ['created', 'slip', 'confirmed', 'reminder', 'lookup', 'resend', 'changed'].includes(ev) ? [s.cancelDays > 0 ? L('ยกเลิกฟรีก่อนเข้าพัก {0} วัน', [s.cancelDays]) : L('ไม่สามารถยกเลิก/คืนเงินได้'), ...termsList(s.terms)] : [];

@@ -74,18 +74,22 @@ function splitBy(amount, weights) {
 // คืนรายการเรียงตาม b.items: { id, sub: ค่าห้อง, off: ส่วนลด, ext: รายการเสริมของห้องนั้น, net: สุทธิ, pays: [{ ...pay, amount }], paid, due }
 // รวมทุกห้อง = ยอดของการจองเสมอ · ส่วนลด % แบ่งตามราคาห้อง · บาท/ห้อง/คืน แบ่งเท่ากันทุกห้อง
 // เงินที่ชำระ: ระบุห้องไว้ = เข้าห้องนั้นก่อน (เกินจึงไปห้องอื่น) · ไม่ระบุ = แบ่งตามยอดที่ยังค้างของแต่ละห้อง
+// เงินเข้าค่าห้องก่อน แล้วจึงเข้ารายการเสริม → เพิ่มรายการเสริมให้ห้องหนึ่งหลังจ่ายครบ ยอดค้างอยู่ที่ห้องนั้นห้องเดียว
 export function roomShares(b) {
   const subs = b.items.map((i) => i.total), off = subs.reduce((a, v) => a + v, 0) + extrasSum(b.extras) - b.total;
   const even = b.discount?.type === 'night' && subs.every((v) => v >= Math.ceil(off / subs.length));
   const offs = splitBy(off, even ? subs.map(() => 1) : subs);
   const exts = b.items.map((i) => extrasSum((b.extras || []).filter((x) => extraRoom(b, x) === i.id))), net = subs.map((v, k) => v - offs[k] + exts[k]);
-  const rem = [...net], pays = subs.map(() => []);
+  const rem = [net.map((v, k) => v - exts[k]), [...exts]], pays = subs.map(() => []);
   for (const p of b.pays || []) {
     const got = subs.map(() => 0);
     const give = (amt, on) => { // จ่ายเข้าห้องที่เลือก ไม่เกินยอดค้าง · คืนส่วนที่เหลือ
-      const w = rem.map((v, k) => (on(k) ? v : 0)), use = Math.min(amt, w.reduce((a, v) => a + v, 0));
-      if (use > 0) splitBy(use, w).forEach((v, k) => { rem[k] -= v; got[k] += v; });
-      return amt - use;
+      for (const r of rem) {
+        const w = r.map((v, k) => (on(k) ? v : 0)), use = Math.min(amt, w.reduce((a, v) => a + v, 0));
+        if (use > 0) splitBy(use, w).forEach((v, k) => { r[k] -= v; got[k] += v; });
+        amt -= use;
+      }
+      return amt;
     };
     let left = p.amount;
     if (p.items?.length) left = give(left, (k) => p.items.includes(b.items[k].id));
@@ -95,7 +99,7 @@ export function roomShares(b) {
   }
   return b.items.map((i, k) => ({
     id: i.id, sub: subs[k], off: offs[k], ext: exts[k], net: net[k], pays: pays[k],
-    paid: pays[k].reduce((a, p) => a + p.amount, 0), due: b.status === 'cancelled' ? 0 : rem[k],
+    paid: pays[k].reduce((a, p) => a + p.amount, 0), due: b.status === 'cancelled' ? 0 : rem[0][k] + rem[1][k],
   }));
 }
 

@@ -43,7 +43,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
         {b.extras.map((x) => <div key={x.id} className="row between" style={{ border: '1px dashed var(--line2)', borderRadius: 10, padding: '10px 12px' }}><span>+ {x.name}{x.qty > 1 && ' × ' + x.qty}</span><span>{money(x.amount)}</span></div>)}</div>
       <div>{b.discount && <KV k={t('ส่วนลด ({0})', [discText(b.discount)])}>-{money(b.discount.amount)}</KV>}<KV k={t('ยอดรวม')}><b>{money(b.total)}</b></KV>
         {b.payNow !== b.total && <KV k={t('ชำระตอนจอง')}><b>{money(b.payNow)}</b>{kdIn > 0 && <div className="muted sm">{tx(b.extrasTotal ? 'ค่าห้องและรายการเสริม {0} + {1} {2}' : 'ค่าห้อง {0} + {1} {2}', [money(b.payNow - kdIn), kd.label, money(kdIn)])}</div>}</KV>}
-        {['confirmed', 'checked_in'].includes(st) && b.due > 0 && <KV k={st === 'checked_in' ? t('คงเหลือชำระ') : t('คงเหลือชำระตอนเช็คอิน')}>{money(b.due)}</KV>}
+        {(['confirmed', 'checked_in'].includes(st) || (st === 'checked_out' && b.extrasTotal > 0)) && b.due > 0 && <KV k={st !== 'confirmed' ? t('คงเหลือชำระ') : t('คงเหลือชำระตอนเช็คอิน')}>{money(b.due)}</KV>}
       </div>
 
       {st === 'pending_payment' && actions && (

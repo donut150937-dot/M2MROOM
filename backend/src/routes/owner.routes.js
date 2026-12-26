@@ -587,11 +587,12 @@ r.post('/bookings/:id/rooms/remove', requireActive, requirePerm('bookings_manage
 // key = จากเมนู (settings.extras แก้ราคาได้) · ไม่มี key = พิมพ์ชื่อ/ราคาเอง · room = คิดในบิลของห้องนั้น (ไม่ระบุ = ทั้งการจอง)
 r.post('/bookings/:id/extras', requireActive, requirePerm('bookings_manage'), admin, ah(async (req, res) => {
   const t = req.tenant, s = settingsOf(t), b = await getBooking(req), d = req.body || {};
-  if (!['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status)) throw bad(`แก้รายการเสริมไม่ได้ในสถานะ "${BK[b.status]}"`);
+  // เช็คเอาท์แล้วก็เพิ่มได้ (เช่น ลืมคิดเงิน) · ยอดที่เพิ่มเป็นยอดค้างชำระ รับเงินที่ POST /payments
+  if (b.status === 'cancelled') throw bad(`แก้รายการเสริมไม่ได้ในสถานะ "${BK[b.status]}"`);
   const old = b.extras || [], rm = (Array.isArray(d.remove) ? d.remove : []).map(String), gone = old.filter((x) => rm.includes(x.id));
   if (gone.length !== rm.length) throw bad('ไม่พบรายการเสริมนี้ในการจอง (อาจถูกเอาออกไปแล้ว)');
   if (gone.length && b.status === 'paid_review') throw bad('ตรวจสลิปและยืนยันการจองก่อน แล้วค่อยเอารายการเสริมออก (เพื่อให้บันทึกเงินที่ลูกค้าโอนมาครบ)');
-  const add = adminExtras(s, d.add, { nights: diffDays(b.checkin, b.checkout), items: b.items, by: req.user.name });
+  const add = adminExtras(s, d.add, { nights: Math.max(1, diffDays(b.checkin, b.checkout)), items: b.items, by: req.user.name });
   if (!add.length && !gone.length) throw bad('เลือกรายการเสริมที่จะเพิ่ม');
   const extras = [...old.filter((x) => !gone.includes(x)), ...add];
   if (extras.length > 50) throw bad('รายการเสริมได้ไม่เกิน 50 รายการต่อการจอง');

@@ -209,12 +209,12 @@ function ExtrasBox({ b, busy, run }) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [notify, setNotify] = useState(false);
-  const admin = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage') && can(user, 'admin');
+  const admin = b.status !== 'cancelled' && can(user, 'bookings_manage') && can(user, 'admin'), nights = Math.max(1, b.nights);
   if (!b.extras.length && !admin) return null;
   const docs = (b.docs || []).length ? '\nใบเสร็จที่ออกแล้วจะปรับยอดตาม (เลขที่เดิม)' : '';
   const add = async (x) => {
-    const amt = extraAmt(x, b.nights);
-    if (!(await confirm(`เพิ่ม ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} ${money(amt)} ใน ${b.code}?\nยอดรวม ${money(b.total)} → ${money(b.total + amt)}${docs}`, { ok: 'เพิ่มรายการ' }))) return false;
+    const amt = extraAmt(x, nights);
+    if (!(await confirm(`เพิ่ม ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} ${money(amt)} ใน ${b.code}?\nยอดรวม ${money(b.total)} → ${money(b.total + amt)}${b.status === 'checked_out' ? '\nแขกเช็คเอาท์แล้ว · รับเงินแล้วบันทึกที่แท็บการชำระเงิน' : ''}${docs}`, { ok: 'เพิ่มรายการ' }))) return false;
     const done = await run(() => ownerApi.bookingExtras(b.id, { add: [x], notify }));
     if (done) setOpen(false);
     return done;
@@ -235,7 +235,7 @@ function ExtrasBox({ b, busy, run }) {
       ))}
     </div>}
     {admin && (open ? <div className="stack-sm">
-      <ExtraForm menu={b.extraMenu} nights={b.nights} rooms={b.items} busy={busy} onAdd={add} onClose={() => setOpen(false)} />
+      <ExtraForm menu={b.extraMenu} nights={nights} rooms={b.items} busy={busy} onAdd={add} onClose={() => setOpen(false)} />
       <Check label="แจ้งลูกค้า (อีเมล / LINE ที่ลูกค้าเลือกไว้)" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
     </div> : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setOpen(true)}>+ เพิ่มรายการเสริม</button>)}
   </>);
@@ -790,9 +790,9 @@ export default function BookingModal({ id, onClose, onChanged }) {
           ? <ExtendForm b={b} busy={busy} run={run} onClose={() => setExt(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setExt(true)}>{b.status === 'checked_in' ? '+ อยู่ต่อ / เพิ่มคืน' : '+ เพิ่มคืน (อยู่ต่อ / มาก่อน)'}</button>)}
         {/* ค้างชำระ: รับเงินได้เลยโดยไม่ต้องเช็คเอาท์ (เช่น ลูกค้าโอนส่วนต่างหลังเปลี่ยนห้อง) */}
-        {b.due > 0 && ['confirmed', 'checked_in'].includes(b.status) && can(user, 'payments') && (
+        {b.due > 0 && ['confirmed', 'checked_in', 'checked_out'].includes(b.status) && can(user, 'payments') && (
           <div className="box" style={{ borderColor: '#E8B04A', background: '#FFF8E8', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <span>ยอดค้างชำระ <b style={{ color: '#A35A00' }}>{money(b.due)}</b> <span className="muted sm">· ลูกค้าจ่ายแล้วบันทึกได้เลย ไม่ต้องรอเช็คเอาท์</span></span>
+            <span>ยอดค้างชำระ <b style={{ color: '#A35A00' }}>{money(b.due)}</b> <span className="muted sm">· ลูกค้าจ่ายแล้วบันทึกได้เลย{b.status !== 'checked_out' && ' ไม่ต้องรอเช็คเอาท์'}</span></span>
             <button type="button" className="btn sm" style={{ flex: 'none' }} disabled={busy} onClick={() => setTab('pay')}>บันทึกรับชำระ</button>
           </div>
         )}
