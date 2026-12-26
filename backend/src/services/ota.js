@@ -21,8 +21,9 @@ export const LIVE_STATUSES = ['pending_payment', 'paid_review', 'confirmed', 'ch
 export const CHANNELS = ['Agoda', 'Airbnb', 'Booking.com', 'Expedia', 'Trip.com', 'Vrbo'];
 const MIN = 60000, EXPORT_DAYS = 550, ECHO_GRACE = 60 * MIN, MAX_BYTES = 2 * 1024 * 1024;
 
-export const newOtaKey = () => randomBytes(24).toString('base64url');
-export const exportUrl = (key) => `${config.apiUrl}/api/public/ical/${key}.ics`;
+// ลิงก์สั้น มีแต่ a-z 0-9 ในรหัส: ฟอร์มของ OTA บางเจ้าตรวจรูปแบบลิงก์เข้มงวด (Agoda ไม่รับลิงก์แบบเดิม) · ลิงก์เดิม /api/public/ical/ ยังใช้ได้
+export const newOtaKey = () => randomBytes(20).toString('hex');
+export const exportUrl = (key) => `${config.apiUrl}/ical/${key}.ics`;
 
 // ---------- อ่านไฟล์ iCal ----------
 const unesc = (s) => s.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
@@ -77,7 +78,7 @@ const safeLookup = (host, opts, cb) => dns.lookup(host, { ...opts, all: true }, 
 export function cleanIcalUrl(v) {
   let u;
   try { u = new URL(String(v || '').trim().replace(/^webcals?:\/\//i, 'https://')); } catch { throw bad('ลิงก์ปฏิทินไม่ถูกต้อง · คัดลอกลิงก์จาก OTA มาวางทั้งบรรทัด'); }
-  if (u.pathname.startsWith('/api/public/ical/')) throw bad('นี่คือลิงก์ของระบบเราเอง (ใช้วางใน OTA) · ช่องนี้ต้องใช้ลิงก์ที่คัดลอกมาจาก OTA');
+  if (/^\/(api\/public\/)?ical\/[\w-]{20,60}\.ics$/.test(u.pathname) && (u.pathname.startsWith('/api/') || u.host === new URL(config.apiUrl).host)) throw bad('นี่คือลิงก์ของระบบเราเอง (ใช้วางใน OTA) · ช่องนี้ต้องใช้ลิงก์ที่คัดลอกมาจาก OTA');
   if (u.protocol === 'http:' && !allowLocal()) u.protocol = 'https:';
   if (!/^https?:$/.test(u.protocol) || u.username || u.password || u.href.length > 1500 || (!allowLocal() && (u.port || net.isIP(u.hostname.replace(/^\[|\]$/g, '')) || !u.hostname.includes('.')))) throw bad('ลิงก์ปฏิทินไม่ถูกต้อง · ต้องขึ้นต้นด้วย https://');
   return u.href;

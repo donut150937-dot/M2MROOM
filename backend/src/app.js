@@ -29,6 +29,8 @@ export function createApp() {
       res.json({ cancelled });
     } catch (e) { next(e); }
   });
+  // ลิงก์ปฏิทินแบบสั้นสำหรับ OTA = /api/public/ical/:file
+  app.get('/ical/:file', (req, _res, next) => { req.url = '/api/public' + req.url; next(); });
   app.use('/api', sweepOnRequest(prisma));
 
   app.use('/api/auth', authRoutes);
