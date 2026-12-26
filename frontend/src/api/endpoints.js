@@ -46,6 +46,7 @@ export const ownerApi = {
   lineSend: (id) => api.post(`/owner/bookings/${id}/line-send`),
   checkin: (id, body) => api.post(`/owner/bookings/${id}/checkin`, body),
   checkout: (id, body) => api.post(`/owner/bookings/${id}/checkout`, body),
+  otaPay: (id, body) => api.post(`/owner/bookings/${id}/ota-pay`, body), // { channel, ref, mode, gross, net, replace }
   bookingExtras: (id, body) => api.post(`/owner/bookings/${id}/extras`, body), // { add, remove, notify }
   removeRooms: (id, body) => api.post(`/owner/bookings/${id}/rooms/remove`, body),
   extendStay: (id, body) => api.post(`/owner/bookings/${id}/extend`, body),

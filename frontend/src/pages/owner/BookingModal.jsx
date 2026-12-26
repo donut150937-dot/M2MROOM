@@ -5,11 +5,12 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Select, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
-import { th, money, hhmm, PM, KD, floorTxt, kdBreak, kdRooms, thaiIdOk, discText, dueBreak, addDays } from '../../utils/format.js';
+import { th, money, hhmm, payWay, PM, KD, floorTxt, kdBreak, kdRooms, thaiIdOk, discText, dueBreak, addDays } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
 import LineLinkBox from '../../components/LineLinkBox.jsx';
+import { OtaPayFields, EMPTY_OTA, otaBody } from '../../components/OtaPay.jsx';
 import ExtraForm, { extraAmt, extraCalc } from '../../components/ExtraForm.jsx';
 import SignatureModal from '../../components/SignatureModal.jsx';
 import DocPreview from '../../components/DocPreview.jsx';
@@ -134,7 +135,7 @@ function RoomsBox({ b, busy, run }) {
   const staff = open && can(user, 'bookings_manage'), admin = staff && can(user, 'admin');
   const init = () => b.items.map((i) => ({ typeId: i.typeId, roomId: i.roomId || '' }));
   const [picks, setPicks] = useState(init);
-  const [mv, setMv] = useState({ reason: '', reprice: true });
+  const [mv, setMv] = useState({ reason: '', reprice: !b.ota }); // จองผ่าน OTA = คงราคาที่ขายใน OTA ไว้ก่อน
   const [rm, setRm] = useState([]); // id รายการห้องที่เลือกเอาออก
   const canRm = admin && b.items.length > 1;
   const typeOf = (id) => (b.typeOpts || []).find((x) => x.id === id) || { rooms: [], price: 0 };
@@ -197,11 +198,50 @@ function RoomsBox({ b, busy, run }) {
       </>}
       {dirty && <div className="row" style={{ gap: 6 }}>
         <button className="btn sec sm" disabled={busy || dup || missing}>{moved ? 'บันทึกการเปลี่ยนห้อง' : 'บันทึกห้อง'}</button>
-        <button type="button" className="btn ghost sm" onClick={() => { setPicks(init()); setMv({ reason: '', reprice: true }); }}>ยกเลิก</button>
+        <button type="button" className="btn ghost sm" onClick={() => { setPicks(init()); setMv({ reason: '', reprice: !b.ota }); }}>ยกเลิก</button>
       </div>}
     </form>
     {rm.length > 0 && <RemoveRoomsForm b={b} ids={rm} busy={busy} run={run} onClose={() => setRm([])} />}
   </>);
+}
+
+// จองมาจาก OTA: ลูกค้าจ่าย / ค่าบริการ / ที่พักได้รับ · Admin ใส่หรือแก้ทีหลังได้ แม้เช็คเอาท์แล้ว
+function OtaBox({ b, busy, run }) {
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const [o, setO] = useState(null);
+  const kept = b.status === 'cancelled' && b.noRefund;
+  const admin = can(user, 'bookings_manage') && can(user, 'admin') && (['confirmed', 'checked_in', 'checked_out'].includes(b.status) || (kept && b.ota));
+  if (!b.ota && (!admin || b.source !== 'staff')) return null;
+  const docs = (b.docs || []).length ? '\nใบเสร็จที่ออกแล้วจะปรับยอดตาม (เลขที่เดิม)' : '';
+  const save = async (e) => {
+    e.preventDefault();
+    const x = otaBody(o), rooms = b.total - b.extrasTotal;
+    const total = (x.gross === b.ota?.gross ? rooms : x.gross + (b.ota ? Math.max(0, rooms - b.ota.gross) : 0)) + b.extrasTotal;
+    const own = (b.pays || []).filter((p) => p.kind !== 'ota').reduce((a, p) => a + p.amount, 0);
+    const dup = x.mode === 'prepaid' && !kept ? Math.max(0, Math.min(own, own + x.gross - total)) : 0;
+    if (!(await confirm(`บันทึกยอด ${x.channel} ของ ${b.code}?\nลูกค้าจ่าย ${money(x.gross)} · ที่พักได้รับ ${x.net == null ? 'ยังไม่ระบุ' : money(x.net)}${total !== b.total ? `\nยอดรวม ${money(b.total)} → ${money(total)}${docs}` : ''}${dup ? `\nเคยบันทึกรับชำระไว้ ${money(own)} ซ้ำกับที่จ่ายผ่าน ${x.channel} จะตัดออก ${money(dup)}` : ''}`, { ok: 'บันทึกยอด' }))) return;
+    if (await run(() => ownerApi.otaPay(b.id, { ...x, replace: dup > 0 }))) setO(null);
+  };
+  const off = async () => { if (await confirm(`การจอง ${b.code} ไม่ได้มาจาก ${b.ota.channel}?\nเอายอด ${b.ota.channel} ออก${b.ota.mode === 'prepaid' ? ` · ${money(b.ota.gross)} จะกลับเป็นยอดค้างชำระ` : ''}`, { danger: true, ok: 'เอาออก' }) && await run(() => ownerApi.otaPay(b.id, { channel: '' }))) setO(null); };
+  if (o) return (
+    <form className="box" onSubmit={save}>
+      <div className="row between"><b>{b.ota ? 'แก้ยอด ' + b.ota.channel : 'จองมาจากเว็บจอง (OTA)'}</b><button type="button" className="btn ghost sm" onClick={() => setO(null)}>ปิด</button></div>
+      <OtaPayFields value={o} channels={kept ? [b.ota.channel] : b.otaChannels} none="" onChange={(v) => setO(kept ? { ...v, gross: b.ota.gross, mode: b.ota.mode } : v)} />
+      <div className="row" style={{ gap: 6 }}><button className="btn sm" disabled={busy || !o.channel || !(+o.gross > 0)}>บันทึกยอด</button>{b.ota && !kept && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} disabled={busy} onClick={off}>ไม่ได้มาจาก OTA</button>}</div>
+    </form>
+  );
+  if (!b.ota) return <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setO({ ...EMPTY_OTA, gross: b.total - b.extrasTotal })}>จองมาจาก Agoda / OTA · ใส่ยอดที่ได้รับ</button>;
+  return (
+    <div className="box">
+      <div className="row between"><b>จองผ่าน {b.ota.channel}{b.ota.ref && <span className="muted sm"> · {b.ota.ref}</span>}</b>{admin && <button type="button" className="btn sec sm" disabled={busy} onClick={() => setO({ ...b.ota, net: b.ota.net ?? '' })}>{b.ota.net == null ? 'ใส่ยอดที่ได้รับ' : 'แก้ยอด'}</button>}</div>
+      <KV k={`ลูกค้าจ่าย · ${b.ota.mode === 'hotel' ? 'จ่ายที่ที่พัก' : 'จ่ายผ่าน ' + b.ota.channel + ' แล้ว'}`}>{money(b.ota.gross)}</KV>
+      {b.ota.net == null ? <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ยังไม่ได้ใส่ยอดที่ที่พักได้รับจริง · รายได้นับยอดเต็มไปก่อน</span> : <>
+        <KV k={`ค่าบริการ ${b.ota.channel}`}>-{money(b.ota.gross - b.ota.net)}</KV>
+        <KV k="ที่พักได้รับจริง"><b>{money(b.ota.net)}</b></KV></>}
+      <span className="muted sm">ลูกค้าไม่เห็นข้อมูลนี้ · ใบเสร็จแสดงยอดเต็ม</span>
+    </div>
+  );
 }
 
 // รายการเสริมของการจอง: Admin เพิ่ม / เอาออก · ยอดรวมและใบเสร็จที่ออกแล้วปรับตาม
@@ -789,7 +829,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
             </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน{b.earlyOut && <span className="sm" style={{ color: '#7A1F14' }}> (เช็คเอาท์ก่อนเวลา · กำหนดเดิม {th(b.earlyOut)})</span>}</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
             {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}{b.extrasTotal > 0 && <KV k="รายการเสริม">{money(b.extrasTotal)}</KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}{b.paidBefore > 0 && <span className="muted sm"> (เดิม {money(b.paidBefore)} · ยกเลิก ถือว่าคืนทั้งหมด)</span>}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
-            <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
+            <KV k="ช่องทาง">{b.ota ? b.ota.channel : b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
             {manage && b.status !== 'cancelled' && !ge && <button type="button" className="btn sec sm" style={{ marginTop: 8 }} disabled={busy} onClick={() => setGe(true)}>แก้ไขข้อมูลลูกค้า</button>}
@@ -809,6 +849,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {manage && <LineLinkBox b={b} busy={busy} run={run} />}
         <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
         <ExtrasBox b={b} busy={busy} run={run} />
+        <OtaBox b={b} busy={busy} run={run} />
         {manage && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (mvd
           ? <DatesForm b={b} busy={busy} run={run} onClose={() => setMvd(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => { setMvd(true); setExt(false); }}>เลื่อนวันเข้าพัก / เปลี่ยนห้อง</button>)}
@@ -847,7 +888,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
           {b.extrasTotal > 0 && <><KV k="ค่าห้อง">{money(b.total - b.extrasTotal)}</KV><KV k={'รายการเสริม · ' + b.extras.map((x) => x.name + (x.qty > 1 ? ' × ' + x.qty : '')).join(', ')}>{money(b.extrasTotal)}</KV></>}
           <KV k={b.extrasTotal > 0 ? 'รวมค่าห้องและรายการเสริม' : 'ค่าห้องรวม'}><b>{money(b.total)}</b></KV>
           {kd.amount > 0 && kd.status !== 'waived' && <KV k={kd.label}><b>{money(kd.amount)}</b></KV>}
-          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.items && ' · ' + payRoomTxt(p.items)}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
+          {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {payWay(p)}{p.items && ' · ' + payRoomTxt(p.items)}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
           {kd.collect && <KV k={<>{th(kd.collect.at)} · {kd.label} · {PM[kd.collect.method] || kd.collect.method}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</>}>{money(kd.amount)}</KV>}
           <div className="kv" style={{ fontWeight: 700, fontSize: 17, color: b.dueAll ? '#A35A00' : 'var(--brand)' }}><span>{b.dueAll ? 'ยอดคงค้าง' : 'ชำระครบแล้ว'}{b.kdDue > 0 && <span className="muted sm" style={{ display: 'block', fontWeight: 400 }}>{b.due ? dueBreak(b) : `ค่าห้องครบแล้ว · เหลือ${kd.label}`}</span>}</span><span>{b.dueAll ? money(b.dueAll) : '✓'}</span></div>
         </div>

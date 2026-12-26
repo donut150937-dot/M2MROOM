@@ -51,8 +51,12 @@ export function calcDiscount(input, sub, nights, rooms) {
 export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
 // ยอดขายของการจอง: ยืนยัน/เข้าพัก/เช็คเอาท์ = ยอดรวม · ยกเลิกไม่คืนเงิน = เงินที่ชำระแล้ว (เก็บไว้) · อื่น ๆ = 0
 export const SALE_ST = ['confirmed', 'checked_in', 'checked_out'];
-export const keptPaid = (b) => (b.status === 'cancelled' && b.noRefund ? paidSum(b) : 0);
-export const saleOf = (b) => (SALE_ST.includes(b.status) ? b.total : keptPaid(b));
+// จองผ่าน OTA: ค่าบริการที่ OTA หักไว้ = ลูกค้าจ่าย − ที่พักได้รับจริง (ยังไม่รู้ยอดที่ได้รับ = 0) · รายได้หักส่วนนี้ออก แต่ใบเสร็จและยอดของลูกค้าเป็นยอดเต็ม
+export const feeOf = (b) => (!b.ota || b.ota.net == null || (b.status === 'cancelled' && b.ota.mode === 'hotel') ? 0 : Math.max(0, b.ota.gross - b.ota.net));
+// เงินที่เข้าที่พักจริงของรายการชำระ: ลูกค้าจ่ายผ่าน OTA = ยอดที่ได้รับจาก OTA (ยังไม่รู้ = 0)
+export const receivedOf = (b, p) => (p.kind === 'ota' ? b.ota?.net ?? 0 : +p.amount || 0);
+export const keptPaid = (b) => (b.status === 'cancelled' && b.noRefund ? Math.max(0, paidSum(b) - feeOf(b)) : 0);
+export const saleOf = (b) => (SALE_ST.includes(b.status) ? b.total - feeOf(b) : keptPaid(b));
 export const isSale = (b) => SALE_ST.includes(b.status) || keptPaid(b) > 0;
 // เงินประกันที่ยังไม่ได้เก็บ (การจองที่ยังไม่เช็คอิน) — นับเป็นยอดค้างจ่ายรวมกับค่าห้อง
 export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) ? b.keyDep.amount : 0);
@@ -62,9 +66,22 @@ export function payRec(amount, method, kind = 'counter', slip = null, items = nu
   return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}), ...(items?.length ? { items } : {}) };
 }
 
+// ข้อมูล OTA จากฟอร์ม · คืน { ota } หรือ { err }
+export function otaInput(d, channels) {
+  const x = d || {}, num = (v) => (v === '' || v === null || v === undefined ? null : Math.round(Number(v)));
+  const ota = { channel: String(x.channel || ''), ref: String(x.ref || '').trim().slice(0, 40), mode: x.mode === 'hotel' ? 'hotel' : 'prepaid', gross: num(x.gross), net: num(x.net) };
+  if (!channels.includes(ota.channel)) return { err: 'เลือกช่องทาง OTA' };
+  if (!(ota.gross > 0 && ota.gross <= 1e7)) return { err: `กรอกยอดที่ลูกค้าจ่ายใน ${ota.channel}` };
+  if (ota.net !== null && !(ota.net >= 0)) return { err: 'ยอดที่ที่พักได้รับไม่ถูกต้อง' };
+  if (ota.net !== null && ota.net > ota.gross) return { err: 'ยอดที่ที่พักได้รับมากกว่ายอดที่ลูกค้าจ่าย · ตรวจว่าใส่สลับช่องหรือไม่' };
+  return { ota };
+}
+export const otaPay = (ota) => ({ ...payRec(ota.gross, 'ota', 'ota'), via: ota.channel });
+export const otaTxt = (o) => `${o.channel}${o.ref ? ' ' + o.ref : ''} · ลูกค้าจ่าย ${money(o.gross)} (${o.mode === 'hotel' ? 'จ่ายที่ที่พัก' : 'จ่ายผ่าน ' + o.channel}) · ที่พักได้รับ ${o.net === null ? 'ยังไม่ระบุ' : money(o.net)}`;
+
 // ---------- ยอดของแต่ละห้อง (ใช้แยกบิล) ----------
 // แบ่งจำนวนเต็มตามน้ำหนัก ผลรวมตรงเป๊ะ (เศษให้รายการที่เศษมากสุดก่อน)
-function splitBy(amount, weights) {
+export function splitBy(amount, weights) {
   const w = weights.some((x) => x > 0) ? weights : weights.map(() => 1), sum = w.reduce((a, x) => a + x, 0);
   const raw = w.map((x) => (amount * x) / sum), out = raw.map(Math.floor);
   const order = raw.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
@@ -95,7 +112,7 @@ export function roomShares(b) {
     if (p.items?.length) left = give(left, (k) => p.items.includes(b.items[k].id));
     left = give(left, () => true);
     if (left > 0) splitBy(left, net).forEach((v, k) => { got[k] += v; }); // ชำระเกินยอด (เช่น เลื่อนวันแล้วราคาลดลง)
-    got.forEach((v, k) => { if (v) pays[k].push({ id: p.id, kind: p.kind, method: p.method, at: p.at, amount: v }); });
+    got.forEach((v, k) => { if (v) pays[k].push({ id: p.id, kind: p.kind, method: p.method, ...(p.via ? { via: p.via } : {}), at: p.at, amount: v }); });
   }
   return b.items.map((i, k) => ({
     id: i.id, sub: subs[k], off: offs[k], ext: exts[k], net: net[k], pays: pays[k],
@@ -179,6 +196,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
       ...(b.keyDep.refund?.slip ? { refund: { ...b.keyDep.refund, slip: undefined, hasSlip: true } } : {}),
     },
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
+    ota: b.ota && !guest ? { ...b.ota, fee: feeOf(b) } : null, // ลูกค้าไม่เห็นยอดที่ที่พักได้รับ
     needRefund: needRefund(b), items, hasSlip: !!b.slip,
     earlyOut: (b.hist || []).find((h) => h.early)?.early || null, // เช็คเอาท์ก่อนเวลา: วันออกเดิม
     lateIn: !!b.createdAt && b.createdAt > b.checkin, // จองหลังเที่ยงคืน (จองคืนของเมื่อวาน) → เข้าพักได้ทันที

@@ -5,15 +5,15 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Loading } from '../../components/ui.jsx';
-import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK, PM } from '../../utils/format.js';
+import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK, PM, srcTxt } from '../../utils/format.js';
 import { downloadCsv } from '../../utils/csv.js';
 
-const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'ในนั้นเป็นเงินประกัน', 'รอชำระ/รอตรวจ'];
-const rowCsv = (x) => [x.bookings, x.roomNights, x.revenue, x.received, x.kd || 0, x.pending];
+const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'ในนั้นเป็นเงินประกัน', 'รอชำระ/รอตรวจ', 'ค่าบริการ OTA (หักออกแล้ว)'];
+const rowCsv = (x) => [x.bookings, x.roomNights, x.revenue, x.received, x.kd || 0, x.pending, x.fee || 0];
 const kdNote = (x) => (x.kd ? ` (รวมเงินประกัน ${money(x.kd)})` : '');
 function detailCsv(list) {
-  return [['วันที่เข้าพัก', 'วันที่ออก', 'จำนวนคืน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'ยอดค่าห้อง', 'ชำระแล้ว', 'คงค้าง', 'สถานะ', 'ช่องทาง'],
-    ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.rooms, b.total, b.paid, b.due, BK[b.status] + (b.noRefund ? ' · ไม่คืนเงิน' : ''), b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ'])];
+  return [['วันที่เข้าพัก', 'วันที่ออก', 'จำนวนคืน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'ยอดค่าห้อง', 'ชำระแล้ว', 'คงค้าง', 'สถานะ', 'ช่องทาง', 'ค่าบริการ OTA', 'รายได้ที่ที่พักได้รับ'],
+    ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.rooms, b.total, b.paid, b.due, BK[b.status] + (b.noRefund ? ' · ไม่คืนเงิน' : ''), srcTxt(b), b.ota ? (b.ota.net == null ? 'ยังไม่ระบุ' : b.ota.fee) : '', b.sale])];
 }
 
 // CSV รับเงินจริง: 1 แถว = 1 การจองต่อวันที่รับเงิน (ค่าห้อง + เงินประกัน) · ท้ายไฟล์สรุปยอดรวมและแยกตามวิธีรับเงิน
@@ -28,15 +28,29 @@ function receiptCsv(list) {
   const room = sum((x) => x.room), kd = sum((x) => x.kd);
   return [
     ['วันที่รับเงิน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'เลขห้อง', 'สถานะ', 'วันเข้าพัก', 'วันออก', 'ช่องทางจอง', 'ค่าห้อง', 'วิธีชำระค่าห้อง', 'เงินประกัน', 'วิธีรับเงินประกัน', 'รวมรับ'],
-    ...list.map((x) => [x.day, x.code, x.name, x.phone, x.rooms, BK[x.status] + (x.noRefund ? ' · ไม่คืนเงิน' : ''), x.checkin, x.checkout, x.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ', x.room, pmTxt(x.roomBy), x.kd || '', x.kd ? PM[x.kdBy] || x.kdBy : '', x.room + x.kd]),
+    ...list.map((x) => [x.day, x.code, x.name, x.phone, x.rooms, BK[x.status] + (x.noRefund ? ' · ไม่คืนเงิน' : ''), x.checkin, x.checkout, srcTxt(x), x.room, pmTxt(x.roomBy), x.kd || '', x.kd ? PM[x.kdBy] || x.kdBy : '', x.room + x.kd]),
     [],
     ['รวม', list.length + ' รายการ', '', '', '', '', '', '', '', room, '', kd, '', room + kd],
     [],
     ['แยกตามวิธีรับเงิน (ค่าห้อง + เงินประกัน)'],
     ...Object.entries(byPm).map(([k, v]) => [PM[k] || k, v]),
     [],
+    ...(list.some((x) => x.via) ? [['จองผ่าน OTA: เงินที่ลูกค้าจ่ายผ่าน OTA นับเฉพาะยอดที่ที่พักได้รับจริง (ยังไม่ระบุ = 0)']] : []),
     ['หมายเหตุ: ไม่นับการจองที่ยกเลิก (ถือว่าคืนเงินทั้งหมด) · ยกเว้น "ยกเลิก · ไม่คืนเงิน" นับเงินที่เก็บไว้เป็นรายได้'],
   ];
+}
+// จองผ่าน OTA: ยอดเต็มที่ลูกค้าจ่าย / ค่าบริการที่หัก / ที่พักได้รับ
+function OtaLine({ o }) {
+  if (!o?.n) return null;
+  return (
+    <div className="box stack-sm">
+      <div className="row between"><b>จองผ่าน OTA ({o.n} การจอง)</b><span className="muted sm">รายได้ด้านบนหักค่าบริการแล้ว</span></div>
+      <div className="kv"><span>ลูกค้าจ่ายรวม</span><span>{money(o.gross)}</span></div>
+      <div className="kv"><span>ค่าบริการ OTA</span><span>-{money(o.fee)}</span></div>
+      <div className="kv"><b>ที่พักได้รับ</b><b>{money(o.gross - o.fee)}</b></div>
+      {o.wait > 0 && <span className="sm" style={{ color: '#A35A00' }}>ยังไม่ได้ใส่ยอดที่ได้รับจริง {o.wait} การจอง (นับยอดเต็มไปก่อน) · เปิดการจองแล้วกด "แก้ยอด"</span>}
+    </div>
+  );
 }
 // วันล่าสุดที่มีเงินเข้า (ไม่เกินวันนี้) ใช้เป็นค่าเริ่มต้นของ CSV รายวัน
 const lastDay = (rows, today) => [...rows].reverse().find((x) => x.received && x.key <= today)?.key || rows[0]?.key;
@@ -62,6 +76,7 @@ function DayView({ month, today, onOpenDay }) {
         <div className="kpi"><span className="muted">รับเงินจริงทั้งเดือน</span><span className="v">{money(t.received)}</span>{t.kd > 0 && <span className="muted sm">ค่าห้อง {money(t.received - t.kd)} + เงินประกัน {money(t.kd)}</span>}</div>
         <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(t.pending)}</span></div>
       </div>
+      <OtaLine o={t.ota} />
       <div className="dbar" role="img" aria-label={'ยอดจองรายวัน ' + thMonth(month)}>
         {data.rows.map((x) => (
           <button key={x.key} type="button" className={x.key === today ? 'on' : ''} title={`${th(x.key)} · ${money(x.revenue)}`} onClick={() => onOpenDay(x.key)}>
@@ -143,6 +158,7 @@ export default function RevenueCard({ rv, month, setMonth, today, view, setView,
           <div className="kpi"><span className="muted">ห้อง-คืนที่ขายได้</span><span className="v">{rv.roomNights}</span></div>
           <div className="kpi"><span className="muted">รอชำระ/รอตรวจ (ยังไม่นับ)</span><span className="v" style={{ color: '#A35A00' }}>{money(rv.pending)}</span></div>
         </div>
+        <OtaLine o={rv.ota} />
         <div className="mbar">{rv.series.map((x) => (
           <a key={x.month} href="#" onClick={(e) => { e.preventDefault(); setMonth(x.month); }} className={x.month === m ? 'on' : ''} title={money(x.total)}>
             <span className="bv">{x.total ? money(x.total) : '–'}</span><span className="bb" style={{ height: Math.max(3, (x.total / mx) * 90) }} /><span className="bl">{TM[+x.month.slice(5) - 1]}</span>

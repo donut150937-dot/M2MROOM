@@ -20,6 +20,9 @@ export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; 
 export const BK = { pending_payment: 'รอชำระเงิน', paid_review: 'รอตรวจสลิป', confirmed: 'ยืนยันแล้ว', checked_in: 'เข้าพักอยู่', checked_out: 'เช็คเอาท์แล้ว', cancelled: 'ยกเลิก' };
 export const PY = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ปฏิเสธ' };
 export const PM = { cash: 'เงินสด', transfer: 'โอนเงิน', card: 'บัตรเครดิต/เดบิต', promptpay: 'พร้อมเพย์' };
+// วิธีชำระของรายการรับเงิน · จ่ายผ่าน OTA (Agoda ฯลฯ) = เงินไม่ได้ผ่านเคาน์เตอร์
+export const payWay = (p) => (p.via ? `ชำระผ่าน ${p.via}` : `${p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} (${PM[p.method] || p.method})`);
+export const srcTxt = (b) => b.ota?.channel || b.via || (b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ');
 export const KD = { none: 'ยังไม่เก็บ', held: 'ถือเงินประกันไว้', refunded: 'คืนแล้ว', forfeited: 'ไม่คืน (ยึดเงินประกัน)', waived: 'ยกเว้น' };
 export const PROPERTY_TYPES = ['โรงแรม', 'รีสอร์ท', 'โฮมสเตย์', 'วิลล่า', 'ห้องพักรายวัน'];
 // แพ็กเกจ: ไซซ์-ระยะเวลา เช่น s-m6 → "S 6 เดือน" · แบบเดิม m1/m6/y1 ใช้ชื่อจาก plans (ถ้ามี)

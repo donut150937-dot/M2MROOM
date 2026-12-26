@@ -6,7 +6,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { BkPill, Loading, ErrorBox, Pager, LineProfile } from '../../components/ui.jsx';
 import PeriodNav from '../../components/PeriodNav.jsx';
-import { th, thShort, thMonth, money, todayIso, KD } from '../../utils/format.js';
+import { th, thShort, thMonth, money, todayIso, KD, srcTxt } from '../../utils/format.js';
 import { downloadCsv } from '../../utils/csv.js';
 import BookingModal from './BookingModal.jsx';
 
@@ -20,7 +20,7 @@ const BKT = { pending_payment: 'รอชำระเงิน', paid_review: '�
 
 function stayCsv(list) {
   return [['วันที่เข้าพัก', 'วันที่ออก', 'จำนวนคืน', 'รหัสการจอง', 'ชื่อผู้เข้าพัก', 'เบอร์โทร', 'อีเมล', 'ชื่อ LINE', 'ประเภทบัตร', 'เลขบัตร/พาสปอร์ต', 'ชื่อตามบัตร', 'สัญชาติ', 'จำนวนผู้เข้าพัก', 'เลขห้อง', 'หมวดหมู่ห้อง', 'ยอดค่าห้อง', 'ชำระแล้ว', 'คงค้าง', 'สถานะ', 'เงินประกัน', 'สถานะเงินประกัน', 'ช่องทางการจอง'],
-    ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.email || '', b.lineName || '', b.idcard ? IDT[b.idType] || '' : '', b.idcard ? "'" + b.idcard : '', b.idname || '', b.nation || '', b.guests, roomsTxt(b), typesTxt(b), b.total, b.paid, b.due, BKT[b.status], b.keyDep?.amount || 0, KD[b.keyDep?.status || 'none'], b.source === 'staff' ? 'เคาน์เตอร์' : 'เว็บ'])];
+    ...list.map((b) => [b.checkin, b.checkout, b.nights, b.code, b.name, b.phone, b.email || '', b.lineName || '', b.idcard ? IDT[b.idType] || '' : '', b.idcard ? "'" + b.idcard : '', b.idname || '', b.nation || '', b.guests, roomsTxt(b), typesTxt(b), b.total, b.paid, b.due, BKT[b.status], b.keyDep?.amount || 0, KD[b.keyDep?.status || 'none'], srcTxt(b)])];
 }
 function dirCsv(list) {
   return [['ชื่อ', 'เบอร์โทร', 'อีเมล', 'ชื่อ LINE', 'เลขบัตร/พาสปอร์ต', 'เข้าพัก (ครั้ง)', 'คืนรวม', 'ยอดใช้จ่าย', 'เข้าพักครั้งแรก', 'เข้าพักล่าสุด'],

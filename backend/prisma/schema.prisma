@@ -226,6 +226,7 @@ model Booking {
   taxReq       Json?
   discount     Json? // ส่วนลดค่าห้อง {type:'pct'|'night', value, amount, sub} · total = sub - amount + รายการเสริม
   extras       Json? // รายการเสริม [{id,key,name,price,per,qty,amount,room,at,by}] (ดู services/extras.js)
+  ota          Json? // จองผ่าน OTA {channel, ref, mode:'prepaid'|'hotel', gross: ลูกค้าจ่าย, net: ที่พักได้รับจริง หรือ null} (ดู services/bookings.js)
   idType       String   @default("")
   idcard       String   @default("")
   idname       String   @default("")

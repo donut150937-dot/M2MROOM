@@ -2,7 +2,7 @@
 // ไม่แสดงเงินประกัน (ค่าประกันกุญแจ) ในใบเสร็จ — เป็นเงินมัดจำที่คืนลูกค้า ไม่ใช่ค่าบริการ
 // ข้อมูลมาจาก API: { doc, seller, booking, signs } (ดู backend/src/services/documents.js)
 import { useLayoutEffect, useRef, useState } from 'react';
-import { th, fmt2, vatSplit, bahtText, PM, discText } from '../utils/format.js';
+import { th, fmt2, vatSplit, bahtText, payWay, discText } from '../utils/format.js';
 import { PLATFORM, bookingShort } from './PlatformHeader.jsx';
 import { photoUrl } from '../api/client.js';
 
@@ -85,7 +85,7 @@ export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
         </tbody></table>
       </div>
       <div className="dpay"><b>การชำระเงิน</b>
-        {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} ({PM[p.method] || p.method})</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
+        {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {payWay(p)}</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
         {b.cancelled ? <div className="drow" style={{ color: '#9B2C1F' }}><span>สถานะ</span><span><b>การจองถูกยกเลิก</b></span></div>
           : b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
       </div>
