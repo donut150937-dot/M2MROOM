@@ -87,7 +87,7 @@ export function docView(tenant, ctx, b, no) {
 }
 export function docViewOf(tenant, ctx, b, doc) {
   const s = settingsOf(tenant), inv = s.invoice;
-  const nights = diffDays(b.checkin, b.checkout);
+  const nights = Math.max(1, diffDays(b.checkin, b.checkout)); // เช็คเอาท์วันเดียวกับที่เข้าพัก = คิดเป็น 1 คืน
   // ยอดในบิล: ทั้งการจอง หรือเฉพาะห้องที่แยกบิล (ส่วนลดและเงินที่ชำระแบ่งตามห้อง)
   let sum = {
     total: b.total, discount: b.discount ? { ...b.discount, sub: b.total - extrasSum(b.extras) + b.discount.amount } : null,
