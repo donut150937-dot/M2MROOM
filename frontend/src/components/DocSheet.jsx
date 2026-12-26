@@ -86,7 +86,8 @@ export default function DocSheet({ view, draft, pdf, signs = view.signs }) {
       </div>
       <div className="dpay"><b>การชำระเงิน</b>
         {b.pays.length ? b.pays.map((p) => <div key={p.id} className="drow"><span>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} ({PM[p.method] || p.method})</span><span>{fmt2(p.amount)}</span></div>) : <div className="dsm">ยังไม่มีการชำระ</div>}
-        {b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
+        {b.cancelled ? <div className="drow" style={{ color: '#9B2C1F' }}><span>สถานะ</span><span><b>การจองถูกยกเลิก</b></span></div>
+          : b.due ? <div className="drow" style={{ color: '#9B2C1F' }}><span>ยอดคงค้าง</span><span>{fmt2(b.due)}</span></div> : <div className="drow"><span>สถานะ</span><span><b>ชำระครบแล้ว</b></span></div>}
       </div>
       {/* ลงชื่อผู้ออกบิลอย่างเดียว ชิดล่างซ้ายของหน้า A4 เสมอ · ลายเซ็นและชื่อของคนที่ออกบิล วันที่ = วันที่ของเอกสาร */}
       <div className="dsign">

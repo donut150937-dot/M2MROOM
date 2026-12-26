@@ -108,7 +108,7 @@ export function docViewOf(tenant, ctx, b, doc) {
       taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: inv.logo || s.logo || null, // แสดงโลโก้เดียว: ตราใบเสร็จก่อน
     },
     booking: {
-      code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights,
+      code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights, cancelled: b.status === 'cancelled',
       ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
       items: b.items.filter(inDoc(doc)).map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
       extras: (b.extras || []).filter((x) => !doc.items || doc.items.includes(extraRoom(b, x))).map((x) => ({ name: x.name, price: x.price, per: x.per, qty: x.qty, amount: x.amount })),
