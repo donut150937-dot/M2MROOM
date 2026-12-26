@@ -6,6 +6,7 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Check, KV, Loading, ErrorBox, SlipInput, copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
+import LineLinkBox from '../../components/LineLinkBox.jsx';
 import DocPreview from '../../components/DocPreview.jsx';
 import { PM, addDays, diffDays, money, payWay, th, thMonth, todayIso } from '../../utils/format.js';
 import { STATE, UTIL, billName, billText, itemTxt, meterCalc, num } from '../../utils/lease.js';
@@ -96,6 +97,7 @@ function BillCard({ b, l, act, run, busy, user, open }) {
         {alive && <div className="row" style={{ gap: 6 }}>
           {b.left > 0 && can(user, 'payments') && <button type="button" className="btn sm" onClick={() => act({ k: 'pay', b })}>รับเงิน</button>}
           {b.paid > 0 && b.total > 0 && !b.docs.length && can(user, 'docs') && <button type="button" className="btn sec sm" disabled={busy} onClick={() => act({ k: 'doc', b })}>ออกใบเสร็จ</button>}
+          {b.total > 0 && l.notify.line && <button type="button" className="btn sec sm" disabled={busy} onClick={() => run(() => ownerApi.sendBill(b.id), `ส่ง${billName(b)} ${money(b.total)} ทาง LINE ให้ ${l.name}?`, { ok: 'ส่ง' })}>ส่งบิลทาง LINE</button>}
           {b.total > 0 && <button type="button" className="btn sec sm" onClick={() => copyText(billText(b, l), toast)}>คัดลอกข้อความบิล</button>}
           {b.kind === 'month' && !b.docs.length && <button type="button" className="btn ghost sm" onClick={() => act({ k: 'bill', b })}>แก้บิล</button>}
           {b.kind === 'month' && l.status === 'active' && !b.pays.length && !b.docs.length && l.bills[0].id === b.id && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} disabled={busy} onClick={() => run(() => ownerApi.delBill(b.id), `ลบ${billName(b)} ${money(b.total)}?\nออกใหม่ได้`, { danger: true, ok: 'ลบบิล' })}>ลบบิล</button>}
@@ -163,6 +165,7 @@ export default function LeaseModal({ id, onClose, onChanged }) {
           <button type="button" className="btn sec sm" onClick={() => setAct({ k: 'settle' })}>ย้ายออก / ปิดสัญญา</button>
           {l.canCancel && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} disabled={busy} onClick={() => run(() => ownerApi.leaseOp(l.id, 'cancel'), `ยกเลิกสัญญาห้อง ${l.roomNo}?\nใช้เมื่อทำสัญญาผิด ห้องจะกลับมาขายรายวันทันที`, { danger: true, ok: 'ยกเลิกสัญญา', cancel: 'ไม่ยกเลิก' })}>ยกเลิกสัญญา</button>}
         </div>}
+        <LineLinkBox b={l} busy={busy} run={run} rent />
         <div className="stack-sm"><h3>บิล {l.left > 0 && l.status !== 'cancelled' && <span className="pill st-ending">ค้างรวม {money(l.left)}</span>}</h3>
           {l.bills.map((b, i) => <BillCard key={b.id} b={b} l={l} act={openAct} run={run} busy={busy} user={user} open={i === 0 || b.left > 0} />)}
           {!l.bills.length && <p className="muted">ยังไม่มีบิล</p>}

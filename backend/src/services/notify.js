@@ -29,7 +29,7 @@ export { lineReady, lineLoginReady };
 
 
 // ส่ง LINE เป็นการ์ด (Flex) หน้าตาเหมือนอีเมล · ถ้า LINE ไม่รับการ์ด (400) ส่งเป็นข้อความธรรมดาแทน
-async function sendLine(token, userId, msg, linkUrl, flex) {
+export async function sendLine(token, userId, msg, linkUrl, flex) {
   if (!token || !userId) return { status: 'simulated' };
   const push = (message) => fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',

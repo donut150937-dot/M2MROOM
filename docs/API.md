@@ -31,7 +31,7 @@
 | GET | `/sites/:slug/holds/:holdKey/state` | `{active, until, draft, line:{token,name,pic}}` · หน้าจองดึงคืนเมื่อมือถือกลับจาก LINE มาเป็นหน้าใหม่ หรือกลับมาที่หน้าเดิม |
 | GET | `/sites/:slug/line/login?ret=&hk=&park=1` | `park=1` (มือถือ ออกจากหน้าจอง): ปล่อยห้องทันทีระหว่างไป LINE (เก็บเลขห้องไว้ที่ `line.park`) · ล็อกคืนเมื่อหน้าจองกลับมาบนหน้าจอ (ไม่ใช่ตอนเชื่อมสำเร็จ) · กดย้อนกลับ/`POST /holds` ห้องเดิม = ล็อกคืนเวลาเดิม · เริ่ม LINE Login · `hk` (holdKey) ฝากไปใน state แบบเข้ารหัส → callback บันทึกผล LINE ไว้กับการล็อกห้อง และส่ง `hk` ให้ `/line-done` ใช้ห้องที่ล็อกเดิมต่อ |
 | GET | `/ical/:key.ics` | (หน้าจอแสดงลิงก์แบบสั้น `<API>/ical/:key.ics`) ปฏิทินห้องไม่ว่างที่ให้ OTA มาดึง (1 ลิงก์ = 1 ห้อง × 1 ช่องทาง) · ไม่มีข้อมูลแขก · ไม่รวมวันที่ช่องทางนั้นขายเอง · จำวันที่ส่งไว้ (`sent`) เพื่อแยกวันที่ OTA ปิดตามเรา ออกจากการจองจริง · ผิดพลาด = ตอบ error ไม่ตอบปฏิทินว่าง |
-| GET | `/sites/:slug/line/link/:key` | ลูกค้าเปิดลิงก์เชื่อม LINE → `{state, booking?}` · `state` = `ready` (มีสรุปการจองสั้น ๆ) / `used` / `closed` / `invalid` (ไม่บอกข้อมูลการจอง) |
+| GET | `/sites/:slug/line/link/:key` | ลูกค้าเปิดลิงก์เชื่อม LINE → `{state, booking?}` · ลิงก์ของผู้เช่าห้องรายเดือนได้ `{state, lease?, rent}` · `state` = `ready` (มีสรุปการจองสั้น ๆ) / `used` / `closed` / `invalid` (ไม่บอกข้อมูลการจอง) |
 | GET | `/sites/:slug/line/login?link=&lang=` | เริ่ม LINE Login จากลิงก์เชื่อม LINE → callback ผูก LINE กับการจอง ส่งรายละเอียดทาง LINE แล้วพาไป `/h/:slug/my/:token?line=ok` (`add` = ยังไม่ได้เพิ่ม OA เป็นเพื่อน) |
 | POST | `/sites/:slug/bookings` | สร้างการจอง (ต้องล็อกห้องก่อน) → `{code,token}` · มีเงินประกัน = ต้องส่ง `refundAcc {bank,no,name}` (บัญชีโอนคืน) |
 | GET | `/sites/:slug/bookings/:token` | ดูการจองด้วยลิงก์ส่วนตัว |
@@ -179,6 +179,10 @@
 | PUT/DELETE | `/bills/:bid` | leases | แก้บิล (ก่อนออกใบเสร็จ) · ลบบิลล่าสุดที่ยังไม่รับเงิน |
 | POST | `/bills/:bid/pay` | leases + payments | รับเงิน `{amount, method, slip?}` · `DELETE /bills/:bid/pays/:pid` (admin) ลบรายการที่บันทึกผิด |
 | POST | `/bills/:bid/docs` | leases + docs | ใบเสร็จ (เลขรันชุดเดียวกับการจอง ไม่มี VAT) `{preview?}` · เปิดที่หน้า `/doc/rent-<billId>/<เลขที่>` |
+| POST | `/:id/line-link` · `/:id/line-send` | leases | สร้างลิงก์ให้ผู้เช่าเชื่อม LINE `{reset?}` (ใช้ได้ครั้งเดียว กติกาเดียวกับการจอง) · ส่งข้อความอีกครั้ง พร้อมบิลที่ค้าง |
+| POST | `/bills/:bid/line` | leases | ส่งบิลนี้ทาง LINE |
+
+**LINE ของผู้เช่า** (`services/leaseLine.js`): เก็บใน `Lease.notify` · เชื่อมแล้วระบบส่งเองเมื่อออกบิล รับเงิน และออกใบเสร็จ (ส่งไม่ได้ก็ยังบันทึกงานสำเร็จ และบอกใน `message`) · บันทึกข้อความใน `OutboxMessage` (`ev` = `rent_link` / `rent_bill` / `rent_paid` / `rent_doc`, `code` = เลขสัญญา) · ลิงก์ใบเสร็จของผู้เช่า `/h/:slug/doc/rent-<billId>-<ลายเซ็น>/<เลขที่>` · สรุปปิดสัญญาไม่ส่งอัตโนมัติ
 
 `GET /revenue` และ `/dashboard` ส่ง `lease` แยกจากยอดรายวัน: `billed` ยอดบิล · `received` เงินที่รับ · `dep` หักจากเงินประกัน · `due` ค้างจ่าย
 

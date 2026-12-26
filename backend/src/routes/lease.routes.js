@@ -13,6 +13,11 @@ import { payRec, histAdd, idCheck } from '../services/bookings.js';
 import { storeSlip, slipUrl, paysOut } from '../services/slips.js';
 import { parseIdPhoto, idPhotoSig } from '../services/idphotos.js';
 import { issueLeaseDoc, leaseDocView, peekDocNo } from '../services/documents.js';
+import { lineOffered } from '../services/notify.js';
+import { newLinkKey } from '../services/lineLink.js';
+import { isFriend } from '../services/lineSettings.js';
+import { canLinkLease, leaseLinkUrl, notifyLease, notifyLeases } from '../services/leaseLine.js';
+import { LANGS, siteName } from '../lib/i18n.js';
 import { signOf, signsFor } from '../services/signs.js';
 import { syncRooms } from '../services/ota.js';
 import { isImageDataUrl } from './public.routes.js';
@@ -29,7 +34,7 @@ const mTxt = (m) => th(m + '-01').slice(2); // "ม.ค. 2570"
 const billOut = (b) => ({ id: b.id, leaseId: b.leaseId, kind: b.kind, month: b.month, from: b.from, to: b.to, items: b.items, total: b.total, paid: b.paid, left: dueOf(b), due: b.due, state: billState(b), pays: paysOut(b.pays), docs: b.docs.map((d) => ({ no: d.no, at: d.at, total: d.total })), createdAt: b.createdAt });
 const leaseOut = (l) => ({
   id: l.id, code: l.code, status: l.status, roomId: l.roomId, roomNo: l.room.number, typeName: l.room.type.name, name: l.name, phone: l.phone, people: l.people,
-  start: l.start, end: l.end, out: l.out, rent: l.rent, dueDay: l.dueDay, terms: l.terms, deposit: { amount: l.deposit.amount, status: l.deposit.status },
+  start: l.start, end: l.end, out: l.out, rent: l.rent, dueDay: l.dueDay, terms: l.terms, deposit: { amount: l.deposit.amount, status: l.deposit.status }, line: !!l.notify?.line,
 });
 const ROOM = { room: { select: { number: true, type: { select: { name: true } } } } };
 const byRoom = (a, b) => a.room.number.localeCompare(b.room.number, undefined, { numeric: true }) || a.start.localeCompare(b.start);
@@ -54,9 +59,12 @@ const note = (db, l, req, text, data = {}) => db.lease.update({ where: { id: l.i
 async function detail(req, id) {
   const l = await getLease(req, id), full = can(req.user, 'admin');
   const photos = full ? await prisma.leasePhoto.findMany({ where: { leaseId: l.id }, orderBy: { createdAt: 'asc' }, select: { id: true } }) : [];
+  const ts = settingsOf(req.tenant), nt = l.notify || {}, msgs = nt.line || nt.linkUsed ? await prisma.outboxMessage.findMany({ where: { tenantId: req.tenant.id, code: l.code }, orderBy: { ts: 'desc' }, take: 5, select: { id: true, subject: true, status: true, error: true, ts: true } }) : [];
   const d = l.deposit, slip = (x) => (x?.slip ? { ...x, slip: slipUrl(x.slip) } : x);
   return {
-    ...leaseOut(l), pay: payOf(settingsOf(req.tenant)), place: req.tenant.name, // ใส่ในข้อความแจ้งบิล
+    ...leaseOut(l), pay: payOf(ts), place: req.tenant.name, // ใส่ในข้อความแจ้งบิล
+    notify: { line: !!nt.line, lineName: nt.lineName || '', linePic: nt.linePic || '', lineFriend: nt.lineFriend }, messages: msgs,
+    lineLink: { on: lineOffered(ts.notify), can: canLinkLease(l), url: leaseLinkUrl(req.tenant.slug, l), names: Object.fromEntries(LANGS.map((k) => [k, siteName(req.tenant, ts, k)])) },
     email: l.email, note: l.note, meter: l.meter, hist: l.hist, createdAt: l.createdAt, until: l.status === 'active' ? leaseEnd(l) : l.out,
     deposit: { ...d, collect: slip(d.collect), settle: slip(d.settle) },
     ...(full ? { idcard: l.idcard, photos: photos.map((p) => ({ id: p.id, src: photoUrl(p.id) })), photoMax: PHOTO_MAX } : {}),
@@ -238,6 +246,42 @@ r.post('/:id/deposit', admin, ah(async (req, res) => {
   res.json({ message: 'บันทึกรับเงินประกันแล้ว', lease: await detail(req, l.id) });
 }));
 
+// ---------- LINE ของผู้เช่า ----------
+const lineTxt = (m) => (!m ? '' : m.status === 'failed' ? ' · ส่ง LINE ไม่สำเร็จ' : ' · แจ้งผู้เช่าทาง LINE แล้ว');
+// ลิงก์ให้ผู้เช่าเชื่อม LINE (ใช้ได้ครั้งเดียว) · reset = ออกลิงก์ใหม่ และยกเลิกการเชื่อมเดิม
+r.post('/:id/line-link', ah(async (req, res) => {
+  const l = await getLease(req), n = l.notify || {}, reset = !!req.body?.reset;
+  active(l);
+  if (!lineOffered(settingsOf(req.tenant).notify)) throw bad('ที่พักยังไม่ได้ตั้งค่า LINE (ตั้งค่าระบบจอง → การแจ้งเตือน)');
+  if (n.line && !reset) throw bad('ผู้เช่าเชื่อมต่อ LINE แล้ว');
+  if (n.linkKey && !reset) return res.json({ message: 'ลิงก์เดิมยังใช้ได้', lease: await detail(req, l.id) });
+  await note(prisma, l, req, n.line ? `ยกเลิกการเชื่อมต่อ LINE (${n.lineName || '-'}) และออกลิงก์ใหม่` : n.linkKey ? 'ออกลิงก์เชื่อม LINE ใหม่ (ลิงก์เดิมใช้ไม่ได้แล้ว)' : 'สร้างลิงก์เชื่อม LINE', { notify: { line: false, linkKey: newLinkKey(l.code) } });
+  res.json({ message: reset ? 'ออกลิงก์ใหม่แล้ว ลิงก์เดิมใช้ไม่ได้อีก' : 'สร้างลิงก์แล้ว ส่งให้ผู้เช่าได้เลย', lease: await detail(req, l.id) });
+}));
+// พนักงานกดส่งเอง: ตรวจก่อนว่าผู้เช่าเพิ่ม OA เป็นเพื่อนแล้ว · ส่งไม่ถึง = แจ้งเหตุผล
+async function sendNow(req, l, ev, x) {
+  if (!l.notify?.line) throw bad('ผู้เช่ายังไม่ได้เชื่อมต่อ LINE');
+  const fr = await isFriend(settingsOf(req.tenant).notify, l.notify.lineUserId);
+  if (fr === false) throw bad('ผู้เช่ายังไม่ได้เพิ่ม LINE OA ของที่พักเป็นเพื่อน จึงส่งข้อความไม่ถึง');
+  if (fr && l.notify.lineFriend === false) { const { lineFriend, ...n } = l.notify; await prisma.lease.update({ where: { id: l.id }, data: { notify: n } }); } // eslint-disable-line no-unused-vars
+  const m = await notifyLease(prisma, req.tenant, l, ev, x);
+  if (!m) throw bad('ที่พักยังไม่ได้ตั้งค่า LINE (ตั้งค่าระบบจอง → การแจ้งเตือน)');
+  if (m.status === 'failed') throw bad('ส่ง LINE ไม่สำเร็จ: ' + m.error);
+}
+r.post('/:id/line-send', ah(async (req, res) => {
+  const l = await getLease(req);
+  active(l);
+  await sendNow(req, l, 'link');
+  res.json({ message: 'ส่งข้อความทาง LINE แล้ว', lease: await detail(req, l.id) });
+}));
+r.post('/bills/:bid/line', ah(async (req, res) => {
+  const { b, l } = await getBill(req);
+  if (b.total <= 0) throw bad('บิลนี้ไม่มียอดที่ต้องชำระ');
+  await sendNow(req, l, 'bill', { bill: b });
+  await note(prisma, l, req, `ส่งบิล ${mTxt(b.month)} ทาง LINE`);
+  res.json({ message: 'ส่งบิลทาง LINE แล้ว', lease: await detail(req, l.id) });
+}));
+
 // แจ้งย้ายออก { out } · ห้องเปิดขายรายวันตั้งแต่วันนั้น · out ว่าง = ยกเลิกการแจ้ง
 r.post('/:id/notice', admin, ah(async (req, res) => {
   const l = await getLease(req), out = req.body?.out ? dateOr(req.body.out, 'เลือกวันย้ายออก') : '';
@@ -307,11 +351,12 @@ r.post('/bills', ah(async (req, res) => {
     } catch (e) { if (!e.status) throw e; err.push(e.message.includes('ห้อง ' + no) ? e.message : `ห้อง ${no}: ${e.message}`); }
   }
   if (err.length) throw bad(err.slice(0, 5).join('\n') + (err.length > 5 ? `\nและอีก ${err.length - 5} ห้อง` : ''));
-  await prisma.$transaction(made.flatMap(([l, b]) => [
+  const done = await prisma.$transaction(made.flatMap(([l, b]) => [
     prisma.leaseBill.create({ data: { ...b, tenantId: req.tenant.id, leaseId: l.id, pays: [], docs: [], createdAt: t0 } }),
     note(prisma, l, req, `ออกบิล ${mTxt(month)} ${money(b.total)}`),
   ])).catch((e) => { throw e.code === 'P2002' ? bad('มีคนออกบิลเดือนนี้ไปพร้อมกัน · โหลดหน้าใหม่แล้วลองอีกครั้ง') : e; });
-  res.status(201).json({ message: `ออกบิล ${mTxt(month)} แล้ว ${made.length} ห้อง รวม ${money(made.reduce((a, x) => a + x[1].total, 0))}` });
+  const sent = await notifyLeases(prisma, req.tenant, made.map(([l], i) => [l, 'bill', { bill: done[i * 2] }])), fail = sent.filter((x) => x.m.status === 'failed'), ok = sent.length - fail.length;
+  res.status(201).json({ message: `ออกบิล ${mTxt(month)} แล้ว ${made.length} ห้อง รวม ${money(made.reduce((a, x) => a + x[1].total, 0))}${ok ? ` · ส่งทาง LINE ${ok} ห้อง` : ''}${fail.length ? ` · ส่ง LINE ไม่สำเร็จ: ห้อง ${fail.map((x) => x.l.room.number).join(', ')}` : ''}` });
 }));
 
 const changed = async (q) => { if (!(await q).count) throw bad('มีการแก้บิลนี้พร้อมกัน · โหลดหน้าใหม่แล้วลองอีกครั้ง'); };
@@ -345,7 +390,8 @@ r.post('/bills/:bid/pay', requirePerm('payments'), ah(async (req, res) => {
     await changed(prisma.leaseBill.updateMany({ where: { id: b.id, paid: b.paid, total: b.total }, data: { paid: b.paid + n, pays: [...b.pays, payRec(n, method, 'counter', slip.ref)] } }));
   } catch (x) { await slip.undo(); throw x; }
   await note(prisma, l, req, `รับเงินบิล ${mTxt(b.month)} ${money(n)} (${PM[method]})${n < left ? ` · เหลือ ${money(left - n)}` : ' · ครบแล้ว'}`);
-  res.json({ message: `รับเงิน ${money(n)} แล้ว`, lease: await detail(req, l.id) });
+  const nb = { ...b, paid: b.paid + n }, m = await notifyLease(prisma, req.tenant, { ...l, bills: l.bills.map((x) => (x.id === b.id ? nb : x)) }, 'paid', { bill: nb, amount: n });
+  res.json({ message: `รับเงิน ${money(n)} แล้ว${lineTxt(m)}`, lease: await detail(req, l.id) });
 }));
 // บันทึกรับเงินผิด: ลบรายการ (Admin · ก่อนออกใบเสร็จ)
 r.delete('/bills/:bid/pays/:pid', admin, ah(async (req, res) => {
@@ -368,7 +414,8 @@ r.post('/bills/:bid/docs', requirePerm('docs'), ah(async (req, res) => {
   if (d.preview) return res.json({ preview: await signed(req, leaseDocView(req.tenant, l, b, { no: peekDocNo(req.tenant, 'receipt'), type: 'receipt', vat: false, at: today(), total: b.total, ...input })) });
   const doc = await issueLeaseDoc(prisma, req.tenant.id, b, input);
   await note(prisma, l, req, `ออกใบเสร็จ ${doc.no} บิล ${mTxt(b.month)} ${money(doc.total)}`);
-  res.status(201).json({ message: `ออกใบเสร็จ เลขที่ ${doc.no}`, no: doc.no, lease: await detail(req, l.id) });
+  const m = await notifyLease(prisma, req.tenant, l, 'doc', { bill: b, doc });
+  res.status(201).json({ message: `ออกใบเสร็จ เลขที่ ${doc.no}${lineTxt(m)}`, no: doc.no, lease: await detail(req, l.id) });
 }));
 r.get('/bills/:bid/docs/:no', ah(async (req, res) => {
   const { b, l } = await getBill(req), doc = b.docs.find((x) => x.no === req.params.no);

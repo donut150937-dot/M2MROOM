@@ -284,6 +284,7 @@ model Lease {
   deposit   Json // {amount, status:'none'|'held'|'settled', collect?, settle?}
   note      String   @default("")
   hist      Json // [{at,time,by,text}]
+  notify    Json? // LINE ของผู้เช่า {linkKey, linkUsed, line, lineName, lineUserId, linePic, lineFriend, lang} · ดู services/leaseLine.js
   createdAt String
   createdTs DateTime @default(now())
 

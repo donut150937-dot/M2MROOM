@@ -76,7 +76,7 @@ function Bills({ m, setM, onOpen, refresh, tick, onNew }) {
   if (!d || d.month !== m) return <Loading />;
   const can1 = d.rows.filter((x) => x.wait && x.base), ready = can1.map((x) => [x, calc(x, v[x.lease.id])]).filter(([, c]) => c.ready), sum = ready.reduce((a, [, c]) => a + c.total, 0);
   const issue = async () => {
-    if (!(await confirm(`ออกบิล ${thMonth(m)} ${ready.length} ห้อง รวม ${money(sum)}?\nห้อง ${ready.map(([x]) => x.lease.roomNo).join(', ')}${can1.length > ready.length ? `\nอีก ${can1.length - ready.length} ห้องยังจดไม่ครบ จะยังไม่ออกบิล` : ''}`, { ok: 'ออกบิล' }))) return;
+    if (!(await confirm(`ออกบิล ${thMonth(m)} ${ready.length} ห้อง รวม ${money(sum)}?\nห้อง ${ready.map(([x]) => x.lease.roomNo).join(', ')}${can1.length > ready.length ? `\nอีก ${can1.length - ready.length} ห้องยังจดไม่ครบ จะยังไม่ออกบิล` : ''}${ready.some(([x]) => x.lease.line) ? `\nส่งบิลทาง LINE ให้ด้วย ${ready.filter(([x]) => x.lease.line).length} ห้องที่เชื่อมแล้ว` : ''}`, { ok: 'ออกบิล' }))) return;
     setBusy(true);
     try {
       const r = await ownerApi.issueBills(m, ready.map(([x]) => { const y = v[x.lease.id] || {}; return { leaseId: x.lease.id, water: y.water, elec: y.elec, adds: y.adds }; }));
@@ -118,7 +118,7 @@ function Contracts({ onOpen, tick }) {
       <thead><tr><th>ห้อง</th><th>ผู้เช่า</th><th>เริ่ม – สิ้นสุด</th><th>ค่าเช่า</th><th>เงินประกัน</th><th>ค้างจ่าย</th><th>สถานะ</th></tr></thead>
       <tbody>{d.list.map((l) => (
         <tr key={l.id} className="click" onClick={() => onOpen(l.id)}>
-          <td><button type="button" className="linkb" onClick={(e) => { e.stopPropagation(); onOpen(l.id); }}><b>{l.roomNo}</b></button><div className="muted sm">{l.typeName}</div></td><td>{l.name}<div className="muted sm">{l.phone}</div></td>
+          <td><button type="button" className="linkb" onClick={(e) => { e.stopPropagation(); onOpen(l.id); }}><b>{l.roomNo}</b></button><div className="muted sm">{l.typeName}</div></td><td>{l.name}<div className="muted sm">{l.phone}</div>{l.line && <span className="pill ch-line">✓ LINE</span>}</td>
           <td>{th(l.start)}<div className="muted sm">{l.end ? 'ถึง ' + th(l.end) : 'ไม่กำหนดสิ้นสุด'}</div></td><td>{money(l.rent)}</td>
           <td>{money(l.deposit.amount)}{l.status === 'active' && l.deposit.amount > 0 && l.deposit.status === 'none' && <div className="sm" style={{ color: '#A35A00' }}>ยังไม่ได้รับ</div>}{l.deposit.status === 'settled' && <div className="muted sm">คืน/หักแล้ว</div>}</td>
           <td>{l.left ? <b style={{ color: 'var(--danger)' }}>{money(l.left)}</b> : '–'}</td><td><span className={'pill ' + st(l)[1]}>{st(l)[0]}</span></td>

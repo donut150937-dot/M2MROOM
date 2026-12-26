@@ -24,6 +24,8 @@ export const fmtDate = (lang) => (s) => {
   const d = parse(s);
   return dmy(lang, d.getDate(), d.getMonth(), d.getFullYear());
 };
+// 'YYYY-MM' → ธ.ค. 2569 · Dec 2026 · 2026年12月
+export const fmtMonth = (lang) => (m) => { const [y, n] = m.split('-').map(Number); return lang === 'th' ? th(m + '-01').slice(2) : lang === 'en' ? `${EM[n - 1]} ${y}` : `${y}年${n}月`; };
 export const bankTxt = (lang, b) => { const s = String(b || ''), k = s.replace(/^ธนาคาร\s*/, ''), v = tr(lang)(k); return v === k ? s : v; };
 
 // ---------- ข้อความแจ้งข้อผิดพลาด: เทียบกับรูปแบบข้อความไทย แล้วแปล (ค่าที่แทรก เช่นวันที่ แปลงตามภาษาด้วย) ----------

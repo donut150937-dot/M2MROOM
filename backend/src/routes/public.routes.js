@@ -13,8 +13,9 @@ import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
 import { findLink, claimLink, linkPath } from '../services/lineLink.js';
+import { isLeaseKey, findLeaseLink, claimLeaseLink, notifyLease, rentDocBill } from '../services/leaseLine.js';
 import { config } from '../config.js';
-import { docView } from '../services/documents.js';
+import { docView, leaseDocView } from '../services/documents.js';
 import { isSignId, signsFor } from '../services/signs.js';
 import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
@@ -122,6 +123,12 @@ const langQ = (lang, sep) => (lang && lang !== 'th' ? sep + 'lang=' + lang : '')
 // ผูก LINE แล้วส่งรายละเอียดการจองให้ทันที → คืน path ที่จะพาลูกค้าไปต่อ
 async function connectLink(t, key, getUser, lang) {
   const back = linkPath(t.slug, key);
+  if (isLeaseKey(key)) { // ผู้เช่ารายเดือน: เสร็จแล้วกลับมาหน้าลิงก์ (?line=) · ไม่มีหน้าการจอง
+    const { state, l } = await findLeaseLink(prisma, t.id, key), u = state === 'ready' ? await getUser(l) : null, upd = u && await claimLeaseLink(prisma, l, u, lang);
+    if (!upd) return back + langQ(lang, '?');
+    await notifyLease(prisma, t, upd, 'link');
+    return `${back}?line=${u.friend === false ? 'add' : 'ok'}` + langQ(lang, '&');
+  }
   const { state, b } = await findLink(prisma, t.id, key);
   if (state !== 'ready') return back + langQ(lang, '?'); // ถูกใช้ไปแล้ว/ปิดแล้ว ระหว่างที่อยู่หน้า LINE
   const u = await getUser(b);
@@ -184,6 +191,11 @@ r.get('/sites/:slug', ah(async (req, res) => {
 
 // ลูกค้าเปิดลิงก์เชื่อม LINE: ใช้ได้ = สรุปการจองสั้น ๆ · ใช้แล้ว/ปิดแล้ว = บอกแค่สถานะ ไม่บอกข้อมูลการจอง
 r.get('/sites/:slug/line/link/:key', ah(async (req, res) => {
+  if (isLeaseKey(req.params.key)) {
+    const { state, l } = await findLeaseLink(prisma, req.site.id, req.params.key);
+    if (state !== 'ready' || !lineOffered(req.siteSettings.notify)) return res.json({ state: state === 'ready' ? 'closed' : state, rent: true });
+    return res.json({ state, lease: { code: l.code, name: l.name.split(' ')[0], roomNo: l.room.number, start: l.start } });
+  }
   const { state, b } = await findLink(prisma, req.site.id, req.params.key);
   if (state !== 'ready' || !lineOffered(req.siteSettings.notify)) return res.json({ state: state === 'ready' ? 'closed' : state });
   const v = serializeBooking(localCtx(await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout }), req.siteSettings, req.lang), b, { guest: true });
@@ -194,7 +206,7 @@ r.get('/sites/:slug/line/link/:key', ah(async (req, res) => {
 r.get('/sites/:slug/line/login', ah(async (req, res) => {
   const n = req.siteSettings.notify;
   if (req.query.link) {
-    const key = str(req.query.link, 60), lang = cleanLang(req.query.lang), { state } = await findLink(prisma, req.site.id, key);
+    const key = str(req.query.link, 60), lang = cleanLang(req.query.lang), { state } = await (isLeaseKey(key) ? findLeaseLink : findLink)(prisma, req.site.id, key);
     if (state === 'ready' && lineLoginReady(n)) return res.redirect(lineLoginUrl(req.site.slug, n.lineLoginChannelId, linkPath(req.site.slug, key), '', lang, key));
     // โหมดจำลอง (ข้อมูลตัวอย่างที่ไม่มีรหัส LINE): เชื่อมทันทีด้วยชื่อผู้จอง · ลิงก์ใช้ไม่ได้แล้ว: กลับไปหน้าลิงก์ให้บอกเหตุผล
     const to = state === 'ready' && lineOffered(n) ? await connectLink(req.site, key, (b) => ({ name: b.name }), lang) : linkPath(req.site.slug, encodeURIComponent(key)) + langQ(lang, '?');
@@ -398,6 +410,13 @@ r.get('/sites/:slug/bookings/:token', ah(async (req, res) => res.json(await gues
 
 // เอกสาร (ใบเสร็จ/ใบกำกับภาษี) สำหรับลูกค้าเปิด/พิมพ์จากลิงก์ส่วนตัว
 r.get('/sites/:slug/bookings/:token/docs/:no', ah(async (req, res) => {
+  if (String(req.params.token).startsWith('rent-')) { // ใบเสร็จห้องรายเดือน (ลิงก์มีลายเซ็นจาก LINE)
+    const id = rentDocBill(req.params.token), b = id && await prisma.leaseBill.findFirst({ where: { id, tenantId: req.site.id }, include: { lease: { include: { room: { select: { number: true, type: { select: { name: true } } } } } } } });
+    const doc = b && b.docs.find((x) => x.no === req.params.no);
+    if (!doc) throw notFound('ไม่พบเอกสาร');
+    const view = leaseDocView(req.site, b.lease, b, doc);
+    return res.json({ ...view, signs: await signsFor(prisma, req.site.id, [view]) });
+  }
   const b = await bookingByToken(req);
   const view = docView(req.site, await loadCtx(prisma, req.site.id), b, String(req.params.no));
   if (!view) throw notFound('ไม่พบเอกสาร');
