@@ -9,11 +9,12 @@ import { promptpayTarget } from '../../utils/promptpay.js';
 import LineSettingsFields from '../../components/LineSettingsFields.jsx';
 import MailSettingsFields from '../../components/MailSettingsFields.jsx';
 import TranslationFields from '../../components/TranslationFields.jsx';
+import ExtrasMenu from '../../components/ExtrasMenu.jsx';
 import LogoUpload from '../../components/LogoUpload.jsx';
 import { photoUrl } from '../../api/client.js';
 import { bookingUrl, bookingShort } from '../../components/PlatformHeader.jsx';
 
-const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี'], ['i18n', 'ภาษา EN / 中文']];
+const TABS = [['info', 'ข้อมูลที่พักและหน้าเว็บ'], ['payment', 'การชำระเงินและเงินประกัน'], ['extras', 'รายการเสริม'], ['policy', 'นโยบายการจอง'], ['notify', 'การแจ้งเตือน'], ['docs', 'ใบเสร็จ / ใบกำกับภาษี'], ['i18n', 'ภาษา EN / 中文']];
 
 export default function Settings() {
   const { reloadOverview } = useOutletContext();
@@ -39,7 +40,7 @@ export default function Settings() {
     const pick = {
       info: ['name', 'type', 'color', 'welcome', 'address', 'mapUrl', 'phone', 'checkin', 'checkout'],
       payment: ['payPromptpay', 'payBank', 'promptpay', 'bank', 'bankAcc', 'accName', 'depositPct', 'holdMinutes', 'keyDeposit'],
-      policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil', 'guestId'],
+      extras: ['extras'], policy: ['cancelDays', 'minNights', 'maxAdvance', 'terms', 'lateUntil', 'guestId'],
       notify: ['notify', 'mail'], docs: ['invoice'], i18n: ['i18n'],
     }[tab];
     try { const r = await ownerApi.saveSettings(Object.fromEntries(pick.map((k) => [k, f[k]]))); toast(r.message); reload({ silent: true }); reloadOverview(); } catch (x) { toast(x.message, true); } finally { setBusy(false); }
@@ -99,6 +100,7 @@ export default function Settings() {
             <button type="button" className="btn ghost sm" style={{ justifySelf: 'start' }} onClick={() => setF({ ...f, keyDeposit: { ...f.keyDeposit, items: [...f.keyDeposit.items, { id: 'kd' + Date.now(), label: '', amount: 0, per: 'room', enabled: true }] } })}>+ เพิ่มรายการ</button>
           </>}
         </>}
+        {tab === 'extras' && <ExtrasMenu value={f.extras} onChange={(extras) => setF({ ...f, extras })} />}
         {tab === 'policy' && <>
           <div className="grid">
             <Field label="ยกเลิกฟรีก่อนเข้าพัก (วัน) · 0 = ยกเลิกไม่ได้" type="number" min={0} value={f.cancelDays} onChange={set('cancelDays')} />

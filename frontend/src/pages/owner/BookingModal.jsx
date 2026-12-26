@@ -10,6 +10,7 @@ import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
 import LineLinkBox from '../../components/LineLinkBox.jsx';
+import ExtraForm, { extraAmt, extraCalc } from '../../components/ExtraForm.jsx';
 import DocPreview from '../../components/DocPreview.jsx';
 
 // บัญชีโอนคืนเงินประกัน: แสดง + คัดลอกเลขบัญชี
@@ -202,6 +203,44 @@ function RoomsBox({ b, busy, run }) {
   </>);
 }
 
+// รายการเสริมของการจอง: Admin เพิ่ม / เอาออก · ยอดรวมและใบเสร็จที่ออกแล้วปรับตาม
+function ExtrasBox({ b, busy, run }) {
+  const { user } = useAuth();
+  const confirm = useConfirm();
+  const [open, setOpen] = useState(false);
+  const [notify, setNotify] = useState(false);
+  const admin = ['pending_payment', 'paid_review', 'confirmed', 'checked_in'].includes(b.status) && can(user, 'bookings_manage') && can(user, 'admin');
+  if (!b.extras.length && !admin) return null;
+  const docs = (b.docs || []).length ? '\nใบเสร็จที่ออกแล้วจะปรับยอดตาม (เลขที่เดิม)' : '';
+  const add = async (x) => {
+    const amt = extraAmt(x, b.nights);
+    if (!(await confirm(`เพิ่ม ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} ${money(amt)} ใน ${b.code}?\nยอดรวม ${money(b.total)} → ${money(b.total + amt)}${docs}`, { ok: 'เพิ่มรายการ' }))) return false;
+    const done = await run(() => ownerApi.bookingExtras(b.id, { add: [x], notify }));
+    if (done) setOpen(false);
+    return done;
+  };
+  const del = async (x) => {
+    const total = b.total - x.amount, over = Math.max(0, b.paid - total) - Math.max(0, b.paid - b.total);
+    if (!(await confirm(`เอา ${x.name} ${money(x.amount)} ออกจาก ${b.code}?\nยอดรวม ${money(b.total)} → ${money(total)}${over > 0 ? `\nลูกค้าชำระเกิน ${money(over)} · คืนให้ลูกค้าเอง` : ''}${docs}`, { danger: true, ok: 'เอาออก' }))) return;
+    run(() => ownerApi.bookingExtras(b.id, { remove: [x.id] }));
+  };
+  return (<>
+    {b.extras.length > 0 && <div className="box">
+      <b>รายการเสริม ({b.extras.length})</b>
+      {b.extras.map((x) => (
+        <div key={x.id} className="row between" style={{ gap: 8, borderTop: '1px solid var(--line2)', paddingTop: 8, flexWrap: 'nowrap' }}>
+          <span style={{ minWidth: 0 }}>{x.name}{x.qty > 1 && <b> × {x.qty}</b>}<span className="muted sm" style={{ display: 'block' }}>{[extraCalc(x, b.nights), x.roomNo && 'บิลห้อง ' + x.roomNo, `${x.by || 'ระบบ'} · ${th(x.at)}`].filter(Boolean).join(' · ')}</span></span>
+          <span className="row" style={{ gap: 8, flex: 'none', flexWrap: 'nowrap' }}><span>{money(x.amount)}</span>{admin && <button type="button" className="btn ghost sm" style={{ color: 'var(--danger)' }} disabled={busy} aria-label={'เอาออก ' + x.name} onClick={() => del(x)}>เอาออก</button>}</span>
+        </div>
+      ))}
+    </div>}
+    {admin && (open ? <div className="stack-sm">
+      <ExtraForm menu={b.extraMenu} nights={b.nights} rooms={b.items} busy={busy} onAdd={add} onClose={() => setOpen(false)} />
+      <Check label="แจ้งลูกค้า (อีเมล / LINE ที่ลูกค้าเลือกไว้)" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
+    </div> : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => setOpen(true)}>+ เพิ่มรายการเสริม</button>)}
+  </>);
+}
+
 // เอาบางห้องออกจากการจอง (Admin): สรุปยอดใหม่ / เงินที่ต้องคืน / เงินประกัน / ใบเสร็จที่จะปรับ ก่อนยืนยัน
 function RemoveRoomsForm({ b, ids, busy, run, onClose }) {
   const confirm = useConfirm();
@@ -229,6 +268,7 @@ function RemoveRoomsForm({ b, ids, busy, run, onClose }) {
       {pv && !err && <>
         <div className="box" style={{ background: 'var(--tint)' }}>
           <KV k={`เหลือ ${pv.n} ห้อง`}>{pv.left}</KV>
+          {pv.extras && <KV k="รายการเสริมที่ออกไปด้วย">{pv.extras}</KV>}
           <KV k="ยอดรวม">{money(pv.oldTotal)} → <b>{money(pv.total)}</b> <span className="muted sm">(-{money(pv.cut)})</span></KV>
           {pv.deposit !== pv.oldDeposit && <KV k="มัดจำที่ลูกค้าต้องโอน">{money(pv.oldDeposit)} → <b>{money(pv.deposit)}</b></KV>}
           <KV k="ชำระค่าห้องแล้ว">{money(pv.paid)}</KV>
@@ -282,7 +322,7 @@ function ExtendForm({ b, busy, run, onClose }) {
   const what = early ? `เข้าพักเร็วขึ้น +${pv?.add} คืน (เช็คอิน ${th(ci)})` : `อยู่ต่อ +${pv?.add} คืน ถึง ${th(co)}`;
   const submit = async (e) => {
     e.preventDefault();
-    if (!(await confirm(`ยืนยัน${what} · ค่าห้องเพิ่ม ${money(pv.addSum)}?`, { ok: early ? 'ยืนยันเพิ่มคืน' : 'ยืนยันอยู่ต่อ' }))) return;
+    if (!(await confirm(`ยืนยัน${what} · ค่าห้องเพิ่ม ${money(pv.addSum)}${pv.extAdd ? ` + รายการเสริม ${money(pv.extAdd)}` : ''}?`, { ok: early ? 'ยืนยันเพิ่มคืน' : 'ยืนยันอยู่ต่อ' }))) return;
     if (await run(() => ownerApi.extendStay(b.id, body(false)))) onClose();
   };
   return (
@@ -337,6 +377,7 @@ function ExtendForm({ b, busy, run, onClose }) {
         <div className="box" style={{ background: 'var(--tint)' }}>
           <KV k="เข้าพักใหม่">{th(pv.checkin)} – {th(pv.checkout)} · {pv.nights} คืน (+{pv.add})</KV>
           <KV k="ค่าห้องเพิ่ม"><b>{money(pv.addSum)}</b></KV>
+          {pv.extAdd > 0 && <KV k="รายการเสริมที่คิดต่อคืน">+{money(pv.extAdd)}</KV>}
           <KV k="ยอดรวม">{money(pv.oldTotal)} → <b>{money(pv.total)}</b></KV>
           <KV k="ชำระแล้ว">{money(pv.paid)}</KV>
           <KV k="ค้างชำระหลังเพิ่มคืน"><b style={{ color: pv.due ? '#A35A00' : 'var(--brand)' }}>{money(pv.due)}</b></KV>
@@ -440,6 +481,7 @@ function DatesForm({ b, busy, run, onClose }) {
         <div className="box" style={{ background: 'var(--tint)' }}>
           <KV k="เข้าพักใหม่">{th(pv.checkin)} – {th(pv.checkout)} · {pv.nights} คืน</KV>
           {pv.discount && <KV k={`ส่วนลด (${discText(pv.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(pv.discount.amount)}</span> <span className="muted sm">จาก {money(pv.sub)}</span></KV>}
+          {pv.extNew > 0 && <KV k="รายการเสริม">{pv.extNew !== pv.extOld && <>{money(pv.extOld)} → </>}{money(pv.extNew)}</KV>}
           <KV k="ยอดรวม">{money(pv.oldTotal)} → <b>{money(pv.total)}</b>{pv.total !== pv.oldTotal && <span className="muted sm"> ({pv.total > pv.oldTotal ? '+' : '-'}{money(Math.abs(pv.total - pv.oldTotal))})</span>}</KV>
           {pv.deposit !== pv.oldDeposit && <KV k="มัดจำที่ลูกค้าต้องโอน">{money(pv.oldDeposit)} → <b>{money(pv.deposit)}</b></KV>}
           <KV k="ชำระแล้ว">{money(pv.paid)}</KV>
@@ -497,7 +539,7 @@ function RoomPick({ b, value, onChange, amount = 'net', note }) {
     <div className="stack-sm">
       {b.items.map((i) => (
         <div key={i.id} className="row between" style={{ gap: 8 }}>
-          <Check label={<><b>{i.roomId ? 'ห้อง ' + i.roomNo : 'ยังไม่จัดห้อง'}</b> <span className="muted sm">{i.typeName}{note?.(i) ? ' · ' + note(i) : ''}</span></>}
+          <Check label={<><b>{i.roomId ? 'ห้อง ' + i.roomNo : 'ยังไม่จัดห้อง'}</b> <span className="muted sm">{i.typeName}{i.ext > 0 && amount === 'net' ? ` · รวมรายการเสริม ${money(i.ext)}` : ''}{note?.(i) ? ' · ' + note(i) : ''}</span></>}
             checked={value.includes(i.id)} onChange={(e) => onChange(b.items.map((x) => x.id).filter((x) => (x === i.id ? e.target.checked : value.includes(x))))} />
           <span>{amount === 'due' && !i.due ? <span className="muted sm">ชำระครบ</span> : money(i[amount])}</span>
         </div>
@@ -669,7 +711,8 @@ export default function BookingModal({ id, onClose, onChanged }) {
   const kdLeft = b.status === 'confirmed' ? b.kdDue : 0;
   const payKd = kdLeft > 0 && (!b.due || (pay.kd ?? !pay.items)) ? kdLeft : 0;
   const payMax = payDue + payKd, payAmt = pay.amount === '' ? payMax : +pay.amount, payRoom = payAmt - payKd;
-  const payTxt = payKd ? `${payRoom ? `ค่าห้อง ${money(payRoom)} + ` : ''}${kd.label} ${money(payKd)}` : `ค่าห้อง ${money(payRoom)}`;
+  const roomWord = b.extrasTotal > 0 ? 'ค่าห้องและรายการเสริม' : 'ค่าห้อง';
+  const payTxt = payKd ? `${payRoom ? `${roomWord} ${money(payRoom)} + ` : ''}${kd.label} ${money(payKd)}` : `${roomWord} ${money(payRoom)}`;
   const submitPay = async (e) => {
     e.preventDefault();
     const done = await ask(`บันทึกรับชำระ ${money(payAmt)} (${PM[pay.method] || pay.method})?\n= ${payTxt}${pay.items && payRoom ? ' · ' + payRoomTxt(payRooms) : ''}`,
@@ -719,7 +762,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
               </div>
             </KV>}
             <KV k="เข้าพัก">{th(b.checkin)} – {th(b.checkout)} · {b.nights} คืน{b.earlyOut && <span className="sm" style={{ color: '#7A1F14' }}> (เช็คเอาท์ก่อนเวลา · กำหนดเดิม {th(b.earlyOut)})</span>}</KV><KV k="ผู้เข้าพัก">{b.guests} ท่าน</KV>
-            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}{b.paidBefore > 0 && <span className="muted sm"> (เดิม {money(b.paidBefore)} · ยกเลิก ถือว่าคืนทั้งหมด)</span>}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
+            {b.discount && <KV k={`ส่วนลด (${discText(b.discount)})`}><span style={{ color: 'var(--danger)' }}>-{money(b.discount.amount)}</span> <span className="muted sm">จาก {money(b.discount.sub)}</span></KV>}{b.extrasTotal > 0 && <KV k="รายการเสริม">{money(b.extrasTotal)}</KV>}<KV k="ยอดรวม"><b>{money(b.total)}</b></KV><KV k="ชำระแล้ว">{money(b.paid)}{b.paidBefore > 0 && <span className="muted sm"> (เดิม {money(b.paidBefore)} · ยกเลิก ถือว่าคืนทั้งหมด)</span>}</KV>{b.dueAll > 0 && b.status !== 'cancelled' && <KV k="ค้างชำระ"><b style={{ color: '#A35A00' }}>{money(b.dueAll)}</b>{b.kdDue > 0 && <span className="muted sm"> ({dueBreak(b)})</span>}</KV>}
             <KV k="ช่องทาง">{b.source === 'web' ? 'เว็บจอง' : 'หน้าเคาน์เตอร์'} · สร้าง {th(b.createdAt)}</KV>
             {b.note && <KV k="คำขอพิเศษ">{b.note}</KV>}
             {b.taxReq && <KV k="ขอใบกำกับภาษี">{b.taxReq.name} · {b.taxReq.taxId}</KV>}
@@ -739,6 +782,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => ask('บันทึกการแก้ไขข้อมูลลูกค้า?', () => run(() => ownerApi.editGuest(b.id, f)), { ok: 'บันทึก' }).then((ok) => ok && setGe(false))} />}
         {manage && <LineLinkBox b={b} busy={busy} run={run} />}
         <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
+        <ExtrasBox b={b} busy={busy} run={run} />
         {manage && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (mvd
           ? <DatesForm b={b} busy={busy} run={run} onClose={() => setMvd(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => { setMvd(true); setExt(false); }}>เลื่อนวันเข้าพัก / เปลี่ยนห้อง</button>)}
@@ -774,7 +818,8 @@ export default function BookingModal({ id, onClose, onChanged }) {
 
       {tab === 'pay' && <>
         <div className="box">
-          <KV k="ค่าห้องรวม"><b>{money(b.total)}</b></KV>
+          {b.extrasTotal > 0 && <><KV k="ค่าห้อง">{money(b.total - b.extrasTotal)}</KV><KV k={'รายการเสริม · ' + b.extras.map((x) => x.name + (x.qty > 1 ? ' × ' + x.qty : '')).join(', ')}>{money(b.extrasTotal)}</KV></>}
+          <KV k={b.extrasTotal > 0 ? 'รวมค่าห้องและรายการเสริม' : 'ค่าห้องรวม'}><b>{money(b.total)}</b></KV>
           {kd.amount > 0 && kd.status !== 'waived' && <KV k={kd.label}><b>{money(kd.amount)}</b></KV>}
           {(b.pays || []).length ? b.pays.map((p) => <KV key={p.id} k={<>{th(p.at)} · {p.kind === 'online' ? 'ชำระออนไลน์' : 'ชำระที่เคาน์เตอร์'} · {PM[p.method] || p.method}{p.items && ' · ' + payRoomTxt(p.items)}{p.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(p.slip)}>ดูสลิป</button></>}</>}>{money(p.amount)}</KV>) : <span className="muted sm">ยังไม่มีการรับชำระ</span>}
           {kd.collect && <KV k={<>{th(kd.collect.at)} · {kd.label} · {PM[kd.collect.method] || kd.collect.method}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</>}>{money(kd.amount)}</KV>}

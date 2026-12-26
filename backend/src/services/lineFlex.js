@@ -64,6 +64,11 @@ export function bookingFlex(d) {
         txt(money(r.total), { flex: 3, align: 'end' }),
       ],
     })),
+    ...(d.extras || []).slice(0, 12).map((x) => ({
+      type: 'box', layout: 'horizontal', margin: 'md', spacing: 'md', contents: [
+        txt('+ ' + cut(x.name, 80) + (x.qty > 1 ? ' × ' + x.qty : ''), { flex: 7 }), txt(money(x.amount), { flex: 3, align: 'end' }),
+      ],
+    })),
     ...(d.rooms.length > 12 ? [txt(L('และอีก {0} ห้อง', [d.rooms.length - 12]), { size: 'xs', color: GRAY, margin: 'sm' })] : []),
     sep(),
     ...(b.discount ? [row(L('ส่วนลด ({0})', [discTxt(L, b.discount)]), '-' + money(b.discount.amount), { color: RED })] : []),

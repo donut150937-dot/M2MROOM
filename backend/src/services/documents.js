@@ -7,6 +7,7 @@ import { today, diffDays } from '../lib/dates.js';
 import { settingsOf } from '../lib/defaults.js';
 import { roomNo, typeName } from './inventory.js';
 import { paidSum, balanceDue, roomShares } from './bookings.js';
+import { extrasSum, extraRoom } from './extras.js';
 
 export function docTitle(type, vat) {
   return type === 'tax'
@@ -24,7 +25,7 @@ export function docItems(booking, ids) {
 const inDoc = (doc) => (i) => !doc.items || doc.items.includes(i.id);
 export const docRooms = (ctx, b, doc) => b.items.filter(inDoc(doc)).map((i) => (i.roomId ? roomNo(ctx, i.roomId) : typeName(ctx, i.typeId))).join(', ');
 export const docTotal = (b, doc) => (doc.items ? roomShares(b).filter(inDoc(doc)).reduce((a, r) => a + r.net, 0) : b.total);
-// การจองเปลี่ยน (ห้อง / วัน / ราคา) → ยอดของแต่ละบิลที่ออกแล้ว · nb = การจองหลังเปลี่ยน { items, total, discount }
+// การจองเปลี่ยน (ห้อง / วัน / ราคา) → ยอดของแต่ละบิลที่ออกแล้ว · nb = การจองหลังเปลี่ยน { items, total, discount, extras }
 export const retotal = (b, nb) => (b.docs || []).map((x) => ({ no: x.no, title: docTitle(x.type, x.vat), old: x.total, total: docTotal({ ...b, ...nb }, x) }));
 // onlyChanged = แก้เฉพาะบิลที่ยอดเปลี่ยน (เปลี่ยนห้อง) · ปกติทุกบิล (วันเข้าพักเปลี่ยน)
 export function retotalDocs(b, nb, by, onlyChanged = false) {
@@ -85,7 +86,7 @@ export function docViewOf(tenant, ctx, b, doc) {
   const nights = diffDays(b.checkin, b.checkout);
   // ยอดในบิล: ทั้งการจอง หรือเฉพาะห้องที่แยกบิล (ส่วนลดและเงินที่ชำระแบ่งตามห้อง)
   let sum = {
-    total: b.total, discount: b.discount ? { ...b.discount, sub: b.total + b.discount.amount } : null,
+    total: b.total, discount: b.discount ? { ...b.discount, sub: b.total - extrasSum(b.extras) + b.discount.amount } : null,
     paid: paidSum(b), due: balanceDue(b), pays: b.pays || [],
   };
   if (doc.items) {
@@ -106,6 +107,7 @@ export function docViewOf(tenant, ctx, b, doc) {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights,
       ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
       items: b.items.filter(inDoc(doc)).map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
+      extras: (b.extras || []).filter((x) => !doc.items || doc.items.includes(extraRoom(b, x))).map((x) => ({ name: x.name, price: x.price, per: x.per, qty: x.qty, amount: x.amount })),
     },
   };
 }

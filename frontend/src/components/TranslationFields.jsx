@@ -1,5 +1,5 @@
 // คำแปลของข้อความที่ที่พักพิมพ์เอง (ชื่อห้อง รายละเอียด เงื่อนไข ฯลฯ) สำหรับลูกค้าที่เลือก English / 中文
-// value = settings.i18n = { en: { name, welcome, address, terms, labels: { [ชื่อเงินประกัน]: … }, rooms: { [typeId]: { name, desc } } }, zh: {…} }
+// value = settings.i18n = { en: { name, welcome, address, terms, labels: { [ชื่อเงินประกัน / รายการเสริม]: … }, rooms: { [typeId]: { name, desc } } }, zh: {…} }
 // เว้นว่าง = ลูกค้าเห็นข้อความไทย (ลูกค้าจีนเห็นภาษาอังกฤษก่อน ถ้ากรอกไว้)
 import { useState } from 'react';
 import { Field, Area, ErrorBox, Loading } from './ui.jsx';
@@ -16,6 +16,8 @@ export default function TranslationFields({ value, onChange, base, slug }) {
   const set = (k) => (e) => put({ [k]: e.target.value });
   const setRoom = (id, k) => (e) => put({ rooms: { ...v.rooms, [id]: { ...v.rooms?.[id], [k]: e.target.value } } });
   const kd = base.keyDeposit?.enabled ? (base.keyDeposit.items || []).filter((i) => i.enabled !== false) : [];
+  const setLabel = (k) => (e) => put({ labels: { ...v.labels, [k]: e.target.value } });
+  const extras = (base.extras || []).filter((x) => x.name);
   const url = `/h/${slug}?lang=${lang}`;
   return (
     <>
@@ -30,8 +32,14 @@ export default function TranslationFields({ value, onChange, base, slug }) {
         <Area label="ที่อยู่" value={v.address || ''} onChange={set('address')} placeholder={base.address} maxLength={500} />
         <Area label="เงื่อนไขเพิ่มเติม (1 บรรทัด = 1 ข้อ)" value={v.terms || ''} onChange={set('terms')} placeholder={base.terms} maxLength={3000} rows={Math.min(10, Math.max(3, String(base.terms || '').split('\n').length))} />
         {kd.length > 0 && <div className="grid">{kd.map((i) => (
-          <Field key={i.id} label={`ชื่อเงินประกัน: ${i.label}`} value={v.labels?.[i.label] || ''} onChange={(e) => put({ labels: { ...v.labels, [i.label]: e.target.value } })} placeholder={i.label} maxLength={80} />
+          <Field key={i.id} label={`ชื่อเงินประกัน: ${i.label}`} value={v.labels?.[i.label] || ''} onChange={setLabel(i.label)} placeholder={i.label} maxLength={80} />
         ))}</div>}
+        {extras.length > 0 && <><h3>รายการเสริม</h3>{extras.map((x) => (
+          <div key={x.id} className="grid">
+            <Field label={`ชื่อรายการ: ${x.name}`} value={v.labels?.[x.name] || ''} onChange={setLabel(x.name)} placeholder={x.name} maxLength={80} />
+            {x.desc && <Field label="รายละเอียด" value={v.labels?.[x.desc] || ''} onChange={setLabel(x.desc)} placeholder={x.desc} maxLength={80} />}
+          </div>
+        ))}</>}
         <h3>ห้องพัก</h3>
         {error && <ErrorBox error={error} onRetry={reload} />}
         {!rooms && !error && <Loading />}

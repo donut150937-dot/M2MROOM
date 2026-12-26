@@ -7,6 +7,7 @@ import { useAuth, can } from '../../context/AuthContext.jsx';
 import { ownerApi } from '../../api/endpoints.js';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios, SlipInput, Check } from '../../components/ui.jsx';
+import ExtraForm, { extraAmt, extraCalc } from '../../components/ExtraForm.jsx';
 import { RefundAccFields, EMPTY_ACC } from '../../components/RefundAcc.jsx';
 import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../../utils/format.js';
 
@@ -30,6 +31,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
   const [kdOn, setKdOn] = useState(false);
   const [acc, setAcc] = useState(EMPTY_ACC); // บัญชีโอนคืนเงินประกัน (ไม่บังคับ)
   const [disc, setDisc] = useState({ type: '', value: '' }); // type: '' ไม่มี · pct = % · night = บาท/ห้อง/คืน
+  const [menu, setMenu] = useState([]), [exs, setExs] = useState([]), [exOpen, setExOpen] = useState(false); // รายการเสริม (Admin)
   const [sel, setSel] = useState([]);
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
@@ -38,7 +40,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
     setSel([]); setTypes(null);
     if (f.co <= f.ci) return;
     ownerApi.availability(f.ci, f.co, ota).then((r) => {
-      setTypes(r.types); setKd(r.keyDeposit || null);
+      setTypes(r.types); setKd(r.keyDeposit || null); setMenu(r.extras || []);
       if (preset && r.types.some((t) => t.free.some((n) => n.id === preset.roomId))) setSel([preset.roomId]);
     }).catch((x) => toast(x.message, true));
   }, [f.ci, f.co, toast, ota]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -47,7 +49,9 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
   const nights = Math.max(0, diffDays(f.ci, f.co));
   const dv = Math.max(0, +disc.value || 0);
   const discAmt = !disc.type || !dv ? 0 : Math.min(sub, disc.type === 'pct' ? Math.round((sub * Math.min(100, dv)) / 100) : Math.round(dv) * nights * sel.length);
-  const total = sub - discAmt; // ค่าห้องหลังหักส่วนลด
+  const extSum = exs.reduce((a, x) => a + extraAmt(x, nights), 0);
+  const total = sub - discAmt + extSum; // ค่าห้องหลังหักส่วนลด + รายการเสริม
+  const roomWord = extSum ? 'ค่าห้อง + รายการเสริม' : 'ค่าห้อง';
   const pctOptions = [...new Set([...PCTS, defPct])].sort((a, b) => a - b);
   const nRooms = Math.max(1, sel.length);
   const kdAmt = (kd?.items || []).reduce((a, i) => a + (i.per === 'booking' ? i.unit : i.unit * nRooms), 0);
@@ -68,7 +72,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !(await confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)', { ok: 'สร้างการจองต่อ' }))) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, ota, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, ota, roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, extras: exs, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -114,7 +118,10 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
               <div className="kv" style={{ alignSelf: 'end', paddingBottom: 10 }}><span>ส่วนลด{disc.type === 'night' && dv > 0 && sel.length > 0 ? ` (${money(dv)} × ${sel.length} ห้อง × ${nights} คืน)` : ''}</span><b style={{ color: 'var(--danger)' }}>-{money(discAmt)}</b></div>
             </div>}
           </div>}
-          {discAmt > 0 && <div className="kv"><b>ค่าห้องหลังหักส่วนลด</b><b>{money(total)}</b></div>}
+          {discAmt > 0 && <div className="kv"><b>ค่าห้องหลังหักส่วนลด</b><b>{money(sub - discAmt)}</b></div>}
+          {exs.map((x, k) => <div key={k} className="kv"><span>+ {x.name}{x.qty > 1 ? ' × ' + x.qty : ''} <span className="muted sm">{extraCalc(x, nights)}</span> <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', color: 'var(--danger)' }} onClick={() => setExs(exs.filter((_, n) => n !== k))}>เอาออก</button></span><span>{money(extraAmt(x, nights))}</span></div>)}
+          {isAdmin && (exOpen ? <ExtraForm menu={menu} nights={nights} onAdd={(x) => { setExs([...exs, x]); setExOpen(false); }} onClose={() => setExOpen(false)} />
+            : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} onClick={() => setExOpen(true)}>+ เพิ่มรายการเสริม</button>)}
           {kdAmt > 0 && <div className="stack-sm">
             <Check label={`รับ${kd.label}พร้อมกัน ${money(kdAmt)}`} checked={kdOn} onChange={(e) => setKdOn(e.target.checked)} />
             <span className="muted sm">{kdBreak(kd.items, nRooms)} · ไม่ติ๊ก = เก็บตอนเช็คอินตามปกติ</span>
@@ -122,7 +129,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
               <div style={{ marginTop: 6 }}><RefundAccFields value={acc} onChange={setAcc} /></div>
             </details>
           </div>}
-          <div className="row between" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}><b>ยอดรวม{kdTake ? ` (ค่าห้อง + ${kd.label})` : ''}</b><b style={{ fontSize: 20 }}>{money(base)}</b></div>
+          <div className="row between" style={{ borderTop: '1px dashed var(--line)', paddingTop: 8 }}><b>ยอดรวม{kdTake ? ` (${roomWord} + ${kd.label})` : ''}</b><b style={{ fontSize: 20 }}>{money(base)}</b></div>
           <span className="lbl">มัดจำ / รับชำระตอนนี้ (คิด % จากยอดรวม)</span>
           <div className="chips">
             {pctOptions.map((p) => (
@@ -136,9 +143,9 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
             <Field label="หรือกรอกจำนวนเงิน (บาท)" type="number" min={0} max={base || undefined} value={dep.mode === 'amt' ? dep.amt : recv || ''} placeholder="0" onChange={(e) => setDep({ ...dep, mode: 'amt', amt: e.target.value })} />
           </div>
           <div className="kv"><b>รับตอนนี้</b><b style={{ color: 'var(--brand)', fontSize: 18 }}>{money(recv)}{base > 0 && ` (${pctNow}%)`}</b></div>
-          {kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= {kd.label} {money(kdAmt)} + ค่าห้อง {money(paid)}{want < kdAmt ? ` · ยอดต่ำสุดคือ${kd.label}` : ''}</div>}
+          {kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= {kd.label} {money(kdAmt)} + {roomWord} {money(paid)}{want < kdAmt ? ` · ยอดต่ำสุดคือ${kd.label}` : ''}</div>}
           <div className="kv" style={owe > 0 ? { color: '#A35A00', fontWeight: 600 } : undefined}><span>ค้างจ่าย ชำระตอนเช็คอิน</span><span>{money(owe)}</span></div>
-          {owe > 0 && kdAmt > 0 && !kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= ค่าห้อง {money(total - paid)} + {kd.label} {money(kdAmt)}{kdTake ? ' · ยังไม่รับเงิน จึงยังไม่เก็บ' + kd.label : ''}</div>}
+          {owe > 0 && kdAmt > 0 && !kdGet && <div className="muted sm" style={{ textAlign: 'right' }}>= {roomWord} {money(total - paid)} + {kd.label} {money(kdAmt)}{kdTake ? ' · ยังไม่รับเงิน จึงยังไม่เก็บ' + kd.label : ''}</div>}
           {recv > 0 && <>
             <span className="lbl">ช่องทางชำระ</span>
             <Radios name="wpm" value={f.pm} onChange={set('pm')} options={[['transfer', 'โอนเงิน'], ['cash', 'เงินสด'], ['card', 'บัตร']]} />

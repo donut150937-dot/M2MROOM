@@ -12,6 +12,8 @@ export const DICT = {
   'ข้อมูลการจองของคุณ': ['Your booking details', '您的预订信息'],
   'ใบเสร็จ / ใบกำกับภาษี': ['Receipt / tax invoice', '收据 / 税务发票'],
   'เปลี่ยนวันเข้าพัก / ห้อง': ['Booking dates / room changed', '入住日期 / 房间已变更'],
+  'อัปเดตรายการเสริม': ['Extras updated', '附加项目已更新'],
+  'ที่พักได้ปรับรายการเสริมในการจองของคุณแล้ว กรุณาตรวจสอบยอดใหม่ด้านล่าง': ['The property has updated the extras in your booking. Please check the new total below.', '住宿方已更新您预订中的附加项目，请查看下方的最新金额。'],
 
   // ---------- ข้อความนำ ----------
   'ได้รับการจองและสลิปของคุณแล้ว ที่พักกำลังตรวจสอบการชำระเงิน': ['We have received your booking and payment slip. The property is checking your payment.', '我们已收到您的预订和付款凭证，住宿方正在核实付款。'],
@@ -43,6 +45,7 @@ export const DICT = {
   'ชำระตอนนี้: {0} (รวม{1} {2} ได้คืนหลังเช็คเอาท์)': ['Pay now: {0} (includes {1} {2}, refunded after check-out)', '现在支付：{0}（含{1} {2}，退房后退还）'],
   'รวม{0} {1} (ได้คืนหลังเช็คเอาท์)': ['Includes {0} {1} (refunded after check-out)', '含{0} {1}（退房后退还）'],
   'พร้อมเพย์: {0}': ['PromptPay: {0}', 'PromptPay：{0}'],
+  'ค่าห้องและรายการเสริม {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์': ['Room and extras {0} + {1} {2} · {3} refunded after check-out', '房费及附加项目 {0} + {1} {2} · {3}退房后退还'],
   'ค่าห้อง {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์': ['Room {0} + {1} {2} · {3} refunded after check-out', '房费 {0} + {1} {2} · {3}退房后退还'],
   'ชำระแล้ว: {0}': ['Paid: {0}', '已付：{0}'],
   'คงเหลือชำระ: {0}': ['Balance due: {0}', '待付余额：{0}'],

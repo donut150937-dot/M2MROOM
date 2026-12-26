@@ -32,7 +32,7 @@ export function FitA4({ children }) {
 
 export default function DocSheet({ view, draft, pdf }) {
   const { doc: d, seller: s, booking: b } = view;
-  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {};
+  const vat = d.vat, sp = vatSplit(b.total), by = d.buyer || {}, exSum = (b.extras || []).reduce((a, x) => a + x.amount, 0);
   return (
     <div className="docsheet">
       {draft && <div className="ddraft">ตัวอย่าง · ยังไม่บันทึก</div>}
@@ -71,13 +71,16 @@ export default function DocSheet({ view, draft, pdf }) {
         <tbody>{b.items.map((i, k) => (
           <tr key={k}><td>{k + 1}</td><td>ค่าห้องพัก {i.typeName} ห้อง {i.roomNo}<div className="dsm">{th(b.checkin)} – {th(b.checkout)}</div></td>
             <td className="r">{b.nights} คืน</td><td className="r">{fmt2(i.total / b.nights)}</td><td className="r">{fmt2(i.total)}</td></tr>
+        ))}{(b.extras || []).map((x, k) => (
+          <tr key={'x' + k}><td>{b.items.length + k + 1}</td><td>{x.name}</td>
+            <td className="r">{x.qty}{x.per === 'night' ? ` × ${x.price ? Math.round(x.amount / x.price / x.qty) : b.nights} คืน` : ''}</td><td className="r">{fmt2(x.price)}</td><td className="r">{fmt2(x.amount)}</td></tr>
         ))}</tbody>
       </table>
       <div className="dsum">
         <div className="dwords">({bahtText(b.total)})</div>
         <table className="dtotals"><tbody>
           {vat && <><tr><td>มูลค่าสินค้า/บริการ (ไม่รวมภาษี)</td><td className="r">{fmt2(sp.base)}</td></tr><tr><td>ภาษีมูลค่าเพิ่ม 7%</td><td className="r">{fmt2(sp.vat)}</td></tr></>}
-          {b.discount && <><tr><td>รวมค่าห้อง</td><td className="r">{fmt2(b.discount.sub)}</td></tr><tr><td>ส่วนลด ({discText(b.discount)})</td><td className="r">-{fmt2(b.discount.amount)}</td></tr></>}
+          {b.discount && <><tr><td>รวมค่าห้อง</td><td className="r">{fmt2(b.discount.sub)}</td></tr><tr><td>ส่วนลด ({discText(b.discount)})</td><td className="r">-{fmt2(b.discount.amount)}</td></tr>{exSum > 0 && <tr><td>รวมรายการเสริม</td><td className="r">{fmt2(exSum)}</td></tr>}</>}
           <tr className="dtot"><td>รวมทั้งสิ้น</td><td className="r">{fmt2(b.total)}</td></tr>
         </tbody></table>
       </div>

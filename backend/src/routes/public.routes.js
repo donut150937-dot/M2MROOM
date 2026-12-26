@@ -18,6 +18,7 @@ import { docView } from '../services/documents.js';
 import { cleanLang, labelTxt, langOf, localCtx, localSettings, localType, siteName, tr } from '../lib/i18n.js';
 import { idPhotoSigOk } from '../services/idphotos.js';
 import { storeSlip } from '../services/slips.js';
+import { guestPicks, guestMenu, fromPicks, extrasAt, extrasSum, extrasTxt } from '../services/extras.js';
 
 const r = Router();
 
@@ -220,6 +221,7 @@ r.get('/sites/:slug/availability', ah(async (req, res) => {
 }));
 
 // ใบเสนอราคา + ล็อกห้อง เมื่อลูกค้าเข้าหน้ากรอกข้อมูล/ชำระเงิน
+// extras = [{id, qty}] รายการเสริมที่ติ๊กไว้ (ไม่ส่ง = ตามที่เลือกไว้เดิม) · เก็บราคาไว้กับการล็อกห้อง (hold.draft.addons) ตอนจองใช้ค่านี้
 r.post('/sites/:slug/holds', ah(async (req, res) => {
   requireOpen(req);
   const t = req.site, s = req.siteSettings;
@@ -235,18 +237,24 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
   if (rooms.length !== roomIds.length) throw bad('ไม่พบห้องที่เลือก');
   const gone = rooms.filter((z) => !guestFree(ctx, ctx.typeById.get(z.typeId), ci, co, holdKey).some((f) => f.id === z.id));
   if (gone.length) throw bad(`ห้อง ${gone.map((z) => z.number).join(', ')} เพิ่งถูกจองไป`, { gone: gone.map((z) => z.id) });
+  const before = await prisma.hold.findUnique({ where: { key: holdKey } });
   const hold = await holdRooms(prisma, t.id, holdKey, roomIds, ci, co, s.holdMinutes);
+  const had = before && before.tenantId === t.id && before.until > new Date() ? before.draft?.addons || [] : [];
+  const same = before && +before.until === +hold.until; // ล็อกรอบเดิม = คงรายการและราคาที่เลือกไว้ · รอบใหม่ = ตรวจกับเมนูล่าสุด
+  const { picks, gone: extrasGone } = guestPicks(s, Array.isArray(req.body?.extras) ? req.body.extras : had.map((p) => ({ id: p.key, qty: p.qty })), same ? had : []);
+  if (JSON.stringify(picks) !== JSON.stringify(hold.draft?.addons || [])) await prisma.hold.update({ where: { key: holdKey }, data: { draft: { ...(hold.draft || {}), addons: picks } } });
 
   const lines = rooms.map((z) => {
     const x = ctx.typeById.get(z.typeId);
     return { roomId: z.id, number: z.number, typeName: localType(x, s, req.lang).name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d) })) };
   });
-  const total = lines.reduce((a, l) => a + l.total, 0);
+  const lb = labelTxt(s, req.lang), extras = extrasAt(guestMenu(s, picks), diffDays(ci, co)).map((x) => ({ ...x, name: lb(x.name), desc: x.desc && lb(x.desc) }));
+  const extrasTotal = extrasSum(extras), total = lines.reduce((a, l) => a + l.total, 0) + extrasTotal;
   const roomDep = Math.round((total * s.depositPct) / 100);
   const kd = kdCalc(req.loc, rooms.length);
   const kdOnline = s.keyDeposit.mode === 'online' ? kd.amount : 0;
   res.json({
-    until: hold.until, lines, total, roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep,
+    until: hold.until, lines, total, roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep, extras, extrasTotal, extrasGone: extrasGone.map(lb),
     capacity: lines.reduce((a, l) => a + l.capacity, 0),
     keyDeposit: { amount: kd.amount, items: kd.items, label: tr(req.lang)(kdLabel(req.loc)), online: kdOnline },
   });
@@ -276,7 +284,9 @@ r.put('/sites/:slug/holds/:key/draft', ah(async (req, res) => {
   const key = str(req.params.key, 64), f = req.body?.f || {};
   const draft = Object.fromEntries(DRAFT_KEYS.filter((k) => f[k] !== undefined).map((k) => [k, f[k]]));
   if (JSON.stringify(draft).length > 6000) throw bad('ข้อมูลยาวเกินไป');
-  const { count } = key ? await prisma.hold.updateMany({ where: { key, tenantId: req.site.id, until: { gt: new Date() } }, data: { draft } }) : { count: 0 };
+  const h = key ? await prisma.hold.findUnique({ where: { key }, select: { draft: true } }) : null;
+  if (h?.draft?.addons) draft.addons = h.draft.addons; // รายการเสริมที่เลือกไว้ (POST /holds)
+  const { count } = h ? await prisma.hold.updateMany({ where: { key, tenantId: req.site.id, until: { gt: new Date() } }, data: { draft } }) : { count: 0 };
   res.json({ saved: count > 0 });
 }));
 r.get('/sites/:slug/holds/:key/state', ah(async (req, res) => {
@@ -284,7 +294,8 @@ r.get('/sites/:slug/holds/:key/state', ah(async (req, res) => {
   const h = key ? await prisma.hold.findUnique({ where: { key } }) : null;
   if (!h || h.tenantId !== req.site.id || h.until <= new Date()) return res.json({ active: false });
   const ln = h.line && verifyLineToken(h.line.token, req.site.slug) ? h.line : null;
-  res.json({ active: true, until: h.until, draft: h.draft || null, line: ln ? { token: ln.token, name: ln.name, pic: ln.pic } : null });
+  const { addons, ...draft } = h.draft || {}; // eslint-disable-line no-unused-vars
+  res.json({ active: true, until: h.until, draft: Object.keys(draft).length ? draft : null, line: ln ? { token: ln.token, name: ln.name, pic: ln.pic } : null });
 }));
 
 // สร้างการจอง
@@ -327,7 +338,8 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   if (d.slip && !slip) throw bad('ไฟล์สลิปต้องเป็นรูปภาพ ขนาดไม่เกิน 5 MB');
 
   const items = rooms.map((z, k) => ({ typeId: z.typeId, roomId: z.id, total: priceRange(ctx, ctx.typeById.get(z.typeId), ci, co), sort: k }));
-  const total = items.reduce((a, i) => a + i.total, 0);
+  const extras = fromPicks(hold.draft?.addons, diffDays(ci, co)); // ตามที่แสดงในใบเสนอราคา
+  const total = items.reduce((a, i) => a + i.total, 0) + extrasSum(extras);
   // มีเงินประกัน → ต้องกรอกบัญชีสำหรับโอนคืน
   let keyDep = newKeyDep(s, items.length);
   if (keyDep.amount > 0) {
@@ -344,7 +356,7 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
         status: slip ? 'paid_review' : 'pending_payment', total, deposit: Math.round((total * s.depositPct) / 100), slip: file.ref, source: 'web',
         holdUntil: slip ? null : hold.until, notify: { email: viaEmail, line: viaLine, lineName, lang: req.lang, // ภาษาที่ใช้ตอนจอง → อีเมล/LINE ภาษาเดียวกัน
           ...(lineUserId ? { lineUserId } : {}), ...(linePic ? { linePic } : {}) },
-        keyDep, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') }], taxReq, createdAt: today(),
+        keyDep, extras, pays: [], docs: [], hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'จองผ่านเว็บ' + (ci < today() ? ` · จองหลังเที่ยงคืน เข้าพักคืนวันที่ ${th(ci)} ได้ทันที` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras)}` : '') }], taxReq, createdAt: today(),
         items: { create: items },
       },
       include: { items: { orderBy: { sort: 'asc' } } },
@@ -367,6 +379,7 @@ async function guestView(req, b) {
   const ctx = localCtx(await loadCtx(prisma, req.site.id, { from: b.checkin, to: b.checkout }), s, req.lang);
   const out = serializeBooking(ctx, b, { full: true, guest: true });
   if (out.keyDep?.label) out.keyDep = { ...out.keyDep, label: lb(out.keyDep.label), items: (out.keyDep.items || []).map((i) => ({ ...i, label: lb(i.label) })) };
+  out.extras = out.extras.map((x) => ({ ...x, name: lb(x.name) }));
   out.canCancel = ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && s.cancelDays > 0 && diffDays(today(), b.checkin) >= s.cancelDays && req.siteStatus.canUse;
   out.sentVia = [...new Set((await prisma.outboxMessage.findMany({ where: { tenantId: req.site.id, code: b.code }, select: { channel: true } })).map((m) => m.channel))];
   out.maskedEmail = b.email ? b.email.slice(0, 2) + '***@' + (b.email.split('@')[1] || '') : '';

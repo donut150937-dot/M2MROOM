@@ -20,7 +20,7 @@ export { emailReady, smtpReady } from './email.js';
 export const EV = {
   created: 'ยืนยันการรับจอง', slip: 'ได้รับสลิปแล้ว', confirmed: 'ยืนยันการจองแล้ว', cancelled: 'ยกเลิกการจอง',
   expired: 'การจองหมดเวลาชำระเงิน', reminder: 'แจ้งเตือนก่อนเข้าพัก', lookup: 'รหัสการจองของคุณ', resend: 'ข้อมูลการจองของคุณ',
-  doc: 'ใบเสร็จ / ใบกำกับภาษี', changed: 'เปลี่ยนวันเข้าพัก / ห้อง',
+  doc: 'ใบเสร็จ / ใบกำกับภาษี', changed: 'เปลี่ยนวันเข้าพัก / ห้อง', extras: 'อัปเดตรายการเสริม',
 };
 
 // เปิดให้ลูกค้าเลือก LINE ได้ไหม: ตั้งค่า LINE จริงครบ หรือโหมดจำลองของข้อมูลตัวอย่าง (lineConnected โดยไม่มีรหัส)
@@ -79,12 +79,15 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
     lookup: L('มีคำขอค้นหาการจองด้วยข้อมูลของคุณ นี่คือรายละเอียดการจอง'),
     resend: L('รายละเอียดการจองของคุณ'),
     changed: L('ที่พักได้เปลี่ยนรายละเอียดการจองของคุณแล้ว (วันเข้าพัก / ห้อง) กรุณาตรวจสอบรายละเอียดใหม่ด้านล่าง'),
+    extras: L('ที่พักได้ปรับรายการเสริมในการจองของคุณแล้ว กรุณาตรวจสอบยอดใหม่ด้านล่าง'),
     doc: doc ? L('{0} เลขที่ {1} ยอด {2} พร้อมแล้ว เปิดดู/พิมพ์ได้จากลิงก์ด้านล่าง', [L(doc.title), doc.no, money(doc.total)]) : '',
   }[ev] || '';
+  const extras = (b.extras || []).map((x) => ({ name: lb(x.name), qty: x.qty, amount: x.amount })); // รายการเสริม
   const lines = [intro, '', L('รหัสการจอง: {0}', [b.code]), b.createdAt > b.checkin ? L('เช็คอิน: {0} · เข้าพักได้ทันที (จองหลังเที่ยงคืน)', [D(b.checkin)]) : L('เช็คอิน: {0} ตั้งแต่ {1} น.', [D(b.checkin), s.checkin]), L('เช็คเอาท์: {0} ก่อน {1} น.', [D(b.checkout), s.checkout]), L('จำนวน: {0} คืน · {1} ห้อง · {2} ท่าน', [diffDays(b.checkin, b.checkout), b.items.length, b.guests]),
     ...b.items.map((i) => L('• {0} · ห้อง {1}', [typeName(ctx, i.typeId), roomNo(ctx, i.roomId)])),
+    ...extras.map((x) => `• ${x.name}${x.qty > 1 ? ' × ' + x.qty : ''} · ${money(x.amount)}`),
     ...(b.discount ? [L('ค่าห้อง: {0}', [money(b.discount.sub)]), L('ส่วนลด ({0}): -{1}', [discTxt(L, b.discount), money(b.discount.amount)])] : []), L('ยอดรวม: {0}', [money(b.total)])];
-  if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev)) {
+  if (b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup', 'extras'].includes(ev)) {
     lines.push(onlineKd(b) ? L('ชำระตอนนี้: {0} (รวม{1} {2} ได้คืนหลังเช็คเอาท์)', [money(payNow(b)), lb(b.keyDep.label), money(onlineKd(b))]) : L('ชำระตอนนี้: {0}', [money(payNow(b))]));
     const pm = payOf(s);
     if (pm.promptpay) lines.push(L('พร้อมเพย์: {0}', [pm.promptpay]));
@@ -93,7 +96,7 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
   // ยอดที่จ่ายแล้ว (รวมเงินประกัน) และคงเหลือ — สำหรับการจองที่ไม่ได้รอชำระ
   const ps = paidSummary(b);
   const paidInfo = !['pending_payment', 'cancelled'].includes(b.status) && ps.all > 0 ? {
-    all: ps.all, note: ps.kd ? L('ค่าห้อง {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์', [money(ps.room), lb(ps.label), money(ps.kd), lb(ps.label)]) : '',
+    all: ps.all, note: ps.kd ? L(extras.length ? 'ค่าห้องและรายการเสริม {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์' : 'ค่าห้อง {0} + {1} {2} · {3}ได้คืนหลังเช็คเอาท์', [money(ps.room), lb(ps.label), money(ps.kd), lb(ps.label)]) : '',
     due: ['confirmed', 'paid_review', 'checked_in'].includes(b.status) ? ps.due : 0,
   } : null;
   if (paidInfo) {
@@ -111,7 +114,7 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
   const linkUrl = (config.appUrl || '') + link + (lang === 'th' ? '' : '?lang=' + lang); // เปิดแล้วหน้าเว็บเป็นภาษาเดียวกับข้อความ
 
   const rooms = b.items.map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total }));
-  const payInfo = b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup'].includes(ev) ? {
+  const payInfo = b.status === 'pending_payment' && ['created', 'reminder', 'resend', 'lookup', 'extras'].includes(ev) ? {
     amount: payNow(b), note: onlineKd(b) ? L('รวม{0} {1} (ได้คืนหลังเช็คเอาท์)', [lb(b.keyDep.label), money(onlineKd(b))]) : '',
     ...(() => { const pm = payOf(s); return { promptpay: pm.promptpay, bank: pm.bankAcc ? `${bankTxt(lang, pm.bank)} ${pm.bankAcc}${pm.accName ? ' · ' + pm.accName : ''}` : '', bankQr: pm.bankQr ? `${config.apiUrl}/api/public/photos/${pm.bankQr.id}` : '' }; })(),
     deadline: b.holdUntil ? L('{0} น.', [hhmm(b.holdUntil)]) : '',
@@ -125,7 +128,7 @@ export async function notifyGuest(prisma, tenant0, ctx0, b, ev, extra = {}) {
       to: chn === 'email' ? b.email : (pref.lineName || b.name) + ' (LINE)',
       subject: `[${tenant.name}] ${title} · ${b.code}`,
     };
-    const card = { tenant, s, b, rooms, lang, title, intro, linkUrl, linkLabel: doc ? L('เปิด / ดาวน์โหลดเอกสาร') : L('เปิดดูการจอง'), payInfo, paidInfo, doc: doc && { ...doc, title: L(doc.title) }, terms, map };
+    const card = { tenant, s, b, rooms, extras, lang, title, intro, linkUrl, linkLabel: doc ? L('เปิด / ดาวน์โหลดเอกสาร') : L('เปิดดูการจอง'), payInfo, paidInfo, doc: doc && { ...doc, title: L(doc.title) }, terms, map };
     let result;
     try {
       result = chn === 'email'

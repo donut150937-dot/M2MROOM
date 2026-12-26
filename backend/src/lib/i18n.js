@@ -47,7 +47,7 @@ export function trMessage(lang, msg) {
   return msg;
 }
 
-// ---------- ข้อความที่ที่พักพิมพ์เอง: settings.i18n = { en: {name, welcome, address, terms, rooms: {[typeId]: {name, desc}}, labels: {[ชื่อเงินประกัน]: คำแปล}}, zh: {...} } ----------
+// ---------- ข้อความที่ที่พักพิมพ์เอง: settings.i18n = { en: {name, welcome, address, terms, rooms: {[typeId]: {name, desc}}, labels: {[ชื่อเงินประกัน / รายการเสริม]: คำแปล}}, zh: {...} } ----------
 // ลำดับ: คำแปลที่ที่พักกรอก → คำแปลของระบบ (ข้อความเริ่มต้น) → ภาษาอังกฤษที่ที่พักกรอก (เฉพาะลูกค้าจีน) → ข้อความไทย
 function pick(s, lang, get, thai) {
   if (lang === 'th') return thai;
@@ -82,7 +82,7 @@ export function cleanI18n(d) {
     const v = d?.[lang] || {}, o = {};
     for (const [k, n] of [['name', 120], ['welcome', 300], ['address', 500], ['terms', 3000]]) if (txt(v[k], n)) o[k] = txt(v[k], n);
     const rooms = Object.fromEntries(Object.entries(v.rooms || {}).slice(0, 200).map(([id, r]) => [String(id).slice(0, 60), Object.fromEntries([['name', txt(r?.name, 120)], ['desc', txt(r?.desc, 1000)]].filter((x) => x[1]))]).filter((x) => Object.keys(x[1]).length));
-    const labels = Object.fromEntries(Object.entries(v.labels || {}).slice(0, 20).map(([k, x]) => [txt(k, 80), txt(x, 80)]).filter((x) => x[0] && x[1]));
+    const labels = Object.fromEntries(Object.entries(v.labels || {}).slice(0, 120).map(([k, x]) => [txt(k, 80), txt(x, 80)]).filter((x) => x[0] && x[1]));
     if (Object.keys(rooms).length) o.rooms = rooms;
     if (Object.keys(labels).length) o.labels = labels;
     if (Object.keys(o).length) out[lang] = o;

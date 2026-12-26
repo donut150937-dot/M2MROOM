@@ -29,6 +29,9 @@ export default function SiteBook() {
   const [quote, setQuote] = useState(null);
   const [err, setErr] = useState('');
   const [expired, setExpired] = useState(false);
+  const [xb, setXb] = useState(false); // กำลังคิดยอดใหม่หลังติ๊กรายการเสริม
+  const picksRef = useRef(null);
+  picksRef.current = quote ? quote.extras.filter((x) => x.qty > 0).map((x) => ({ id: x.id, qty: x.qty })) : undefined;
   const [busy, setBusy] = useState(false);
   const [slip, setSlip] = useState(null);
   const path = window.location.pathname + window.location.search;
@@ -81,9 +84,16 @@ export default function SiteBook() {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const setTax = (k) => (e) => setF({ ...f, tax: { ...f.tax, [k]: e.target.value } });
 
+  const gotQuote = (q) => { setQuote(q); if (q.extrasGone.length) toast(t('{0} ไม่พร้อมให้บริการแล้ว จึงไม่ได้เพิ่มในการจอง', [q.extrasGone.join(', ')]), true); };
+  // ติ๊กรายการเสริม: เซิร์ฟเวอร์ตรวจว่ายังเปิดอยู่ แล้วคิดยอดใหม่ให้ (เวลาล็อกห้องเท่าเดิม)
+  const pickExtra = async (id, qty) => {
+    setXb(true);
+    try { gotQuote(await publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: [...picksRef.current.filter((x) => x.id !== id), ...(qty > 0 ? [{ id, qty }] : [])] })); }
+    catch (x) { toast(x.message, true); } finally { setXb(false); }
+  };
   const hold = useCallback(() => {
     setExpired(false); setErr('');
-    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co }).then((q) => { setQuote(q); sync(true); }).catch((x) => setErr(x.message));
+    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: picksRef.current }).then((q) => { gotQuote(q); sync(true); }).catch((x) => setErr(x.message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ci, co, sp.get('rooms'), curLang()]);
   // ล็อกห้องเมื่อเข้าหน้านี้ · ออกจากหน้า/ย้อนกลับไปเลือกห้องใหม่ = ปล่อยห้องทันที
@@ -165,7 +175,7 @@ export default function SiteBook() {
       toast(x.message, true);
     } finally { setBusy(false); }
   };
-  const kd = quote.keyDeposit;
+  const kd = quote.keyDeposit, picked = quote.extras.filter((x) => x.qty > 0);
 
   return (
     <div className="wrap" style={{ paddingTop: 28, paddingBottom: 48 }}>
@@ -184,6 +194,21 @@ export default function SiteBook() {
             <Field label={t('อีเมล')} type="email" value={f.email} onChange={set('email')} />
             <Area label={t('คำขอพิเศษ')} value={f.note} onChange={set('note')} placeholder={t('เช่น ขอห้องติดกัน, มาถึงดึก')} />
           </div>
+
+          {quote.extras.length > 0 && <div className="card stack-sm"><h2 style={{ fontSize: 20 }}>{t('รายการเสริม')} <span className="muted sm" style={{ fontWeight: 400 }}>{t('(ไม่บังคับ)')}</span></h2>
+            {quote.extras.map((x) => (
+              <div key={x.id} className={'payset' + (x.qty ? ' on' : '')} style={{ gap: 6 }}>
+                <div className="row between" style={{ gap: 10, flexWrap: 'nowrap', alignItems: 'flex-start' }}>
+                  <Check label={<span><b>{x.name}</b>{x.desc && <span className="muted sm" style={{ display: 'block' }}>{x.desc}</span>}</span>} checked={x.qty > 0} disabled={xb} onChange={(e) => pickExtra(x.id, e.target.checked ? 1 : 0)} />
+                  <span style={{ flex: 'none' }}>{x.per === 'night' ? t('{0} / คืน', [money(x.price)]) : money(x.price)}</span>
+                </div>
+                {x.qty > 0 && (x.max > 1 || x.per === 'night') && <div className="row between" style={{ gap: 10, paddingLeft: 30 }}>
+                  {x.max > 1 ? <label className="row sm" style={{ gap: 8 }}>{t('จำนวนที่ต้องการ')} <select style={{ width: 'auto', minHeight: 36 }} value={x.qty} disabled={xb} onChange={(e) => pickExtra(x.id, +e.target.value)}>{Array.from({ length: x.max }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label> : <span />}
+                  <b>{money(x.amount)}</b>
+                </div>}
+              </div>
+            ))}
+          </div>}
 
           {kd.amount > 0 && <div className="card stack-sm"><h2 style={{ fontSize: 20 }}>{tx('บัญชีสำหรับรับ{0}คืน', [kd.label])}</h2>
             <p className="muted sm">{tx('ที่พักจะโอน{0} {1} คืนเข้าบัญชีนี้หลังเช็คเอาท์ · กรุณากรอกให้ถูกต้อง', [kd.label, money(kd.amount)])}</p>
@@ -218,7 +243,7 @@ export default function SiteBook() {
             {hasPay(s) ? <>
               <div className="stack-sm">
                 <span className="muted">{t('ยอดที่ต้องชำระ (ยอดเดียวทุกห้อง)')}</span><b style={{ fontSize: 30 }}>{money(quote.payNow)}</b>
-                {kd.online > 0 && <span className="sm muted">{tx('ค่าห้อง {0} + {1} {2}', [money(quote.roomDep), kd.label, money(kd.online)])}</span>}
+                {kd.online > 0 && <span className="sm muted">{tx(quote.extrasTotal ? 'ค่าห้องและรายการเสริม {0} + {1} {2}' : 'ค่าห้อง {0} + {1} {2}', [money(quote.roomDep), kd.label, money(kd.online)])}</span>}
               </div>
               <PayMethods s={s} amount={quote.payNow} name={site.name} />
             </> : <p className="muted">{t('ที่พักจะติดต่อกลับเพื่อแจ้งช่องทางชำระ')}</p>}
@@ -240,13 +265,14 @@ export default function SiteBook() {
               </details>
             </div>
           ))}
+          {picked.map((x) => <KV key={x.id} k={<>+ {x.name}{x.qty > 1 && ' × ' + x.qty}</>}>{money(x.amount)}</KV>)}
           {quote.capacity < g && <div className="banner" style={{ background: '#FBE7C2', color: '#5b3a00', margin: 0, fontSize: 14 }}>{tx('ห้องที่เลือกรองรับ {0} ท่าน (คุณระบุ {1} ท่าน) {2}', [quote.capacity, g, <Link to={back}>{t('เพิ่มห้อง')}</Link>])}</div>}
           <div className="kv" style={{ fontSize: 19, fontWeight: 700 }}><span>{t('ยอดรวม')}</span><span>{money(quote.total)}</span></div>
           {kd.online > 0 && <KV k={t('{0} (ได้คืน)', [kd.label])}>{money(kd.online)}</KV>}
           {(s.depositPct < 100 || kd.online > 0) && <><KV k={t('ชำระตอนนี้')}><b>{money(quote.payNow)}</b></KV>{quote.payAtHotel > 0 && <KV k={t('ชำระที่ที่พัก')}>{money(quote.payAtHotel)}</KV>}</>}
           <BookingTerms s={s} />
           <Check label={t('ยอมรับเงื่อนไขการจอง')} checked={f.accept} onChange={set('accept')} required />
-          <button className="btn block" style={{ minHeight: 50 }} disabled={busy}>{tx('ยืนยันการจอง {0} ห้อง', [quote.lines.length])}</button>
+          <button className="btn block" style={{ minHeight: 50 }} disabled={busy || xb}>{tx('ยืนยันการจอง {0} ห้อง', [quote.lines.length])}</button>
         </aside>
       </form>
       {lw && <div className="ov alert-ov">

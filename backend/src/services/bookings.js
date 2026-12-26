@@ -3,6 +3,7 @@ import { today, hhmm, diffDays, money } from '../lib/dates.js';
 import { uid } from '../lib/ids.js';
 import { roomNo, typeName } from './inventory.js';
 import { slipUrl, paysOut, keyDepOut } from './slips.js';
+import { extrasSum, extraRoom } from './extras.js';
 
 // ---------- เงินประกัน (มีได้หลายรายการ คิดต่อห้อง หรือต่อการจอง) ----------
 export function kdItems(s) { const k = s.keyDeposit; return k.enabled ? (k.items || []).filter((i) => i.enabled !== false && +i.amount > 0) : []; }
@@ -70,13 +71,14 @@ function splitBy(amount, weights) {
   for (let k = 0, left = amount - out.reduce((a, x) => a + x, 0); k < left; k++) out[order[k][1]] += 1;
   return out;
 }
-// คืนรายการเรียงตาม b.items: { id, sub: ค่าห้อง, off: ส่วนลด, net: สุทธิ, pays: [{ ...pay, amount }], paid, due }
+// คืนรายการเรียงตาม b.items: { id, sub: ค่าห้อง, off: ส่วนลด, ext: รายการเสริมของห้องนั้น, net: สุทธิ, pays: [{ ...pay, amount }], paid, due }
 // รวมทุกห้อง = ยอดของการจองเสมอ · ส่วนลด % แบ่งตามราคาห้อง · บาท/ห้อง/คืน แบ่งเท่ากันทุกห้อง
 // เงินที่ชำระ: ระบุห้องไว้ = เข้าห้องนั้นก่อน (เกินจึงไปห้องอื่น) · ไม่ระบุ = แบ่งตามยอดที่ยังค้างของแต่ละห้อง
 export function roomShares(b) {
-  const subs = b.items.map((i) => i.total), off = subs.reduce((a, v) => a + v, 0) - b.total;
+  const subs = b.items.map((i) => i.total), off = subs.reduce((a, v) => a + v, 0) + extrasSum(b.extras) - b.total;
   const even = b.discount?.type === 'night' && subs.every((v) => v >= Math.ceil(off / subs.length));
-  const offs = splitBy(off, even ? subs.map(() => 1) : subs), net = subs.map((v, k) => v - offs[k]);
+  const offs = splitBy(off, even ? subs.map(() => 1) : subs);
+  const exts = b.items.map((i) => extrasSum((b.extras || []).filter((x) => extraRoom(b, x) === i.id))), net = subs.map((v, k) => v - offs[k] + exts[k]);
   const rem = [...net], pays = subs.map(() => []);
   for (const p of b.pays || []) {
     const got = subs.map(() => 0);
@@ -92,7 +94,7 @@ export function roomShares(b) {
     got.forEach((v, k) => { if (v) pays[k].push({ id: p.id, kind: p.kind, method: p.method, at: p.at, amount: v }); });
   }
   return b.items.map((i, k) => ({
-    id: i.id, sub: subs[k], off: offs[k], net: net[k], pays: pays[k],
+    id: i.id, sub: subs[k], off: offs[k], ext: exts[k], net: net[k], pays: pays[k],
     paid: pays[k].reduce((a, p) => a + p.amount, 0), due: b.status === 'cancelled' ? 0 : rem[k],
   }));
 }
@@ -105,12 +107,14 @@ export function kdFor(kd, n) {
   return { ...kd, items, amount: Math.min(kd.amount, items.reduce((a, i) => a + i.amount, 0)) };
 }
 // การจองหลังเอาห้อง ids ออก: หักเท่าราคาสุทธิของห้องนั้น (หลังส่วนลด) → ยอดของห้องที่เหลือไม่เปลี่ยน
+// รายการเสริมที่ระบุว่าเป็นของห้องนั้นออกไปด้วย · ของทั้งการจองยังอยู่
 export function withoutRooms(b, ids) {
   const out = (id) => ids.includes(id), gone = roomShares(b).filter((r) => out(r.id));
   const items = b.items.filter((i) => !out(i.id)), add = (k) => gone.reduce((a, r) => a + r[k], 0);
   const amount = b.discount ? b.discount.amount - add('off') : 0;
+  const goneExtras = (b.extras || []).filter((x) => out(x.room)), cut = add('sub') - add('off') + extrasSum(goneExtras);
   return {
-    items, total: b.total - add('net'), cut: add('net'),
+    items, total: b.total - cut, cut, extras: (b.extras || []).filter((x) => !out(x.room)), goneExtras,
     discount: amount > 0 ? { ...b.discount, amount, sub: items.reduce((a, i) => a + i.total, 0) } : null,
     // เงินที่รับไว้แบบระบุห้อง: ตัดห้องที่เอาออก (ไม่เหลือห้อง = นับรวมทั้งการจอง)
     pays: (b.pays || []).map((p) => {
@@ -162,6 +166,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     nights: diffDays(b.checkin, b.checkout), guests: b.guests, name: b.name, phone: b.phone, email: b.email,
     total: b.total, discount: b.discount || null, deposit: b.deposit, payNow: payNow(b), paid: b.status === 'cancelled' && !b.noRefund ? 0 : paidSum(b), due: balanceDue(b),
     ...(b.status === 'cancelled' && !b.noRefund && paidSum(b) ? { paidBefore: paidSum(b) } : {}), // ยกเลิก = ถือว่าคืนเงินทั้งหมด
+    extras: (b.extras || []).map(({ by, ...x }) => ({ ...x, ...(guest ? {} : { by }), roomNo: x.room ? roomNo(ctx, b.items.find((i) => i.id === x.room)?.roomId) : '' })), extrasTotal: extrasSum(b.extras), // รายการเสริม (รวมอยู่ใน total แล้ว)
     noRefund: !!b.noRefund, // ยกเลิกแบบไม่คืนเงิน
     holdUntil: b.holdUntil, cancelReason: b.cancelReason, source: b.source, createdAt: b.createdAt,
     keyDep: full || !b.keyDep ? keyDepOut(b.keyDep) : { // รายการ: ไม่ส่งรูปสลิป (รับ/คืนเงินประกัน) ให้เบา
@@ -186,7 +191,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   }
   if (full) {
     const sh = roomShares(b);
-    out.items = items.map((it, k) => ({ ...it, net: sh[k].net, due: sh[k].due })); // ยอดสุทธิ / ค้างของแต่ละห้อง (แยกบิล · รับชำระรายห้อง)
+    out.items = items.map((it, k) => ({ ...it, net: sh[k].net, ext: sh[k].ext, due: sh[k].due })); // ยอดสุทธิ (รวมรายการเสริม) / ค้างของแต่ละห้อง (แยกบิล · รับชำระรายห้อง)
     Object.assign(out, {
       note: b.note, slip: slipUrl(b.slip), pays: paysOut(b.pays), hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
       idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation,
