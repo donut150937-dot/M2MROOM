@@ -53,7 +53,7 @@ export default function LeaseForm({ lease, onClose, onDone }) {
     water: lease.terms.water, elec: lease.terms.elec, fees: lease.terms.fees, deposit: lease.deposit.amount, meter: {},
   } : {
     roomId: '', old: false, start: t0, from: t0.slice(0, 7), end: '', name: '', phone: '', email: '', people: 1, idcard: '', note: '', rent: '', dueDay: null,
-    water: null, elec: null, fees: null, meter: { water: '', elec: '' }, deposit: '', depositPaid: true, depositMethod: 'transfer', depositSlip: null, photos: [],
+    water: null, elec: null, fees: null, meter: { water: '', elec: '' }, deposit: '', depositPaid: true, depositMethod: 'transfer', depositSlip: null, photos: [], own: false,
   }));
   const [busy, setBusy] = useState(false), [view, setView] = useState(null);
   const { data, error, reload } = useLoad(() => (edit ? Promise.resolve({}) : ownerApi.leaseRooms(f.start)), [edit, f.start]);
@@ -63,18 +63,20 @@ export default function LeaseForm({ lease, onClose, onDone }) {
   if (!f.water) { const l = data.last, u = (k) => ({ mode: l?.terms[k].mode || 'meter', rate: l?.terms[k].rate || '', flat: l?.terms[k].flat || '' }); setF({ ...f, water: u('water'), elec: u('elec'), fees: l?.terms.fees || [], dueDay: l?.dueDay || 5 }); return null; }
   const S = (k) => ({ value: f[k], onChange: (e) => { const v = e.target.value; setF((o) => ({ ...o, [k]: v })); } });
   const rooms = (data.types || []).flatMap((x) => x.rooms), room = rooms.find((z) => z.id === f.roomId), sm = (f.start || t0).slice(0, 7), thisM = t0.slice(0, 7);
-  const months = [0, 1].map((n) => monthShift(thisM, n)).filter((m) => m > sm);
+  const months = [0, 1].map((n) => monthShift(thisM, n));
+  // ผู้เช่าเดิมที่เคยลงเป็นการจองรายวันไว้: ยืนยันว่าเป็นคนเดียวกันแล้วทำสัญญาทับได้
+  const mine = f.old && room?.stay && !room.rest, codes = (room?.stay || []).map((b) => b.code), blocked = room?.busy && !(mine && f.own) ? (f.old && room.rest) || room.busy : '';
   const fr = !edit && !f.old && f.start && +f.rent > 0 ? firstRent(f.start, +f.rent) : null;
   const first = fr && fr.amount + [...f.fees.map((x) => +x.amount || 0), ...Object.keys(UTIL).map((k) => (f[k].mode === 'flat' ? +f[k].flat || 0 : 0))].reduce((a, n) => a + fr.part(n), 0);
   const submit = async (e) => {
     e.preventDefault();
     if (!edit && !room) return toast('เลือกห้อง', true);
-    if (!edit && room.busy) return toast(`ห้อง ${room.number} ไม่ว่าง: ${room.busy}`, true);
-    if (!edit && f.old && !months.includes(f.from)) return toast('ผู้เช่าอยู่มาก่อนแล้ว: วันเข้าอยู่ต้องก่อนเดือนที่เริ่มออกบิล', true);
+    if (!edit && blocked) return toast(mine ? 'ติ๊กยืนยันก่อนว่าการจองที่พักอยู่เป็นของผู้เช่าคนนี้' : `ห้อง ${room.number} ไม่ว่าง: ${blocked}`, true);
+    if (!edit && f.old && f.start > t0) return toast('ผู้เช่าอยู่มาก่อนแล้ว: วันเข้าอยู่ต้องไม่เกินวันนี้', true);
     if (!(await confirm(edit ? 'บันทึกการแก้สัญญา?\nราคาใหม่มีผลกับบิลที่ออกหลังจากนี้' : `ทำสัญญาห้อง ${room.number} ให้ ${f.name}?\nเริ่ม ${th(f.start)} · ค่าเช่า ${money(f.rent)}/เดือน\nห้องนี้จะปิดขายรายวันทุกช่องทางจนกว่าจะย้ายออก`, { ok: edit ? 'บันทึก' : 'ทำสัญญา' }))) return null;
     setBusy(true);
     try {
-      const { deposit, ...rest } = f, r = await (edit ? ownerApi.editLease(lease.id, lease.deposit.status === 'none' ? { ...rest, deposit } : rest) : ownerApi.createLease(f));
+      const { deposit, ...rest } = f, r = await (edit ? ownerApi.editLease(lease.id, lease.deposit.status === 'none' ? { ...rest, deposit } : rest) : ownerApi.createLease({ ...f, own: mine && f.own ? codes : [] }));
       toast(r.message); onDone(r.lease);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
     return null;
@@ -89,14 +91,26 @@ export default function LeaseForm({ lease, onClose, onDone }) {
           <div className="f2">
             <Field label="วันเข้าอยู่" type="date" required {...S('start')} value={f.start} onChange={(e) => e.target.value && setF({ ...f, start: e.target.value, roomId: f.roomId })} />
             <div className="fld"><label htmlFor="ls-room">ห้อง</label>
-              <select id="ls-room" required value={f.roomId} onChange={(e) => setF({ ...f, roomId: e.target.value })}>
+              <select id="ls-room" required value={f.roomId} onChange={(e) => setF({ ...f, roomId: e.target.value, own: false })}>
                 <option value="">เลือกห้อง</option>
-                {data.types.map((x) => <optgroup key={x.id} label={x.name}>{x.rooms.map((z) => <option key={z.id} value={z.id} disabled={!!z.busy}>{z.number}{z.floor ? ' · ' + floorTxt(z.floor) : ''}{z.busy ? ` · ไม่ว่าง (${z.busy})` : ''}</option>)}</optgroup>)}
+                {data.types.map((x) => <optgroup key={x.id} label={x.name}>{x.rooms.map((z) => <option key={z.id} value={z.id}>{z.number}{z.floor ? ' · ' + floorTxt(z.floor) : ''}{z.busy ? (z.stay && !z.rest ? ' · มีแขกพักอยู่' : ' · ไม่ว่าง') : ''}</option>)}</optgroup>)}
               </select>
             </div>
-            {f.old && <Select label="เริ่มออกบิลในระบบตั้งแต่เดือน" options={[...new Set([f.from, ...months])].map((m) => [m, thMonth(m)])} {...S('from')} />}
+            {f.old && <Select label="เริ่มออกบิลในระบบตั้งแต่เดือน" options={months.map((m) => [m, thMonth(m)])} {...S('from')} />}
           </div>
-          {f.old && <p className="muted sm">ใส่เลขมิเตอร์ที่จดครั้งล่าสุด ระบบจะคิดค่าน้ำค่าไฟต่อจากเลขนั้น · ไม่ออกบิลเดือนก่อน ๆ ให้</p>}
+          {room?.busy && <div className="banner" style={{ background: '#FBE7C2', margin: 0, display: 'block', fontSize: 14 }}>
+            {mine ? <>
+              <b>ห้อง {room.number} มีการจองรายวันที่พักอยู่ตอนนี้</b>
+              <div>{room.stay.map((b) => `${b.name} (${b.code}) ${th(b.checkin)} – ${th(b.checkout)}`).join(' · ')}</div>
+              <Check label="เป็นผู้เช่าคนนี้ ทำสัญญารายเดือนทับได้" checked={f.own} onChange={(e) => setF({ ...f, own: e.target.checked })} />
+              <div className="sm">การจองเดิมและเงินที่รับไว้ยังอยู่ครบ เช็คเอาท์ตามปกติเมื่อครบวัน ห้องจะยังปิดขายต่อเพราะมีสัญญา</div>
+            </> : <>
+              <b>ห้อง {room.number} ยังทำสัญญาไม่ได้</b>
+              <div>ติด: {blocked}</div>
+              <div className="sm">{!f.old && room.stay && !room.rest ? 'ถ้าเป็นคนที่อยู่ห้องนี้อยู่แล้ว เลือก "ผู้เช่าอยู่มาก่อนแล้ว" ด้านบน' : 'ย้ายการจองนี้ไปห้องอื่น หรือยกเลิกก่อน'}</div>
+            </>}
+          </div>}
+          {f.old && <p className="muted sm">ถ้าเก็บค่าเช่าเดือนนี้ไปแล้ว ให้เลือกเริ่มออกบิลเดือนหน้า · ใส่เลขมิเตอร์ที่จดครั้งล่าสุด ระบบจะคิดค่าน้ำค่าไฟต่อจากเลขนั้น · ไม่ออกบิลเดือนก่อน ๆ ให้</p>}
         </>}
         <div className="f2">
           <Field label="ชื่อผู้เช่า" required maxLength={120} {...S('name')} />

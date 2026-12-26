@@ -98,7 +98,7 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
     today: d, lateNight: lw,
     arrivals: arrivals.map(ser), departures: departures.map(ser),
     inHouse: nOf('checked_in'),
-    occupied, roomsTotal, leased: ctx.rooms.filter((z) => z.active && leaseOn(ctx, z.id, d)).length,
+    occupied, roomsTotal, leased: ctx.rooms.filter((z) => z.active && leaseOn(ctx, z.id, d) && !ctx.bookings.some((b) => b.checkin <= d && d < b.checkout && b.items.some((i) => i.roomId === z.id))).length,
     review: nOf('paid_review'),
     unpaid: nOf('pending_payment'),
     refundCount: refund.length, refundAmount: refund.reduce((a, b) => a + b.keyDep.amount, 0),

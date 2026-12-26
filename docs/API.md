@@ -171,7 +171,7 @@
 |---|---|---|---|
 | GET | `/?m=YYYY-MM` · `/contracts` · `/:id` | leases | บิลของเดือน + ห้องที่รอจดมิเตอร์ · รายการสัญญา · รายละเอียด (เลขบัตรและรูปเห็นเฉพาะ admin) |
 | GET | `/rooms?start=` | admin | ห้องที่ทำสัญญาได้ (`busy` = เหตุผลที่ไม่ว่าง) |
-| POST | `/` | admin | ทำสัญญา `{roomId, name, phone, idcard?, start, end?, rent, dueDay, water, elec, fees, meter, deposit, depositPaid, depositMethod, depositSlip?, photos?, old?, from?}` · water/elec = `{mode:'meter'\|'flat'\|'none', rate, flat}` · `old` = ผู้เช่าอยู่มาก่อน เริ่มออกบิลเดือน `from` |
+| POST | `/` | admin | ทำสัญญา `{roomId, name, phone, idcard?, start, end?, rent, dueDay, water, elec, fees, meter, deposit, depositPaid, depositMethod, depositSlip?, photos?, old?, from?}` · water/elec = `{mode:'meter'\|'flat'\|'none', rate, flat}` · `old` = ผู้เช่าอยู่มาก่อน เริ่มออกบิลเดือน `from` · `own` = รหัสการจองรายวันที่พักอยู่ตอนนี้และเป็นของผู้เช่าคนนี้ (ทำสัญญาทับได้) |
 | PUT | `/:id` | admin | แก้/ต่อสัญญา (ส่งเฉพาะช่องที่แก้) · ราคาใหม่มีผลกับบิลที่ออกหลังจากนี้ |
 | POST | `/:id/deposit` · `/:id/notice` · `/:id/settle` · `/:id/cancel` | admin | รับเงินประกัน · แจ้งย้ายออก `{out}` · ปิดสัญญา `{out, water, elec, adds, back, method, slip, preview?}` · ยกเลิกสัญญาที่ทำผิด (ยังไม่มีเงินเข้า) |
 | POST/DELETE | `/:id/photos` · `/:id/photos/:pid` | admin | รูปบัตร/สัญญา (ลิงก์มีลายเซ็น `/api/public/leasephotos/:id/:sig`) |

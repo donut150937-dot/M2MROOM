@@ -67,11 +67,13 @@ async function detail(req, id) {
 }
 
 // ---------- ห้องว่างสำหรับทำสัญญา ----------
-// สิ่งที่ชนกับการปล่อยเช่าห้อง z ตั้งแต่ start ถึง until (ไม่รวม) · ดูเฉพาะคืนนี้เป็นต้นไป
-function clashes(ctx, z, start, until, exceptId) {
+// การจองรายวันของห้อง z ที่พักอยู่ตอนนี้ · ผู้เช่าเดิมที่เคยลงเป็นรายวันไว้ ทำสัญญาทับการจองของตัวเองได้
+const staying = (ctx, z) => ctx.bookings.filter((b) => overlaps(b, today(), addDays(today(), 1)) && b.items.some((i) => i.roomId === z.id));
+// สิ่งที่ชนกับการปล่อยเช่าห้อง z ตั้งแต่ start ถึง until (ไม่รวม) · ดูเฉพาะคืนนี้เป็นต้นไป · own = การจองของผู้เช่าเอง (ไม่นับว่าชน)
+function clashes(ctx, z, start, until, exceptId, own = []) {
   const from = start > today() ? start : today(), out = [], span = (a, b) => `${th(a)} – ${th(b)}`;
   const type = ctx.bookings.filter((b) => overlaps(b, from, until) && b.items.some((i) => i.typeId === z.typeId || i.roomId === z.id));
-  for (const b of type) if (b.items.some((i) => i.roomId === z.id)) out.push(`${b.name} (${b.code}) ${span(b.checkin, b.checkout)}`);
+  for (const b of type) if (!own.includes(b) && b.items.some((i) => i.roomId === z.id)) out.push(`${b.name} (${b.code}) ${span(b.checkin, b.checkout)}`);
   for (const l of ctx.leases) if (l.roomId === z.id && l.id !== exceptId && l.start < until && start < l.until) out.push(`สัญญารายเดือน ${l.name} (${l.code}) ตั้งแต่ ${th(l.start)}${l.until === FOREVER ? '' : ' ถึง ' + th(l.until)}`);
   const ota = [...ctx.ota].filter(([k]) => { const [id, d] = k.split('|'); return id === z.id && d >= from && d < until; }).sort((a, b) => a[0].localeCompare(b[0]));
   if (ota.length) out.push(`ขายผ่าน ${ota[0][1].channel} แล้ว คืนวันที่ ${th(ota[0][0].split('|')[1])}${ota.length > 1 ? ` และอีก ${ota.length - 1} คืน` : ''}`);
@@ -79,11 +81,13 @@ function clashes(ctx, z, start, until, exceptId) {
   // การจองที่ยังไม่ได้จัดห้อง ต้องมีห้องเหลือพอในหมวดนี้
   if (!out.length && z.active) {
     const nights = new Set(type.filter((b) => b.items.some((i) => i.typeId === z.typeId && !i.roomId)).flatMap((b) => nightsList(b.checkin > from ? b.checkin : from, b.checkout < until ? b.checkout : until)));
-    const short = [...nights].sort().find((d) => !roomClosed(ctx, z.id, d) && roomsOf(ctx, z.typeId, true).filter((n) => n.id !== z.id && !roomClosed(ctx, n.id, d)).length < bookedOn(ctx, z.typeId, d));
+    const short = [...nights].sort().find((d) => !roomClosed(ctx, z.id, d) && roomsOf(ctx, z.typeId, true).filter((n) => n.id !== z.id && !roomClosed(ctx, n.id, d)).length < bookedOn(ctx, z.typeId, d) - own.filter((b) => b.checkin <= d && d < b.checkout).length);
     if (short) out.push(`ห้องหมวดนี้จะไม่พอสำหรับการจองที่ยังไม่ได้จัดห้อง คืนวันที่ ${th(short)}`);
   }
   return out;
 }
+// stay = การจองที่พักอยู่ตอนนี้ · rest = เหตุผลที่ยังไม่ว่าง เมื่อไม่นับการจองนั้น
+const stayOut = (ctx, z, start) => { const own = staying(ctx, z); return own.length ? { stay: own.map((b) => ({ code: b.code, name: b.name, checkin: b.checkin, checkout: b.checkout })), rest: clashes(ctx, z, start, FOREVER, undefined, own)[0] || '' } : {}; };
 r.get('/rooms', admin, ah(async (req, res) => {
   const start = isDate(req.query.start) ? req.query.start : today();
   const [ctx, last] = await Promise.all([
@@ -92,7 +96,7 @@ r.get('/rooms', admin, ah(async (req, res) => {
   ]);
   res.json({
     start, photoMax: PHOTO_MAX, last: last && { dueDay: last.dueDay, terms: last.terms }, // ราคาต่อหน่วยที่ใช้ล่าสุด เติมให้ในฟอร์ม
-    types: ctx.roomTypes.map((x) => ({ id: x.id, name: x.name, rooms: roomsOf(ctx, x.id, false).map((z) => ({ id: z.id, number: z.number, floor: z.floor, busy: clashes(ctx, z, start, FOREVER)[0] || '' })) })).filter((x) => x.rooms.length),
+    types: ctx.roomTypes.map((x) => ({ id: x.id, name: x.name, rooms: roomsOf(ctx, x.id, false).map((z) => ({ id: z.id, number: z.number, floor: z.floor, busy: clashes(ctx, z, start, FOREVER)[0] || '', ...stayOut(ctx, z, start) })) })).filter((x) => x.rooms.length),
   });
 }));
 
@@ -146,7 +150,8 @@ r.post('/', admin, ah(async (req, res) => {
   const rent = rentInput(d.rent), dueDay = validDue(d.dueDay ?? 5), terms = termsInput(d), sm = start.slice(0, 7);
   // ผู้เช่าที่อยู่มาก่อนใช้ระบบ: เริ่มออกบิลในระบบตั้งแต่เดือนที่เลือก (เลขมิเตอร์เริ่มต้น = เลขที่จดครั้งล่าสุด)
   terms.from = d.old ? String(d.from || '') : sm;
-  if (d.old && !(isMonth(terms.from) && terms.from > sm && terms.from <= monthShift(t0.slice(0, 7), 1))) throw bad('เลือกเดือนแรกที่จะออกบิลในระบบ (หลังเดือนที่เข้าอยู่ และไม่เกินเดือนหน้า)');
+  if (d.old && start > t0) throw bad('ผู้เช่าอยู่มาก่อนแล้ว: วันเข้าอยู่ต้องไม่เกินวันนี้');
+  if (d.old && !(isMonth(terms.from) && terms.from >= sm && terms.from <= monthShift(t0.slice(0, 7), 1))) throw bad('เลือกเดือนแรกที่จะออกบิลในระบบ (ไม่ก่อนเดือนที่เข้าอยู่ และไม่เกินเดือนหน้า)');
   if (!d.old && start < addDays(t0, -62)) throw bad('เข้าอยู่มานานแล้ว · เลือก "ผู้เช่าอยู่มาก่อนแล้ว" แล้วใส่เดือนแรกที่จะออกบิล');
   const meter = meterInput(d.meter, terms), amount = depInput(d.deposit), paid = amount > 0 && !!d.depositPaid, method = paid ? methodOf(d.depositMethod) : '';
   const photos = (Array.isArray(d.photos) ? d.photos : []).slice(0, PHOTO_MAX).map(parseIdPhoto);
@@ -157,12 +162,12 @@ r.post('/', admin, ah(async (req, res) => {
   let l;
   try {
     l = await prisma.$transaction(async (tx) => {
-      const hit = clashes(await loadCtx(tx, t.id), z, start, FOREVER);
+      const ctx = await loadCtx(tx, t.id), own = d.old && Array.isArray(d.own) ? staying(ctx, z).filter((b) => d.own.includes(b.code)) : [], hit = clashes(ctx, z, start, FOREVER, undefined, own);
       if (hit.length) throw bad(`ห้อง ${z.number} ปล่อยเช่าตั้งแต่ ${th(start)} ไม่ได้: ${hit.slice(0, 3).join(' · ')}${hit.length > 3 ? ` และอีก ${hit.length - 3} รายการ` : ''} · ย้ายหรือยกเลิกรายการเหล่านี้ก่อน`);
       return tx.lease.create({ data: {
         ...base, tenantId: t.id, code: 'RM' + randomInt(100000, 1000000), createdAt: t0,
         deposit: { amount, status: paid ? 'held' : 'none', ...(paid ? { collect: { at: d.old ? start : t0, method, by: req.user.name || '', ...(slip.ref ? { slip: slip.ref } : {}) } } : {}) },
-        hist: histAdd({}, req.user, `ทำสัญญาเช่าห้อง ${z.number} เริ่ม ${th(start)} ค่าเช่า ${money(rent)}/เดือน${amount ? ` · เงินประกัน ${money(amount)}${paid ? ` รับแล้ว (${PM[method]})` : ' ยังไม่ได้รับ'}` : ''}`),
+        hist: histAdd({}, req.user, `${own.length ? `ผู้เช่าเดิม ลงรายวันไว้ที่ ${own.map((b) => b.code).join(', ')} · ` : ''}ทำสัญญาเช่าห้อง ${z.number} เริ่ม ${th(start)} ค่าเช่า ${money(rent)}/เดือน${amount ? ` · เงินประกัน ${money(amount)}${paid ? ` รับแล้ว (${PM[method]})` : ' ยังไม่ได้รับ'}` : ''}`),
         ...(first ? { bills: { create: [{ ...first, tenantId: t.id, pays: [], docs: [], createdAt: t0 }] } } : {}),
         ...(photos.length ? { photos: { create: photos.map((p) => ({ ...p, by: req.user.name || '' })) } } : {}),
       } });
