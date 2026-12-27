@@ -74,6 +74,7 @@ export const otaFilesOut = (ota) => (ota?.files || []).map((f) => ({ id: f.id, s
 // ตอนส่งออก: photo:<id> → URL รูป (data URL เดิมที่ยังไม่ย้ายใช้ได้ตามปกติ)
 export const slipUrl = (v) => (typeof v === 'string' && v.startsWith(REF) ? `${config.apiUrl}/api/public/photos/${v.slice(REF.length)}` : v);
 export const paysOut = (pays) => (pays || []).map((p) => (p?.slip ? { ...p, slip: slipUrl(p.slip) } : p));
+export const histUrls = (hist) => (hist || []).map((h) => (h.out?.slip ? { ...h, out: { ...h.out, slip: slipUrl(h.out.slip) } } : h)); // สลิปคืนเงิน (ดู refunds.js)
 export function keyDepOut(kd) {
   if (!kd || typeof kd !== 'object') return kd;
   const k = { ...kd };

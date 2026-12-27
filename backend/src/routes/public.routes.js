@@ -10,6 +10,7 @@ import { pricingOf, publicPricing } from '../services/pricing.js';
 import { syncOta, syncRooms, busyRanges, buildIcs } from '../services/ota.js';
 import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, fullOn, fullRange, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
+import { cancelOut } from '../services/refunds.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
 import { findLink, claimLink, linkPath } from '../services/lineLink.js';
@@ -463,7 +464,7 @@ r.post('/sites/:slug/bookings/:token/cancel', ah(async (req, res) => {
   if (!view.canCancel) throw bad(`ยกเลิกออนไลน์ได้ก่อนวันเข้าพัก ${req.siteSettings.cancelDays} วันเท่านั้น กรุณาติดต่อที่พัก`);
   const upd = await prisma.booking.update({
     where: { id: b.id }, include: { items: true },
-    data: { status: 'cancelled', cancelReason: 'ลูกค้ายกเลิกเอง', holdUntil: null, hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'ลูกค้ายกเลิกการจอง' }, ...(b.hist || [])] },
+    data: { status: 'cancelled', cancelReason: 'ลูกค้ายกเลิกเอง', holdUntil: null, hist: [{ at: today(), time: '', by: 'ลูกค้า', text: 'ลูกค้ายกเลิกการจอง', ...(cancelOut(b, null).out ? { out: cancelOut(b, null).out } : {}) }, ...(b.hist || [])] },
   });
   const ctx = await loadCtx(prisma, req.site.id);
   const sent = await notifyGuest(prisma, req.site, ctx, upd, 'cancelled');

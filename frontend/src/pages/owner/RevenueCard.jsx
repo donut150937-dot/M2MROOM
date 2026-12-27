@@ -109,6 +109,7 @@ function DayView({ month, today, onOpenDay }) {
         </div>
       </div>
       <div className="row rcsv" style={{ gap: 6, justifyContent: 'flex-end' }}>
+        <Link className="btn sec sm" to="/app/cash">สรุปเงินรายวัน (เงินสด/โอน)</Link>
         <b className="sm">CSV รับเงินจริง</b>
         <select aria-label="วันที่สำหรับ CSV รับเงินจริง" value={rcDay} onChange={(e) => setRDay(e.target.value)} style={{ minHeight: 34, width: 'auto' }}>
           {data.rows.map((x) => <option key={x.key} value={x.key}>{thShort(x.key)}{x.received ? ' · ' + money(x.received) : ''}</option>)}

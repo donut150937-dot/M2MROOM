@@ -7,7 +7,8 @@ import { Icon, Loading, LockCard, ErrorBox } from '../../components/ui.jsx';
 import { th } from '../../utils/format.js';
 import { bookingShort, PLATFORM } from '../../components/PlatformHeader.jsx';
 
-const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', monthly: 'leases', docs: 'docs', rooms: 'admin', guests: 'guests', settings: 'admin', users: 'admin', billing: 'admin' };
+const PAGE_PERM = { dashboard: 'dashboard', calendar: 'calendar_view', bookings: 'bookings_view', cash: ['revenue', 'payments'], monthly: 'leases', docs: 'docs', rooms: 'admin', guests: 'guests', settings: 'admin', users: 'admin', billing: 'admin' };
+const canPage = (u, k) => [].concat(PAGE_PERM[k] || 'admin').some((p) => can(u, p)); // หลายสิทธิ์ = มีข้อใดข้อหนึ่งก็เข้าได้
 const roleName = (u) => (u.role === 'owner' ? 'Admin (เจ้าของ)' : u.perms?.admin ? 'ผู้จัดการ (สิทธิ์เต็ม)' : 'Operator');
 
 function SubBanner({ t, st, page }) {
@@ -36,11 +37,11 @@ export default function OwnerLayout() {
   if (error && !ov) return <div className="wrap"><ErrorBox error={error} onRetry={reload} /></div>;
   if (!ov) return <Loading />;
   const t = ov.tenant, st = ov.status;
-  const menu = [['dashboard', 'ภาพรวม'], ['calendar', can(user, 'calendar_block') ? 'ปฏิทินห้อง (เปิด/ปิด)' : 'ปฏิทินห้องว่าง'], ['bookings', 'การจอง', ov.reviewCount], ['monthly', 'รายเดือน', ov.leaseLate], ['docs', 'ใบเสร็จ / เอกสาร'], ['rooms', 'ห้องพักและราคา'], ['guests', 'ข้อมูลแขก'], ['settings', 'ตั้งค่าระบบจอง'], ['users', 'ผู้ใช้งาน / Operator'], ['billing', 'แพ็กเกจและการชำระเงิน']]
-    .filter((n) => can(user, PAGE_PERM[n[0]]));
+  const menu = [['dashboard', 'ภาพรวม'], ['calendar', can(user, 'calendar_block') ? 'ปฏิทินห้อง (เปิด/ปิด)' : 'ปฏิทินห้องว่าง'], ['bookings', 'การจอง', ov.reviewCount], ['monthly', 'รายเดือน', ov.leaseLate], ['cash', 'สรุปเงินรายวัน'], ['docs', 'ใบเสร็จ / เอกสาร'], ['rooms', 'ห้องพักและราคา'], ['guests', 'ข้อมูลแขก'], ['settings', 'ตั้งค่าระบบจอง'], ['users', 'ผู้ใช้งาน / Operator'], ['billing', 'แพ็กเกจและการชำระเงิน']]
+    .filter((n) => canPage(user, n[0]));
   let page = loc.pathname.split('/')[2] || 'dashboard';
   if (!loc.pathname.split('/')[2] && !can(user, 'dashboard') && menu[0]) page = menu[0][0];
-  const allowed = can(user, PAGE_PERM[page] || 'admin');
+  const allowed = canPage(user, page);
   const locked = !st.canUse && page !== 'billing';
 
   let body;

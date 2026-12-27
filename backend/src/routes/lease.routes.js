@@ -4,7 +4,7 @@ import { Router } from 'express';
 import { randomInt } from 'node:crypto';
 import { prisma } from '../db.js';
 import { ah, bad, notFound, str, int } from '../lib/http.js';
-import { today, addDays, isDate, isMonth, monthShift, nightsList, th, money } from '../lib/dates.js';
+import { today, hhmm, addDays, isDate, isMonth, monthShift, nightsList, th, money } from '../lib/dates.js';
 import { PM, can } from '../lib/constants.js';
 import { settingsOf, payOf } from '../lib/defaults.js';
 import { requirePerm } from '../middleware/auth.js';
@@ -174,7 +174,7 @@ r.post('/', admin, ah(async (req, res) => {
       if (hit.length) throw bad(`ห้อง ${z.number} ปล่อยเช่าตั้งแต่ ${th(start)} ไม่ได้: ${hit.slice(0, 3).join(' · ')}${hit.length > 3 ? ` และอีก ${hit.length - 3} รายการ` : ''} · ย้ายหรือยกเลิกรายการเหล่านี้ก่อน`);
       return tx.lease.create({ data: {
         ...base, tenantId: t.id, code: 'RM' + randomInt(100000, 1000000), createdAt: t0,
-        deposit: { amount, status: paid ? 'held' : 'none', ...(paid ? { collect: { at: d.old ? start : t0, method, by: req.user.name || '', ...(slip.ref ? { slip: slip.ref } : {}) } } : {}) },
+        deposit: { amount, status: paid ? 'held' : 'none', ...(paid ? { collect: { at: d.old ? start : t0, ...(d.old ? {} : { time: hhmm(new Date()) }), method, by: req.user.name || '', ...(slip.ref ? { slip: slip.ref } : {}) } } : {}) },
         hist: histAdd({}, req.user, `${own.length ? `ผู้เช่าเดิม ลงรายวันไว้ที่ ${own.map((b) => b.code).join(', ')} · ` : ''}ทำสัญญาเช่าห้อง ${z.number} เริ่ม ${th(start)} ค่าเช่า ${money(rent)}/เดือน${amount ? ` · เงินประกัน ${money(amount)}${paid ? ` รับแล้ว (${PM[method]})` : ' ยังไม่ได้รับ'}` : ''}`),
         ...(first ? { bills: { create: [{ ...first, tenantId: t.id, pays: [], docs: [], createdAt: t0 }] } } : {}),
         ...(photos.length ? { photos: { create: photos.map((p) => ({ ...p, by: req.user.name || '' })) } } : {}),
@@ -242,7 +242,7 @@ r.post('/:id/deposit', admin, ah(async (req, res) => {
   active(l);
   if (l.deposit.status !== 'none' || !l.deposit.amount) throw bad(l.deposit.amount ? 'รับเงินประกันไปแล้ว' : 'สัญญานี้ไม่มีเงินประกัน');
   const method = methodOf(d.method), slip = await slipOf(req, d.slip);
-  await note(prisma, l, req, `รับเงินประกัน ${money(l.deposit.amount)} (${PM[method]})`, { deposit: { ...l.deposit, status: 'held', collect: { at: today(), method, by: req.user.name || '', ...(slip.ref ? { slip: slip.ref } : {}) } } });
+  await note(prisma, l, req, `รับเงินประกัน ${money(l.deposit.amount)} (${PM[method]})`, { deposit: { ...l.deposit, status: 'held', collect: { at: today(), time: hhmm(new Date()), method, by: req.user.name || '', ...(slip.ref ? { slip: slip.ref } : {}) } } });
   res.json({ message: 'บันทึกรับเงินประกันแล้ว', lease: await detail(req, l.id) });
 }));
 
@@ -313,7 +313,7 @@ r.post('/:id/settle', admin, ah(async (req, res) => {
     await prisma.$transaction(async (tx) => {
       const done = await tx.lease.updateMany({ where: { id: l.id, status: 'active' }, data: {
         status: 'ended', out, hist: histAdd(l, req.user, text),
-        deposit: { ...l.deposit, status: held ? 'settled' : l.deposit.status, settle: { at: t0, by: req.user.name || '', held, credit: plan.credit, used: plan.used, refund: plan.refund, owe: plan.owe, method, ...(slip.ref ? { slip: slip.ref } : {}) } },
+        deposit: { ...l.deposit, status: held ? 'settled' : l.deposit.status, settle: { at: t0, time: hhmm(new Date()), by: req.user.name || '', held, credit: plan.credit, used: plan.used, refund: plan.refund, owe: plan.owe, method, ...(slip.ref ? { slip: slip.ref } : {}) } },
       } });
       if (!done.count) throw bad('สัญญานี้ถูกปิดไปแล้ว');
       const useOf = (id) => plan.use.find((u) => u[0] === id)?.[1] || 0;
@@ -387,7 +387,7 @@ r.post('/bills/:bid/pay', requirePerm('payments'), ah(async (req, res) => {
   if (!(n > 0 && n <= left)) throw bad(`ใส่จำนวนเงิน 1 – ${money(left)}`);
   const slip = await slipOf(req, d.slip);
   try {
-    await changed(prisma.leaseBill.updateMany({ where: { id: b.id, paid: b.paid, total: b.total }, data: { paid: b.paid + n, pays: [...b.pays, payRec(n, method, 'counter', slip.ref)] } }));
+    await changed(prisma.leaseBill.updateMany({ where: { id: b.id, paid: b.paid, total: b.total }, data: { paid: b.paid + n, pays: [...b.pays, { ...payRec(n, method, 'counter', slip.ref), by: req.user.name || '' }] } }));
   } catch (x) { await slip.undo(); throw x; }
   await note(prisma, l, req, `รับเงินบิล ${mTxt(b.month)} ${money(n)} (${PM[method]})${n < left ? ` · เหลือ ${money(left - n)}` : ' · ครบแล้ว'}`);
   const nb = { ...b, paid: b.paid + n }, m = await notifyLease(prisma, req.tenant, { ...l, bills: l.bills.map((x) => (x.id === b.id ? nb : x)) }, 'paid', { bill: nb, amount: n });

@@ -100,13 +100,15 @@ export function sellerOf(tenant) {
     taxId: inv.taxId, branch: inv.branch || 'สำนักงานใหญ่', slug: tenant.slug, logo: inv.logo || s.logo || null, // แสดงโลโก้เดียว: ตราใบเสร็จก่อน
   };
 }
+// รายการชำระในใบเสร็จ: ไม่ส่งสลิปและชื่อพนักงาน · คืนเงินทั้งรายการแล้ว (0 บาท) ไม่แสดง
+const docPays = (pays) => pays.filter((p) => p.amount).map(({ slip, by, time, back, ...p }) => p); // eslint-disable-line no-unused-vars
 // l = สัญญาเช่า { code, name, phone, room: { number, type } } · booking.lease = ใบเสร็จของห้องรายเดือน (DocSheet แสดงรายการตาม lease.items)
 export function leaseDocView(tenant, l, b, doc) {
   return {
     doc: { ...doc, title: docTitle(doc.type, doc.vat) }, seller: sellerOf(tenant),
     booking: {
       code: l.code, name: l.name, phone: l.phone, rooms: l.room.number, cancelled: false, items: [], extras: [], discount: null,
-      total: b.total, paid: b.paid, due: Math.max(0, b.total - b.paid), pays: b.pays.map(({ slip, ...p }) => p), // eslint-disable-line no-unused-vars
+      total: b.total, paid: b.paid, due: Math.max(0, b.total - b.paid), pays: docPays(b.pays),
       lease: { month: b.month, kind: b.kind, roomNo: l.room.number, items: b.items },
     },
   };
@@ -136,7 +138,7 @@ export function docViewOf(tenant, ctx, b, doc) {
     seller: sellerOf(tenant),
     booking: {
       code: b.code, name: b.name, phone: b.phone, checkin: b.checkin, checkout: b.checkout, nights, cancelled: b.status === 'cancelled',
-      ...sum, split: !!doc.items, rooms: docRooms(ctx, b, doc),
+      ...sum, pays: docPays(sum.pays), split: !!doc.items, rooms: docRooms(ctx, b, doc),
       items: b.items.filter(inDoc(doc)).map((i) => ({ typeName: typeName(ctx, i.typeId), roomNo: roomNo(ctx, i.roomId), total: i.total })),
       extras: (b.extras || []).filter((x) => !doc.items || doc.items.includes(extraRoom(b, x))).map((x) => ({ name: x.name, roomNo: b.items.length > 1 && x.room ? roomNo(ctx, b.items.find((i) => i.id === x.room)?.roomId) : '', price: x.price, per: x.per, qty: x.qty, amount: x.amount })),
     },

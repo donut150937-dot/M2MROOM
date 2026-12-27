@@ -2,7 +2,7 @@
 import { today, hhmm, diffDays, money, money2 } from '../lib/dates.js';
 import { uid } from '../lib/ids.js';
 import { roomNo, typeName } from './inventory.js';
-import { slipUrl, paysOut, keyDepOut, otaFilesOut } from './slips.js';
+import { slipUrl, paysOut, histUrls, keyDepOut, otaFilesOut } from './slips.js';
 import { extrasSum, extraRoom } from './extras.js';
 
 // ---------- เงินประกัน (มีได้หลายรายการ คิดต่อห้อง หรือต่อการจอง) ----------
@@ -65,7 +65,7 @@ export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' 
 export const balanceDue = (b) => (b.status === 'cancelled' ? 0 : Math.max(0, b.total - paidSum(b)));
 // items = id ของรายการห้องที่จ่ายให้ (ว่าง = จ่ายรวมทั้งการจอง)
 export function payRec(amount, method, kind = 'counter', slip = null, items = null) {
-  return { id: uid('y'), kind, amount, method, at: today(), ...(slip ? { slip } : {}), ...(items?.length ? { items } : {}) };
+  return { id: uid('y'), kind, amount, method, at: today(), time: hhmm(new Date()), ...(slip ? { slip } : {}), ...(items?.length ? { items } : {}) };
 }
 
 // ข้อมูล OTA จากฟอร์ม · คืน { ota } หรือ { err }
@@ -205,6 +205,8 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
   };
   if (guest) {
     out.token = b.token;
+    // ลูกค้าไม่ต้องรู้ชื่อพนักงานที่รับ/คืนเงิน
+    for (const k of ['collect', 'refund']) if (out.keyDep?.[k]) { const { by, time, ...rest } = out.keyDep[k]; out.keyDep = { ...out.keyDep, [k]: rest }; } // eslint-disable-line no-unused-vars
     if (out.keyDep?.refundAcc) out.keyDep = { ...out.keyDep, refundAcc: maskAcc(out.keyDep.refundAcc) }; // ลูกค้าเห็นเลขบัญชีแค่ 4 ตัวท้าย
     delete out.source;
     if (full) {
@@ -217,7 +219,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
     const sh = roomShares(b);
     out.items = items.map((it, k) => ({ ...it, net: sh[k].net, ext: sh[k].ext, due: sh[k].due })); // ยอดสุทธิ (รวมรายการเสริม) / ค้างของแต่ละห้อง (แยกบิล · รับชำระรายห้อง)
     Object.assign(out, {
-      note: b.note, slip: slipUrl(b.slip), pays: paysOut(b.pays), hist: b.hist, notify: b.notify, taxReq: b.taxReq, docs: b.docs,
+      note: b.note, slip: slipUrl(b.slip), pays: paysOut(b.pays), hist: histUrls(b.hist), notify: b.notify, taxReq: b.taxReq, docs: b.docs,
       idType: b.idType, idcard: b.idcard, idname: b.idname, nation: b.nation,
     });
   }
