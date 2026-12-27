@@ -31,4 +31,4 @@ const TM = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', '�
 export function th(s) { if (!s) return '-'; const d = parse(s); return d.getDate() + ' ' + TM[d.getMonth()] + ' ' + (d.getFullYear() + 543); }
 export function money(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH'); }
 // ยอดที่อาจมีเศษสตางค์ (เช่น รวม VAT) · เต็มบาทไม่แสดงทศนิยม
-export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return '฿' + v.toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }
+export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }

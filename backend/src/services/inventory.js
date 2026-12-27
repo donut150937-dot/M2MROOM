@@ -61,6 +61,9 @@ export const isWeekend = (date) => { const w = parse(date).getDay(); return w ==
 export const basePriceOn = (x, date) => (x.weekendPrice && isWeekend(date) ? x.weekendPrice : x.price);
 export function priceOn(ctx, x, date) { const o = (ctx.prices[x.id] || {})[date]; return o != null ? o : basePriceOn(x, date); }
 export function priceRange(ctx, x, ci, co) { return nightsList(ci, co).reduce((a, d) => a + priceOn(ctx, x, d), 0); }
+// ราคาก่อนลด: คืนที่ตั้งราคาพิเศษต่ำกว่าราคาปกติ = ราคาปกติของคืนนั้น · ราคาพิเศษที่สูงกว่า (เทศกาล) ไม่ใช่ส่วนลด
+export const fullOn = (ctx, x, date) => Math.max(basePriceOn(x, date), priceOn(ctx, x, date));
+export const fullRange = (ctx, x, ci, co) => nightsList(ci, co).reduce((a, d) => a + fullOn(ctx, x, d), 0);
 export const isBlocked = (ctx, typeId, date) => ctx.blocks.has(typeId + '|' + date);
 // ห้องนี้ถูกปิดรายห้องในคืนนั้นหรือไม่ · หมายเหตุการปิด
 // leaseOn = มีผู้เช่ารายเดือน

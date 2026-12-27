@@ -53,6 +53,24 @@ export async function storeSlip(db, tenantId, slip) {
   return { ref, undo };
 }
 
+// หลักฐานราคาจาก OTA (ภาพหน้ารายละเอียดราคา) แยกจากสลิป: Booking.ota.files = [{ id, ref, at, by }] · เห็นเฉพาะหลังบ้าน (มียอดที่ที่พักได้รับจริง)
+export const OTA_FILE_MAX = 4;
+export async function storeOtaFiles(db, tenantId, list, by, at) {
+  const out = [];
+  const undo = () => dropOtaFiles(db, tenantId, out);
+  try {
+    for (const v of list) {
+      if (!isData(v)) throw bad('หลักฐานราคาต้องเป็นรูปภาพ JPG / PNG');
+      const ref = await store(db, tenantId, v);
+      if (!ref.startsWith(REF)) throw bad('หลักฐานราคาต้องเป็นรูปภาพ JPG / PNG');
+      out.push({ id: ref.slice(REF.length + 2, REF.length + 14), ref, at, by: String(by || '').slice(0, 120) });
+    }
+  } catch (e) { await undo(); throw e; }
+  return { files: out, undo };
+}
+export const dropOtaFiles = (db, tenantId, files) => (files?.length ? db.photo.deleteMany({ where: { tenantId, id: { in: files.map((f) => f.ref.slice(REF.length)) } } }).catch(() => {}) : null);
+export const otaFilesOut = (ota) => (ota?.files || []).map((f) => ({ id: f.id, src: slipUrl(f.ref), at: f.at, by: f.by }));
+
 // ตอนส่งออก: photo:<id> → URL รูป (data URL เดิมที่ยังไม่ย้ายใช้ได้ตามปกติ)
 export const slipUrl = (v) => (typeof v === 'string' && v.startsWith(REF) ? `${config.apiUrl}/api/public/photos/${v.slice(REF.length)}` : v);
 export const paysOut = (pays) => (pays || []).map((p) => (p?.slip ? { ...p, slip: slipUrl(p.slip) } : p));

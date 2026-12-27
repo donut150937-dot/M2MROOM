@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { Prisma } from '@prisma/client';
 import { prisma, jsonPath } from '../db.js';
 import { ah, bad, notFound, forbidden, str, int, HttpError } from '../lib/http.js';
-import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, lateWindow, bookDay } from '../lib/dates.js';
+import { today, addDays, diffDays, isDate, isMonth, monthShift, th, money, money2, lateWindow, bookDay } from '../lib/dates.js';
 import { settingsOf, mergeDeep, COLORS, payOf, LATE_OPTIONS, GUEST_ID_MODES } from '../lib/defaults.js';
 import { bookingCode, bookingToken } from '../lib/ids.js';
 import { BK, PM, PERMS, ROLE_PRESETS, FULL_PERMS, isFull, ROOM_TYPES_OF_PROPERTY, can } from '../lib/constants.js';
@@ -12,7 +12,7 @@ import { authenticate, requireRole, requirePerm, loadTenant, publicUser } from '
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, allPlans } from '../services/pricing.js';
 import { loadCtx, roomsOf, rc, freeRooms, availOn, isBlocked, roomClosed, roomShut, otaOn, leaseOn, roomClosedNote, priceOn, priceRange, bookedOn, roomNo, typeName, isWeekend, heldRoomIds } from '../services/inventory.js';
-import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares, withoutRooms, kdFor, feeOf, receivedOf, otaInput, otaPay, otaTxt, splitBy } from '../services/bookings.js';
+import { serializeBooking, newKeyDep, kdCalc, kdLabel, calcDiscount, discText, refundAccOf, refundAccErr, payRec, balanceDue, onlineKd, histAdd, idCheck, needRefund, guestName, paidSum, keptPaid, saleOf, isSale, roomShares, withoutRooms, kdFor, feeOf, receivedOf, otaInput, otaPay, otaTxt, splitBy, r2 } from '../services/bookings.js';
 import { cleanI18n, siteName } from '../lib/i18n.js';
 import { cleanCatalog, adminExtras, extrasAt, extrasSum, extrasTxt } from '../services/extras.js';
 import { notifyGuest, channelsText, emailReady, lineOffered } from '../services/notify.js';
@@ -22,6 +22,7 @@ import { isImageDataUrl } from './public.routes.js';
 import { issueDocument, docView, docViewOf, leaseDocView, docTitle, peekDocNo, editedDoc, docItems, docRooms, docTotal, retotal, retotalDocs } from '../services/documents.js';
 import { signOf, mySign, setSign, signsFor } from '../services/signs.js';
 import { savePhoto, deletePhotos, PHOTO_MAX } from '../services/photos.js';
+import { storeOtaFiles, dropOtaFiles, otaFilesOut, OTA_FILE_MAX } from '../services/slips.js';
 import { parseIdPhoto, addIdPhotos, countIdPhotos, listIdPhotos, ID_PHOTO_MAX } from '../services/idphotos.js';
 import { syncOta, syncRooms, otaBoard, newOtaKey, exportUrl, cleanIcalUrl, fetchEvents, classify, takenOf, takenBookings, CHANNELS } from '../services/ota.js';
 import { mergeLineSettings, maskLine, testWith, lineCallbackUrl, isFriend } from '../services/lineSettings.js';
@@ -60,7 +61,7 @@ r.get('/overview', ah(async (req, res) => {
 }));
 
 // สรุปการจองผ่าน OTA: n การจอง · gross ลูกค้าจ่าย · fee ค่าบริการที่หัก · wait ยังไม่ได้ใส่ยอดที่ได้รับจริง
-const otaSum = (list) => { const l = list.filter((b) => b.ota); return { n: l.length, gross: l.reduce((a, b) => a + b.ota.gross, 0), fee: l.reduce((a, b) => a + feeOf(b), 0), wait: l.filter((b) => b.ota.net == null).length }; };
+const otaSum = (list) => { const l = list.filter((b) => b.ota); return { n: l.length, gross: l.reduce((a, b) => a + b.ota.gross, 0), fee: r2(l.reduce((a, b) => a + feeOf(b), 0)), wait: l.filter((b) => b.ota.net == null).length }; };
 
 // บิลห้องรายเดือนที่เกี่ยวกับช่วงตั้งแต่วันที่ from: เดือนของบิล หรือวันที่รับเงิน อยู่ในช่วงนั้น (บิลเก่าที่เพิ่งจ่าย)
 const leaseBills = (tenantId, from) => prisma.leaseBill.findMany({ where: { tenantId, month: { gte: monthShift(from.slice(0, 7), -12) }, lease: { status: { not: 'cancelled' } } }, include: { lease: { select: { code: true, name: true, room: { select: { number: true } } } } }, omit: { docs: true } });
@@ -115,12 +116,12 @@ r.get('/dashboard', requireActive, requirePerm('dashboard'), ah(async (req, res)
     const inM = sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === m); // รวมยกเลิกแบบไม่คืนเงิน (เงินที่เก็บไว้)
     out.revenue = {
       month: m,
-      total: inM.reduce((a, b) => a + saleOf(b), 0), ota: otaSum(inM),
+      total: r2(inM.reduce((a, b) => a + saleOf(b), 0)), ota: otaSum(inM),
       bookings: inM.length,
       roomNights: inM.filter((b) => paidSt.includes(b.status)).reduce((a, b) => a + b.items.length * diffDays(b.checkin, b.checkout), 0),
       pending: sales.filter((b) => ['pending_payment', 'paid_review'].includes(b.status) && b.checkin.slice(0, 7) === m).reduce((a, b) => a + b.total, 0),
       lease: leaseSum(bills, (x) => x === m, (x) => x.startsWith(m)),
-      series: months.map((x) => ({ month: x, lease: leaseSum(bills, (y) => y === x, () => false).billed, total: sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => a + saleOf(b), 0) })),
+      series: months.map((x) => ({ month: x, lease: leaseSum(bills, (y) => y === x, () => false).billed, total: sales.filter((b) => isSale(b) && b.checkin.slice(0, 7) === x).reduce((a, b) => r2(a + saleOf(b)), 0) })),
     };
   }
   res.json(out);
@@ -314,23 +315,23 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
     const k = day + '|' + b.id;
     let x = rec.get(k);
     if (!x) rec.set(k, x = { day, code: b.code, name: b.name, phone: b.phone, status: b.status, noRefund: !!b.noRefund, checkin: b.checkin, checkout: b.checkout, source: b.source, via: b.ota?.channel || '', rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', '), room: 0, roomBy: {}, kd: 0, kdBy: '' });
-    if (kind === 'room') { x.room += amt; x.roomBy[method] = (x.roomBy[method] || 0) + amt; } else { x.kd += amt; x.kdBy = method; }
+    if (kind === 'room') { x.room = r2(x.room + amt); x.roomBy[method] = r2((x.roomBy[method] || 0) + amt); } else { x.kd += amt; x.kdBy = method; }
   };
   for (const b of all) {
     const row = rows[keyOf(b.checkin)];
     if (row && isSale(b)) { // ยกเลิกแบบไม่คืนเงิน: นับเงินที่เก็บไว้เป็นรายได้ (ไม่นับคืนเข้าพัก)
-      row.bookings++; row.revenue += saleOf(b); row.fee += feeOf(b); sold.push(b);
+      row.bookings++; row.revenue = r2(row.revenue + saleOf(b)); row.fee = r2(row.fee + feeOf(b)); sold.push(b);
       if (paidSt.includes(b.status)) row.roomNights += b.items.length * diffDays(b.checkin, b.checkout);
       details.push({ ...serializeBooking(ctx, b), ...(keptPaid(b) ? { total: paidSum(b), due: 0 } : {}), sale: saleOf(b), rooms: b.items.map((i) => roomNo(ctx, i.roomId)).join(', ') });
     }
     if (row && pendSt.includes(b.status)) row.pending += b.total;
     if (b.status === 'cancelled' && !b.noRefund) continue; // ยกเลิกแล้ว ไม่นับเป็นเงินที่รับ (ยกเว้นยกเลิกแบบไม่คืนเงิน)
-    for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; const amt = receivedOf(b, p); if (pr) pr.received += amt; addRec(b, p.at, 'room', amt, p.via ? 'ผ่าน ' + p.via : p.method); }
+    for (const p of b.pays || []) { const pr = rows[keyOf(p.at)]; const amt = receivedOf(b, p); if (pr) pr.received = r2(pr.received + amt); addRec(b, p.at, 'room', amt, p.via ? 'ผ่าน ' + p.via : p.method); }
     const c = b.keyDep?.collect, kr = c && b.keyDep.amount > 0 && rows[keyOf(c.at)];
-    if (kr) { kr.received += +b.keyDep.amount || 0; kr.kd += +b.keyDep.amount || 0; addRec(b, c.at, 'kd', +b.keyDep.amount || 0, c.method); }
+    if (kr) { kr.received = r2(kr.received + (+b.keyDep.amount || 0)); kr.kd += +b.keyDep.amount || 0; addRec(b, c.at, 'kd', +b.keyDep.amount || 0, c.method); }
   }
   const list = keys.map((k) => rows[k]);
-  const sum = (f) => list.reduce((a, x) => a + x[f], 0);
+  const sum = (f) => r2(list.reduce((a, x) => a + x[f], 0));
   res.json({
     view, month: m, year: y, today: d, rows: list, lease,
     totals: { bookings: sum('bookings'), roomNights: sum('roomNights'), revenue: sum('revenue'), pending: sum('pending'), received: sum('received'), kd: sum('kd'), fee: sum('fee'), ota: otaSum(sold) },
@@ -361,6 +362,7 @@ async function detail(req, b) {
   out.lineLink = { on: lineOffered(ts.notify), can: canLink(b), url: linkUrl(req.tenant.slug, b), names: Object.fromEntries(['th', 'en', 'zh'].map((l) => [l, siteName(req.tenant, ts, l)])) }; // ลิงก์ให้ลูกค้าเชื่อม LINE
   out.guestId = settingsOf(req.tenant).guestId; // บัตรผู้เข้าพักตอนเช็คอิน: required / optional / off
   out.otaChannels = CHANNELS;
+  out.otaFileMax = OTA_FILE_MAX;
   out.extraMenu = ts.extras; // เมนูรายการเสริม (Admin เลือกเพิ่มให้ลูกค้า)
   // เปลี่ยนห้อง/หมวด (Admin): ห้องว่างของแต่ละหมวด + ราคาช่วงที่เหลือ (ใช้คิดส่วนต่าง)
   const from = moveFrom(b);
@@ -416,12 +418,12 @@ r.post('/bookings/:id/op', requireActive, ah(async (req, res) => {
       if (onlineKd(b) && b.keyDep.status === 'none') keyDep = { ...b.keyDep, status: 'held', collect: { method: 'transfer', at: today(), online: true } };
     }
     const kept = pays.reduce((a, p) => a + p.amount, 0);
-    const keptNet = Math.max(0, kept - feeOf({ ...b, status: 'cancelled' }));
+    const keptNet = Math.max(0, r2(kept - feeOf({ ...b, status: 'cancelled' })));
     if (kept <= 0) throw bad('การจองนี้ยังไม่มีเงินที่ชำระแล้ว · ใช้ "ยกเลิกการจอง" ตามปกติ');
     Object.assign(data, { status: 'cancelled', noRefund: true, cancelReason: reason || 'ลูกค้ายกเลิก · ไม่คืนเงินตามเงื่อนไข', holdUntil: null, pays, keyDep });
     const kdHeld = keyDep?.status === 'held' && keyDep.amount > 0;
     ev = 'cancelled';
-    msg = `ยกเลิกแบบไม่คืนเงิน · เก็บเงินที่ชำระแล้ว ${money(keptNet)} เป็นรายได้` + (kdHeld ? ` · ${keyDep.label} ${money(keyDep.amount)} รอบันทึกคืน/ไม่คืน` : '') + (reason ? ` · เหตุผล: ${reason}` : '');
+    msg = `ยกเลิกแบบไม่คืนเงิน · เก็บเงินที่ชำระแล้ว ${money2(keptNet)} เป็นรายได้` + (kdHeld ? ` · ${keyDep.label} ${money(keyDep.amount)} รอบันทึกคืน/ไม่คืน` : '') + (reason ? ` · เหตุผล: ${reason}` : '');
   } else {
     Object.assign(data, { status: 'cancelled', cancelReason: reason || 'ยกเลิกโดยที่พัก', holdUntil: null });
     // เช็คเอาท์ไปแล้ว ไม่ต้องแจ้งลูกค้า · ยอดที่ชำระถือว่าคืนทั้งหมด (แสดงเป็น 0 ไม่นับในยอดสรุป)
@@ -654,6 +656,7 @@ r.post('/bookings/:id/ota-pay', requireActive, requirePerm('bookings_manage'), a
   if (!['confirmed', 'checked_in', 'checked_out'].includes(b.status) && !kept) throw bad(`แก้ยอด OTA ไม่ได้ในสถานะ "${BK[b.status]}"`);
   const { ota = null, err } = off ? {} : otaInput(d, CHANNELS);
   if (err) throw bad(err);
+  if (ota && old?.files?.length) ota.files = old.files; // หลักฐานราคาที่แนบไว้
   if (off && !old) throw bad('การจองนี้ไม่ได้มาจาก OTA');
   if (kept && (off || !old || ota.gross !== old.gross || ota.mode !== old.mode || ota.channel !== old.channel)) throw bad('การจองที่ยกเลิกแล้ว แก้ได้เฉพาะยอดที่ที่พักได้รับและเลขที่จอง');
   if (ota && old && ['channel', 'ref', 'mode', 'gross', 'net'].every((k) => ota[k] === old[k])) throw bad('ไม่มีการเปลี่ยนแปลง');
@@ -685,8 +688,27 @@ r.post('/bookings/:id/ota-pay', requireActive, requirePerm('bookings_manage'), a
     ...(reprice ? items.map((i) => prisma.bookingItem.update({ where: { id: i.id }, data: { total: i.total } })) : []),
     prisma.booking.update({ where: { id: b.id }, data: { ota: ota || Prisma.DbNull, total, pays, docs, hist, ...(reprice && b.discount ? { discount: Prisma.DbNull } : {}) } }),
   ]);
+  if (off) await dropOtaFiles(prisma, req.tenant.id, old.files);
   const upd = await getBooking(req);
   res.json({ message: msg + (balanceDue(upd) ? ` · ค้างชำระ ${money(balanceDue(upd))}` : '') + (fixed ? ` · ปรับใบเสร็จ ${fixed} ฉบับ` : ''), booking: await detail(req, upd) });
+}));
+
+// หลักฐานราคาจาก OTA (ภาพหน้ารายละเอียดราคา) · เพิ่ม = พนักงานที่จัดการการจอง · ลบ = Admin
+r.post('/bookings/:id/ota-files', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req);
+  if (!b.ota) throw bad('การจองนี้ไม่ได้มาจาก OTA');
+  if ((b.ota.files?.length || 0) >= OTA_FILE_MAX) throw bad(`แนบหลักฐานราคาได้ไม่เกิน ${OTA_FILE_MAX} รูป`);
+  const { files, undo } = await storeOtaFiles(prisma, req.tenant.id, [req.body?.photo], req.user.name, today());
+  let upd;
+  try { upd = await save(b, { ota: { ...b.ota, files: [...(b.ota.files || []), ...files] }, hist: histAdd(b, req.user, `แนบหลักฐานราคา ${b.ota.channel}`) }); } catch (e) { await undo(); throw e; }
+  res.json({ message: 'แนบหลักฐานราคาแล้ว', booking: await detail(req, upd) });
+}));
+r.delete('/bookings/:id/ota-files/:fid', requireActive, requirePerm('bookings_manage'), admin, ah(async (req, res) => {
+  const b = await getBooking(req), hit = (b.ota?.files || []).filter((f) => f.id === req.params.fid);
+  if (!hit.length) throw notFound('ไม่พบหลักฐานราคา');
+  const upd = await save(b, { ota: { ...b.ota, files: b.ota.files.filter((f) => !hit.includes(f)) }, hist: histAdd(b, req.user, `ลบหลักฐานราคา ${b.ota.channel}`) });
+  await dropOtaFiles(prisma, req.tenant.id, hit);
+  res.json({ message: 'ลบหลักฐานราคาแล้ว', booking: await detail(req, upd) });
 }));
 
 // ประวัติ: ยอดของแต่ละบิลที่ปรับ เช่น "RC6912-0001 ฿3,000 → ฿4,500"
@@ -1122,6 +1144,8 @@ r.put('/bookings/:id/docs/:no', requireActive, requirePerm('docs'), ah(async (re
   res.json({ message: `แก้ไขเอกสาร ${old.no} แล้ว`, booking: await detail(req, upd) });
 }));
 
+// หลักฐานราคาของ OTA ที่พิมพ์ต่อท้ายใบเสร็จได้ (หลังบ้านเท่านั้น)
+const otaProof = (b) => (b.ota ? { channel: b.ota.channel, ref: b.ota.ref, mode: b.ota.mode, gross: b.ota.gross, net: b.ota.net, fee: feeOf(b), files: otaFilesOut(b.ota) } : null);
 // เอกสารทั้งหมดของที่พัก ตามวันที่ออก · view=day&d= · view=month&m= · view=all (สำหรับดาวน์โหลดรวมเป็น PDF)
 r.get('/docs', requireActive, ah(async (req, res) => {
   if (!can(req.user, 'docs') && !can(req.user, 'bookings_view')) throw forbidden();
@@ -1137,7 +1161,7 @@ r.get('/docs', requireActive, ah(async (req, res) => {
     loadCtx(prisma, req.tenant.id),
     seeRent ? prisma.leaseBill.findMany({ where: { tenantId: req.tenant.id, paid: { gt: 0 } }, include: { lease: { select: { code: true, name: true, phone: true, room: { select: { number: true } } } } } }) : [],
   ]);
-  const list = [...bills.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: 'rent-' + b.id, noRefund: false, ...leaseDocView(req.tenant, b.lease, b, x) }))), ...rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, noRefund: !!b.noRefund, ...docViewOf(req.tenant, ctx, b, x) })))]
+  const list = [...bills.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: 'rent-' + b.id, noRefund: false, ...leaseDocView(req.tenant, b.lease, b, x) }))), ...rows.flatMap((b) => b.docs.filter(hit).map((x) => ({ bookingId: b.id, noRefund: !!b.noRefund, ...docViewOf(req.tenant, ctx, b, x), ota: otaProof(b) })))]
     .sort((a, b) => (a.doc.at === b.doc.at ? a.doc.no.localeCompare(b.doc.no) : a.doc.at.localeCompare(b.doc.at)));
   res.json({ view, d, m, today: today(), list, signs: await signsFor(prisma, req.tenant.id, list) });
 }));
@@ -1147,7 +1171,7 @@ r.get('/bookings/:id/docs/:no', requireActive, ah(async (req, res) => {
   const b = await getBooking(req);
   const view = docView(req.tenant, await loadCtx(prisma, req.tenant.id), b, req.params.no);
   if (!view) throw notFound('ไม่พบเอกสาร');
-  res.json(await withSigns(req, view));
+  res.json({ ...(await withSigns(req, view)), ota: otaProof(b) });
 }));
 
 r.post('/bookings/:id/docs/:no/send', requireActive, requirePerm('docs'), ah(async (req, res) => {
@@ -1205,6 +1229,8 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   // จองมาจาก OTA { channel, ref, mode, gross, net }: ค่าห้องรวม = ยอดที่ลูกค้าจ่ายใน OTA (แบ่งตามราคาห้อง) ไม่ใช้ราคาในระบบ
   const oi = d.otaPay ? otaInput(d.otaPay, CHANNELS) : {}, ob = oi.ota || null;
   if (oi.err) throw bad(oi.err);
+  const proofs = ob && Array.isArray(d.otaFiles) ? d.otaFiles.filter(Boolean) : [];
+  if (proofs.length > OTA_FILE_MAX) throw bad(`แนบหลักฐานราคาได้ไม่เกิน ${OTA_FILE_MAX} รูป`);
   if (ob && !can(req.user, 'admin')) throw forbidden('ใส่ยอดจาก OTA ได้เฉพาะ Admin');
   if (ob && d.discount?.type) throw bad('การจองจาก OTA ใส่ส่วนลดไม่ได้ · ใส่ยอดที่ลูกค้าจ่ายจริงแทน');
   if (ob) splitBy(ob.gross, items.map((i) => i.total)).forEach((v, k) => { items[k].total = v; });
@@ -1226,8 +1252,10 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
   if (acc) { const e = refundAccErr(acc); if (e) throw bad(e); keyDep = { ...keyDep, refundAcc: acc }; }
   if (kdTake) keyDep = { ...keyDep, mode: 'online', status: 'held', collect: { method: pm, at: today(), ...(slip && !paid ? { slip } : {}) } }; // mode online = รวมในยอดชำระตอนจอง
   const base = total + (kdTake ? keyDep.amount : 0), recv = paid + (kdTake ? keyDep.amount : 0);
-  const histText = (oe ? `บันทึกการจองจาก ${ol.channel} (${th(oe.start)} – ${th(oe.end)})` : 'สร้างการจองหน้าเคาน์เตอร์') + (ob ? ` · ${otaTxt(ob)}` : '') + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras, rooms.length > 1 && ((id) => rooms[items.findIndex((i) => i.id === id)]?.number))}` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
+  const histText = (oe ? `บันทึกการจองจาก ${ol.channel} (${th(oe.start)} – ${th(oe.end)})` : 'สร้างการจองหน้าเคาน์เตอร์') + (ob ? ` · ${otaTxt(ob)}` : '') + (proofs.length ? ` · แนบหลักฐานราคา ${proofs.length} รูป` : '') + (discount ? ` · ส่วนลด ${money(discount.amount)} (${discText(discount)})` : '') + (extras.length ? ` · รายการเสริม: ${extrasTxt(extras, rooms.length > 1 && ((id) => rooms[items.findIndex((i) => i.id === id)]?.number))}` : '') + (recv ? ` · รับ ${money(recv)} (${Math.round((recv / base) * 100)}%${kdTake ? ` ของค่าห้อง+${keyDep.label}` : ''})` : ' · ยังไม่รับชำระ') + (kdTake ? ` = ${keyDep.label} ${money(keyDep.amount)} + ค่าห้อง ${money(paid)}` : '');
   let code; do { code = bookingCode(); } while (await prisma.booking.findUnique({ where: { tenantId_code: { tenantId: t.id, code } } }));
+  const proof = await storeOtaFiles(prisma, t.id, proofs, req.user.name, today());
+  if (proof.files.length) ob.files = proof.files;
   const b = await prisma.booking.create({
     data: {
       tenantId: t.id, code, token: bookingToken(), checkin: ci, checkout: co, guests: Math.max(1, int(d.guests, 1)), name, phone,
@@ -1237,7 +1265,7 @@ r.post('/bookings', requireActive, requirePerm('bookings_manage'), ah(async (req
       createdAt: today(), items: { create: items },
     },
     include: { items: true },
-  });
+  }).catch(async (e) => { await proof.undo(); throw e; });
   if (oe) await prisma.otaLink.update({ where: { id: ol.id }, data: { taken: [...ol.taken.filter((x) => x !== takenOf(ol, oe) && x.end >= addDays(today(), -60)), { uid: oe.uid, start: oe.start, end: oe.end, bookingId: b.id }] } });
   res.status(201).json({ message: `สร้างการจอง ${b.code} แล้ว` + (recv ? ` · รับ ${money(recv)}` : '') + (kdTake ? ` (รวม${keyDep.label} ${money(keyDep.amount)})` : ''), id: b.id });
 }));

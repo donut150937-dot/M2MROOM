@@ -22,14 +22,14 @@ export function IdPhotoAdd({ onAdd, left, label = '+ เพิ่มรูปบ
 }
 
 // รูปย่อ: items = [{key, src}] · onOpen(src) · onDel(key) (ไม่ส่ง = ลบไม่ได้)
-export function IdThumbs({ items, onOpen, onDel, disabled }) {
+export function IdThumbs({ items, onOpen, onDel, disabled, name = 'รูปบัตร' }) {
   if (!items.length) return null;
   return (
     <div className="idthumbs">
       {items.map((x, k) => (
         <span key={x.key} className="idthumb">
-          <button type="button" className="btn ghost" onClick={() => onOpen(x.src)} aria-label={'ขยายรูปบัตร ' + (k + 1)}><img src={x.src} alt={'รูปบัตร ' + (k + 1)} /></button>
-          {onDel && <button type="button" className="btn ghost sm idx" disabled={disabled} onClick={() => onDel(x.key)} aria-label={'ลบรูปบัตร ' + (k + 1)}>×</button>}
+          <button type="button" className="btn ghost" onClick={() => onOpen(x.src)} aria-label={`ขยาย${name} ${k + 1}`}><img src={x.src} alt={`${name} ${k + 1}`} /></button>
+          {onDel && <button type="button" className="btn ghost sm idx" disabled={disabled} onClick={() => onDel(x.key)} aria-label={`ลบ${name} ${k + 1}`}>×</button>}
         </span>
       ))}
     </div>

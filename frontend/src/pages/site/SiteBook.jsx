@@ -13,6 +13,7 @@ import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineSt
 
 let releaseTimer = null, keepHold = false;
 import { th, thShort, money, wd, parse, kdBreak } from '../../i18n/format.js';
+import { Was, CutTag } from '../../components/PriceCut.jsx';
 import { BookingTerms } from '../../components/BookingTerms.jsx';
 import { curLang, t, tx } from '../../i18n/index.js';
 
@@ -266,15 +267,16 @@ export default function SiteBook() {
           <KV k={t('เช็คอิน')}>{th(ci)} · <b>{site.lateNight?.date === ci ? t('เข้าพักได้ทันที') : t('ตั้งแต่ {0} น.', [s.checkin])}</b></KV><KV k={t('เช็คเอาท์')}>{th(co)} · <b>{tx('ก่อน {0} น.', [s.checkout])}</b></KV><KV k={t('ผู้เข้าพัก')}>{tx('{0} ท่าน', [g])}</KV>
           {quote.lines.map((l) => (
             <div key={l.roomId} style={{ border: '1px solid var(--line2)', borderRadius: 10, padding: '10px 12px' }}>
-              <div className="row between"><b>{tx('ห้อง {0}', [l.number])}</b><span>{money(l.total)}</span></div>
+              <div className="row between"><b>{tx('ห้อง {0}', [l.number])}</b><span><CutTag full={l.full} now={l.total} /> <Was full={l.full} now={l.total} /> {money(l.total)}</span></div>
               <div className="row between"><span className="muted sm">{tx('{0} · {1} ท่าน', [l.typeName, l.capacity])}</span>{quote.lines.length > 1 && <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: 0 }} onClick={() => removeRoom(l.roomId)}>{t('เอาออก')}</button>}</div>
               <details><summary className="muted sm" style={{ cursor: 'pointer' }}>{t('ราคาแต่ละคืน')}</summary>
-                {l.nightly.map((n) => <div key={n.date} className="row between sm" style={{ padding: '2px 0' }}><span>{wd(parse(n.date).getDay())} {thShort(n.date)}</span><span>{money(n.price)}</span></div>)}
+                {l.nightly.map((n) => <div key={n.date} className="row between sm" style={{ padding: '2px 0' }}><span>{wd(parse(n.date).getDay())} {thShort(n.date)}</span><span><Was full={n.full} now={n.price} /> {money(n.price)}</span></div>)}
               </details>
             </div>
           ))}
           {picked.map((x) => <KV key={x.id} k={<>+ {x.name}{x.qty > 1 && ' × ' + x.qty}{many && <span className="muted sm" style={{ display: 'block' }}>{quote.lines.filter((l) => x.rooms[l.roomId]).map((l) => t('ห้อง {0}', [l.number]) + (x.rooms[l.roomId] > 1 ? ' × ' + x.rooms[l.roomId] : '')).join(', ')}</span>}</>}>{money(x.amount)}</KV>)}
           {quote.capacity < g && <div className="banner" style={{ background: '#FBE7C2', color: '#5b3a00', margin: 0, fontSize: 14 }}>{tx('ห้องที่เลือกรองรับ {0} ท่าน (คุณระบุ {1} ท่าน) {2}', [quote.capacity, g, <Link to={back}>{t('เพิ่มห้อง')}</Link>])}</div>}
+          {quote.saved > 0 && <><KV k={t('ราคาปกติ')}><s className="was">{money(quote.total + quote.saved)}</s></KV><KV k={t('ส่วนลด')}><b className="cuttxt">-{money(quote.saved)}</b></KV></>}
           <div className="kv" style={{ fontSize: 19, fontWeight: 700 }}><span>{t('ยอดรวม')}</span><span>{money(quote.total)}</span></div>
           {kd.online > 0 && <KV k={t('{0} (ได้คืน)', [kd.label])}>{money(kd.online)}</KV>}
           {(s.depositPct < 100 || kd.online > 0) && <><KV k={t('ชำระตอนนี้')}><b>{money(quote.payNow)}</b></KV>{quote.payAtHotel > 0 && <KV k={t('ชำระที่ที่พัก')}>{money(quote.payAtHotel)}</KV>}</>}

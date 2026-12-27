@@ -1,8 +1,8 @@
 // ตรรกะของการจอง: เงินประกัน การชำระเงิน ประวัติ และรูปแบบข้อมูลที่ส่งให้หน้าเว็บ
-import { today, hhmm, diffDays, money } from '../lib/dates.js';
+import { today, hhmm, diffDays, money, money2 } from '../lib/dates.js';
 import { uid } from '../lib/ids.js';
 import { roomNo, typeName } from './inventory.js';
-import { slipUrl, paysOut, keyDepOut } from './slips.js';
+import { slipUrl, paysOut, keyDepOut, otaFilesOut } from './slips.js';
 import { extrasSum, extraRoom } from './extras.js';
 
 // ---------- เงินประกัน (มีได้หลายรายการ คิดต่อห้อง หรือต่อการจอง) ----------
@@ -52,11 +52,13 @@ export const paidSum = (b) => (b.pays || []).reduce((a, p) => a + p.amount, 0);
 // ยอดขายของการจอง: ยืนยัน/เข้าพัก/เช็คเอาท์ = ยอดรวม · ยกเลิกไม่คืนเงิน = เงินที่ชำระแล้ว (เก็บไว้) · อื่น ๆ = 0
 export const SALE_ST = ['confirmed', 'checked_in', 'checked_out'];
 // จองผ่าน OTA: ค่าบริการที่ OTA หักไว้ = ลูกค้าจ่าย − ที่พักได้รับจริง (ยังไม่รู้ยอดที่ได้รับ = 0) · รายได้หักส่วนนี้ออก แต่ใบเสร็จและยอดของลูกค้าเป็นยอดเต็ม
-export const feeOf = (b) => (!b.ota || b.ota.net == null || (b.status === 'cancelled' && b.ota.mode === 'hotel') ? 0 : Math.max(0, b.ota.gross - b.ota.net));
+// ยอดที่ได้รับจาก OTA มีเศษสตางค์ได้ → ปัดผลรวมที่ 2 ตำแหน่ง
+export const r2 = (n) => Math.round(n * 100) / 100;
+export const feeOf = (b) => (!b.ota || b.ota.net == null || (b.status === 'cancelled' && b.ota.mode === 'hotel') ? 0 : Math.max(0, r2(b.ota.gross - b.ota.net)));
 // เงินที่เข้าที่พักจริงของรายการชำระ: ลูกค้าจ่ายผ่าน OTA = ยอดที่ได้รับจาก OTA (ยังไม่รู้ = 0)
 export const receivedOf = (b, p) => (p.kind === 'ota' ? b.ota?.net ?? 0 : +p.amount || 0);
-export const keptPaid = (b) => (b.status === 'cancelled' && b.noRefund ? Math.max(0, paidSum(b) - feeOf(b)) : 0);
-export const saleOf = (b) => (SALE_ST.includes(b.status) ? b.total - feeOf(b) : keptPaid(b));
+export const keptPaid = (b) => (b.status === 'cancelled' && b.noRefund ? Math.max(0, r2(paidSum(b) - feeOf(b))) : 0);
+export const saleOf = (b) => (SALE_ST.includes(b.status) ? r2(b.total - feeOf(b)) : keptPaid(b));
 export const isSale = (b) => SALE_ST.includes(b.status) || keptPaid(b) > 0;
 // เงินประกันที่ยังไม่ได้เก็บ (การจองที่ยังไม่เช็คอิน) — นับเป็นยอดค้างจ่ายรวมกับค่าห้อง
 export const kdDue = (b) => (b.keyDep?.amount > 0 && b.keyDep.status === 'none' && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) ? b.keyDep.amount : 0);
@@ -69,7 +71,7 @@ export function payRec(amount, method, kind = 'counter', slip = null, items = nu
 // ข้อมูล OTA จากฟอร์ม · คืน { ota } หรือ { err }
 export function otaInput(d, channels) {
   const x = d || {}, num = (v) => (v === '' || v === null || v === undefined ? null : Math.round(Number(v)));
-  const ota = { channel: String(x.channel || ''), ref: String(x.ref || '').trim().slice(0, 40), mode: x.mode === 'hotel' ? 'hotel' : 'prepaid', gross: num(x.gross), net: num(x.net) };
+  const ota = { channel: String(x.channel || ''), ref: String(x.ref || '').trim().slice(0, 40), mode: x.mode === 'hotel' ? 'hotel' : 'prepaid', gross: num(x.gross), net: x.net === '' || x.net == null ? null : r2(Number(x.net)) };
   if (!channels.includes(ota.channel)) return { err: 'เลือกช่องทาง OTA' };
   if (!(ota.gross > 0 && ota.gross <= 1e7)) return { err: `กรอกยอดที่ลูกค้าจ่ายใน ${ota.channel}` };
   if (ota.net !== null && !(ota.net >= 0)) return { err: 'ยอดที่ที่พักได้รับไม่ถูกต้อง' };
@@ -77,7 +79,7 @@ export function otaInput(d, channels) {
   return { ota };
 }
 export const otaPay = (ota) => ({ ...payRec(ota.gross, 'ota', 'ota'), via: ota.channel });
-export const otaTxt = (o) => `${o.channel}${o.ref ? ' ' + o.ref : ''} · ลูกค้าจ่าย ${money(o.gross)} (${o.mode === 'hotel' ? 'จ่ายที่ที่พัก' : 'จ่ายผ่าน ' + o.channel}) · ที่พักได้รับ ${o.net === null ? 'ยังไม่ระบุ' : money(o.net)}`;
+export const otaTxt = (o) => `${o.channel}${o.ref ? ' ' + o.ref : ''} · ลูกค้าจ่าย ${money(o.gross)} (${o.mode === 'hotel' ? 'จ่ายที่ที่พัก' : 'จ่ายผ่าน ' + o.channel}) · ที่พักได้รับ ${o.net === null ? 'ยังไม่ระบุ' : money2(o.net)}`;
 
 // ---------- ยอดของแต่ละห้อง (ใช้แยกบิล) ----------
 // แบ่งจำนวนเต็มตามน้ำหนัก ผลรวมตรงเป๊ะ (เศษให้รายการที่เศษมากสุดก่อน)
@@ -196,7 +198,7 @@ export function serializeBooking(ctx, b, { full = false, guest = false } = {}) {
       ...(b.keyDep.refund?.slip ? { refund: { ...b.keyDep.refund, slip: undefined, hasSlip: true } } : {}),
     },
     kdDue: kdDue(b), dueAll: balanceDue(b) + kdDue(b), // ค้างจ่ายทั้งหมด = ค่าห้อง + เงินประกันที่ยังไม่เก็บ
-    ota: b.ota && !guest ? { ...b.ota, fee: feeOf(b) } : null, // ลูกค้าไม่เห็นยอดที่ที่พักได้รับ
+    ota: b.ota && !guest ? { ...b.ota, fee: feeOf(b), files: full ? otaFilesOut(b.ota) : undefined, nFiles: b.ota.files?.length || 0 } : null, // ลูกค้าไม่เห็นยอดที่ที่พักได้รับ
     needRefund: needRefund(b), items, hasSlip: !!b.slip,
     earlyOut: (b.hist || []).find((h) => h.early)?.early || null, // เช็คเอาท์ก่อนเวลา: วันออกเดิม
     lateIn: !!b.createdAt && b.createdAt > b.checkin, // จองหลังเที่ยงคืน (จองคืนของเมื่อวาน) → เข้าพักได้ทันที

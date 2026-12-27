@@ -9,6 +9,8 @@ import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, Field, Radios, SlipInput, Check } from '../../components/ui.jsx';
 import ExtraForm, { extraAmt, extraCalc } from '../../components/ExtraForm.jsx';
 import { OtaPayFields, EMPTY_OTA, otaBody } from '../../components/OtaPay.jsx';
+import { ProofAdd, PROOF_MAX } from '../../components/OtaProof.jsx';
+import { IdThumbs } from '../../components/IdPhotos.jsx';
 import { RefundAccFields, EMPTY_ACC } from '../../components/RefundAcc.jsx';
 import { addDays, diffDays, todayIso, money, floorTxt, kdBreak, th } from '../../utils/format.js';
 
@@ -35,6 +37,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
   const [menu, setMenu] = useState([]), [exs, setExs] = useState([]), [exOpen, setExOpen] = useState(false); // รายการเสริม (Admin)
   const [sel, setSel] = useState([]);
   const [ob, setOb] = useState({ ...EMPTY_OTA, channel: isAdmin && preset ? preset.channel : '' }), [chs, setChs] = useState([]); // จองมาจาก OTA (Admin): ยอดที่ลูกค้าจ่าย / ที่พักได้รับ
+  const [proofs, setProofs] = useState([]), [zoom, setZoom] = useState(null); // หลักฐานราคาจาก OTA (แยกจากสลิป)
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? e.target.value : e });
 
@@ -77,9 +80,10 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
   const submit = async (e) => {
     e.preventDefault();
     if (recv > 0 && f.pm === 'transfer' && !f.slip && !(await confirm('ยังไม่ได้แนบสลิปการโอน — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ที่แท็บการชำระเงิน)', { ok: 'สร้างการจองต่อ' }))) return;
+    if (ob.channel && !proofs.length && !(await confirm(`ยังไม่ได้แนบหลักฐานราคาจาก ${ob.channel} — สร้างการจองต่อเลยไหม?\n(แนบภายหลังได้ในหน้าการจอง)`, { ok: 'สร้างการจองต่อ' }))) return;
     setBusy(true);
     try {
-      const r = await ownerApi.createBooking({ ...f, ota, otaPay: otaBody(ob), roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, extras: exOn, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
+      const r = await ownerApi.createBooking({ ...f, ota, otaPay: otaBody(ob), otaFiles: ob.channel ? proofs : [], roomIds: sel, paid, kdPay: kdGet, discount: discAmt ? { type: disc.type, value: dv } : null, extras: exOn, refundAcc: kdAmt > 0 && (acc.bank || acc.no || acc.name) ? acc : null, slip: recv > 0 && f.pm === 'transfer' ? f.slip : null });
       toast(r.message); onCreated(r.id);
     } catch (x) { toast(x.message, true); } finally { setBusy(false); }
   };
@@ -116,6 +120,9 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
         {isAdmin && chs.length > 0 && <div className="box">
           <b>จองมาจากเว็บจอง (OTA) ?</b>
           <OtaPayFields value={ob} channels={chs} onChange={(v) => { if (v.channel && !ob.channel) { setDep({ mode: 'pct', pct: 0, amt: '' }); setDisc({ type: '', value: '' }); } setOb(v); }} />
+          {ob.channel && <div className="stack-sm"><div className="row between"><span className="lbl">หลักฐานราคาจาก {ob.channel} (แยกจากสลิป · ลูกค้าไม่เห็น)</span>{!proofs.length && <span className="pill st-ending">ยังไม่ได้แนบ</span>}</div>
+            <IdThumbs name="หลักฐานราคา" items={proofs.map((src, k) => ({ key: k, src }))} onOpen={setZoom} onDel={(k) => setProofs(proofs.filter((_, i) => i !== k))} />
+            <ProofAdd left={PROOF_MAX - proofs.length} onAdd={(v) => setProofs((o) => [...o, ...v].slice(0, PROOF_MAX))} /></div>}
         </div>}
 
         <div className="box">
@@ -168,6 +175,7 @@ export default function WalkInModal({ onClose, onCreated, preset }) {
         </div>
         <button className="btn" disabled={busy || !sel.length}>สร้างการจอง {sel.length ? sel.length + ' ห้อง' : ''}{recv > 0 ? ` · รับ ${money(recv)}` : ''}</button>
       </form>
+      {zoom && <Modal title={'หลักฐานราคาจาก ' + ob.channel} onClose={() => setZoom(null)}><img src={zoom} alt="หลักฐานราคา" style={{ width: '100%', maxHeight: '75vh', objectFit: 'contain' }} /></Modal>}
     </Modal>
   );
 }

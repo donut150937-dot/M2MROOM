@@ -15,7 +15,7 @@ export function thMonth(m) { const [y, mm] = m.split('-').map(Number); return TM
 export function hhmm(v) { const d = new Date(v); return z(d.getHours()) + ':' + z(d.getMinutes()); }
 export function money(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH'); }
 // ยอดที่อาจมีเศษสตางค์ (เช่น รวม VAT) · เต็มบาทไม่แสดงทศนิยม
-export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return '฿' + v.toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }
+export function money2(n) { const v = Math.round((Number(n) || 0) * 100) / 100; return (v < 0 ? '-฿' : '฿') + Math.abs(v).toLocaleString('th-TH', Number.isInteger(v) ? {} : { minimumFractionDigits: 2 }); }
 
 export const BK = { pending_payment: 'รอชำระเงิน', paid_review: 'รอตรวจสลิป', confirmed: 'ยืนยันแล้ว', checked_in: 'เข้าพักอยู่', checked_out: 'เช็คเอาท์แล้ว', cancelled: 'ยกเลิก' };
 export const PY = { pending: 'รอตรวจ', approved: 'อนุมัติแล้ว', rejected: 'ปฏิเสธ' };

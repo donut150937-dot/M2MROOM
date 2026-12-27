@@ -236,7 +236,7 @@ export function PriceTab({ typeId, month, onNav, setEdit, types }) {
         </div>
         <div className="stack" style={{ flex: '1 1 320px', minWidth: 0, maxWidth: '100%' }}>
           <form className="card stack-sm" onSubmit={(e) => { e.preventDefault(); apply(sel, price, () => { setSel([]); setPrice(''); }); }}>
-            <h3>ตั้งราคาวันที่เลือก</h3><p className="muted sm">คลิกวันในปฏิทินเพื่อเลือก (เลือกได้หลายวัน)</p>
+            <h3>ตั้งราคาวันที่เลือก</h3><p className="muted sm">คลิกวันในปฏิทินเพื่อเลือก (เลือกได้หลายวัน) · ตั้งต่ำกว่าราคาปกติ = เว็บจองแสดงราคาปกติขีดฆ่าและบอกลูกค้าว่าลดกี่ %</p>
             <div className="row" style={{ gap: 6 }}>
               <button type="button" className="btn sec sm" onClick={() => pick('weekend')}>เลือก ศ.–ส. ทั้งเดือน</button>
               <button type="button" className="btn sec sm" onClick={() => pick('all')}>ทั้งเดือน</button>

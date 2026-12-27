@@ -6,6 +6,7 @@ import { photoUrl } from '../../api/client.js';
 import { Field, Select, Modal } from '../../components/ui.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
 import { addDays, money, th, thShort, floorTxt, todayIso } from '../../i18n/format.js';
+import { Was, CutTag } from '../../components/PriceCut.jsx';
 import { curLang, t, tx } from '../../i18n/index.js';
 
 function Gallery({ type, onClose }) {
@@ -66,10 +67,10 @@ export default function SiteHome() {
   const toggle = (id) => setCart((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
   const picked = cart.map((id) => {
-    for (const t of site.roomTypes) { const z = byType[t.id]?.rooms.find((r) => r.id === id); if (z) return { z, t, total: byType[t.id].total }; }
+    for (const t of site.roomTypes) { const z = byType[t.id]?.rooms.find((r) => r.id === id); if (z) return { z, t, total: byType[t.id].total, full: byType[t.id].full }; }
     return null;
   }).filter(Boolean);
-  const cap = picked.reduce((a, p) => a + p.t.capacity, 0), tot = picked.reduce((a, p) => a + p.total, 0);
+  const cap = picked.reduce((a, p) => a + p.t.capacity, 0), tot = picked.reduce((a, p) => a + p.total, 0), full = picked.reduce((a, p) => a + p.full, 0);
 
   return (
     <>
@@ -106,13 +107,14 @@ export default function SiteHome() {
                   {!searched || !a ? (
                     <div className="row between">
                       <div><span className="muted sm">{t('เริ่มต้น')}</span> <b style={{ fontSize: 22 }}>{money(Math.min(x.price, x.weekendPrice || x.price))}</b><span className="muted">{t(' / คืน')}</span>
+                        {x.now && <div className="cutline"><span>{t('คืนนี้')}</span> <Was full={x.now.full} now={x.now.price} /> <b>{money(x.now.price)}</b> <CutTag full={x.now.full} now={x.now.price} /></div>}
                         {x.weekendPrice && <div className="muted sm">{tx('ศ.–ส. {0} · ราคาอาจต่างกันตามวัน', [money(x.weekendPrice)])}</div>}</div>
                       <button className="btn sec" onClick={() => document.getElementById('search')?.scrollIntoView({ behavior: 'smooth' })}>{t('เลือกวันที่เพื่อดูห้องว่าง')}</button>
                     </div>
                   ) : (
                     <>
                       <div className="row between">
-                        <div><span className="muted sm">{t('เฉลี่ย')}</span> <b style={{ fontSize: 22 }}>{money(a.avg)}</b><span className="muted">{t(' / คืน')}</span> <span className="muted sm">{tx('· {0} คืน {1} ต่อห้อง', [avail.nights, money(a.total)])}</span></div>
+                        <div><span className="muted sm">{t('เฉลี่ย')}</span> <Was full={Math.round(a.full / avail.nights)} now={a.avg} /> <b style={{ fontSize: 22 }}>{money(a.avg)}</b><span className="muted">{t(' / คืน')}</span> <CutTag full={a.full} now={a.total} /> <span className="muted sm">{tx('· {0} คืน {1} ต่อห้อง', [avail.nights, money(a.total)])}</span>{a.full > a.total && <div className="sm cuttxt">{t('ประหยัด {0} ต่อห้อง', [money(a.full - a.total)])}</div>}</div>
                         <span className="sm" style={{ fontWeight: 600, color: free ? (free <= 2 ? '#A35A00' : 'var(--brand)') : 'var(--danger)' }}>{free ? t('ว่าง {0} จาก {1} ห้อง', [free, a.rooms.length]) : t('เต็มทุกห้องในช่วงนี้')}</span>
                       </div>
                       <div>
@@ -136,7 +138,7 @@ export default function SiteHome() {
         <div className="cartbar"><div className="wrap row between">
           <div><b>{tx('เลือก {0} ห้อง:', [picked.length])}</b> {picked.map((p) => p.z.number).join(', ')} <span className="muted">{tx('· {0} คืน', [avail.nights])}</span>
             <div className="sm" style={{ color: cap < g ? '#A35A00' : 'var(--muted)' }}>{cap < g ? t('รองรับ {0} ท่าน — เลือกห้องเพิ่มให้พอสำหรับ {1} ท่าน', [cap, g]) : t('รองรับได้ {0} ท่าน', [cap])}</div></div>
-          <div className="row"><b style={{ fontSize: 20 }}>{money(tot)}</b><button className="btn ghost sm" onClick={() => setCart([])}>{t('ล้าง')}</button>
+          <div className="row"><Was full={full} now={tot} /><b style={{ fontSize: 20 }}>{money(tot)}</b><CutTag full={full} now={tot} /><button className="btn ghost sm" onClick={() => setCart([])}>{t('ล้าง')}</button>
             <button className="btn" onClick={() => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${cart.join(',')}`)}>{tx('จอง {0} ห้อง', [picked.length])}</button></div>
         </div></div>
       )}

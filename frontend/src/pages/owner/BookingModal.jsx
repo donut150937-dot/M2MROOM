@@ -5,7 +5,8 @@ import { useLoad } from '../../utils/useLoad.js';
 import { useAuth, can } from '../../context/AuthContext.jsx';
 import { useToast, useConfirm } from '../../context/ToastContext.jsx';
 import { Modal, KV, Field, Select, Radios, Check, BkPill, Loading, ErrorBox, Countdown, LineProfile, SlipInput } from '../../components/ui.jsx';
-import { th, money, hhmm, payWay, PM, KD, floorTxt, kdBreak, kdRooms, thaiIdOk, discText, dueBreak, addDays } from '../../utils/format.js';
+import { ProofAdd } from '../../components/OtaProof.jsx';
+import { th, money, money2, hhmm, payWay, PM, KD, floorTxt, kdBreak, kdRooms, thaiIdOk, discText, dueBreak, addDays } from '../../utils/format.js';
 import { RefundAccFields, EMPTY_ACC, accText } from '../../components/RefundAcc.jsx';
 import { copyText } from '../../components/ui.jsx';
 import { IdPhotoAdd, IdThumbs } from '../../components/IdPhotos.jsx';
@@ -206,7 +207,7 @@ function RoomsBox({ b, busy, run }) {
 }
 
 // จองมาจาก OTA: ลูกค้าจ่าย / ค่าบริการ / ที่พักได้รับ · Admin ใส่หรือแก้ทีหลังได้ แม้เช็คเอาท์แล้ว
-function OtaBox({ b, busy, run }) {
+function OtaBox({ b, busy, run, onView }) {
   const { user } = useAuth();
   const confirm = useConfirm();
   const [o, setO] = useState(null);
@@ -220,10 +221,10 @@ function OtaBox({ b, busy, run }) {
     const total = (x.gross === b.ota?.gross ? rooms : x.gross + (b.ota ? Math.max(0, rooms - b.ota.gross) : 0)) + b.extrasTotal;
     const own = (b.pays || []).filter((p) => p.kind !== 'ota').reduce((a, p) => a + p.amount, 0);
     const dup = x.mode === 'prepaid' && !kept ? Math.max(0, Math.min(own, own + x.gross - total)) : 0;
-    if (!(await confirm(`บันทึกยอด ${x.channel} ของ ${b.code}?\nลูกค้าจ่าย ${money(x.gross)} · ที่พักได้รับ ${x.net == null ? 'ยังไม่ระบุ' : money(x.net)}${total !== b.total ? `\nยอดรวม ${money(b.total)} → ${money(total)}${docs}` : ''}${dup ? `\nเคยบันทึกรับชำระไว้ ${money(own)} ซ้ำกับที่จ่ายผ่าน ${x.channel} จะตัดออก ${money(dup)}` : ''}`, { ok: 'บันทึกยอด' }))) return;
+    if (!(await confirm(`บันทึกยอด ${x.channel} ของ ${b.code}?\nลูกค้าจ่าย ${money(x.gross)} · ที่พักได้รับ ${x.net == null ? 'ยังไม่ระบุ' : money2(x.net)}${total !== b.total ? `\nยอดรวม ${money(b.total)} → ${money(total)}${docs}` : ''}${dup ? `\nเคยบันทึกรับชำระไว้ ${money(own)} ซ้ำกับที่จ่ายผ่าน ${x.channel} จะตัดออก ${money(dup)}` : ''}`, { ok: 'บันทึกยอด' }))) return;
     if (await run(() => ownerApi.otaPay(b.id, { ...x, replace: dup > 0 }))) setO(null);
   };
-  const off = async () => { if (await confirm(`การจอง ${b.code} ไม่ได้มาจาก ${b.ota.channel}?\nเอายอด ${b.ota.channel} ออก${b.ota.mode === 'prepaid' ? ` · ${money(b.ota.gross)} จะกลับเป็นยอดค้างชำระ` : ''}`, { danger: true, ok: 'เอาออก' }) && await run(() => ownerApi.otaPay(b.id, { channel: '' }))) setO(null); };
+  const off = async () => { if (await confirm(`การจอง ${b.code} ไม่ได้มาจาก ${b.ota.channel}?\nเอายอด ${b.ota.channel} ออก${b.ota.mode === 'prepaid' ? ` · ${money(b.ota.gross)} จะกลับเป็นยอดค้างชำระ` : ''}${b.ota.files.length ? `\nรูปหลักฐานราคาที่แนบไว้ ${b.ota.files.length} รูปจะถูกลบถาวร` : ''}`, { danger: true, ok: 'เอาออก' }) && await run(() => ownerApi.otaPay(b.id, { channel: '' }))) setO(null); };
   if (o) return (
     <form className="box" onSubmit={save}>
       <div className="row between"><b>{b.ota ? 'แก้ยอด ' + b.ota.channel : 'จองมาจากเว็บจอง (OTA)'}</b><button type="button" className="btn ghost sm" onClick={() => setO(null)}>ปิด</button></div>
@@ -237,8 +238,13 @@ function OtaBox({ b, busy, run }) {
       <div className="row between"><b>จองผ่าน {b.ota.channel}{b.ota.ref && <span className="muted sm"> · {b.ota.ref}</span>}</b>{admin && <button type="button" className="btn sec sm" disabled={busy} onClick={() => setO({ ...b.ota, net: b.ota.net ?? '' })}>{b.ota.net == null ? 'ใส่ยอดที่ได้รับ' : 'แก้ยอด'}</button>}</div>
       <KV k={`ลูกค้าจ่าย · ${b.ota.mode === 'hotel' ? 'จ่ายที่ที่พัก' : 'จ่ายผ่าน ' + b.ota.channel + ' แล้ว'}`}>{money(b.ota.gross)}</KV>
       {b.ota.net == null ? <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ยังไม่ได้ใส่ยอดที่ที่พักได้รับจริง · รายได้นับยอดเต็มไปก่อน</span> : <>
-        <KV k={`ค่าบริการ ${b.ota.channel}`}>-{money(b.ota.gross - b.ota.net)}</KV>
-        <KV k="ที่พักได้รับจริง"><b>{money(b.ota.net)}</b></KV></>}
+        <KV k={`ค่าบริการ ${b.ota.channel}`}>-{money2(b.ota.fee)}</KV>
+        <KV k="ที่พักได้รับจริง"><b>{money2(b.ota.net)}</b></KV></>}
+      <div className="stack-sm"><div className="row between"><b className="sm">หลักฐานราคาจาก {b.ota.channel}{b.ota.files.length > 0 && ` (${b.ota.files.length})`}</b>{!b.ota.files.length && <span className="pill st-ending">ยังไม่ได้แนบ</span>}</div>
+        <IdThumbs name="หลักฐานราคา" items={b.ota.files.map((f) => ({ key: f.id, src: f.src }))} onOpen={(src) => onView({ src, title: 'หลักฐานราคาจาก ' + b.ota.channel })} disabled={busy}
+          onDel={can(user, 'bookings_manage') && can(user, 'admin') ? async (fid) => { if (await confirm('ลบหลักฐานราคารูปนี้?\nลบแล้วกู้คืนไม่ได้', { danger: true, ok: 'ลบ' })) run(() => ownerApi.delOtaFile(b.id, fid)); } : null} />
+        {can(user, 'bookings_manage') && <ProofAdd left={b.otaFileMax - b.ota.files.length} disabled={busy} onAdd={async (v) => { for (const p of v) if (!(await run(() => ownerApi.addOtaFile(b.id, p)))) break; }} />}
+        {b.ota.files.length > 0 && (b.docs || []).length > 0 && <span className="muted sm">พิมพ์คู่กับใบเสร็จได้: แท็บใบเสร็จ → เปิด/พิมพ์ → “พิมพ์พร้อมหลักฐาน {b.ota.channel}”</span>}</div>
       <span className="muted sm">ลูกค้าไม่เห็นข้อมูลนี้ · ใบเสร็จแสดงยอดเต็ม</span>
     </div>
   );
@@ -849,7 +855,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
         {manage && <LineLinkBox b={b} busy={busy} run={run} />}
         <RoomsBox key={(b.hist || []).length} b={b} busy={busy} run={run} />
         <ExtrasBox b={b} busy={busy} run={run} />
-        <OtaBox b={b} busy={busy} run={run} />
+        <OtaBox b={b} busy={busy} run={run} onView={setView} />
         {manage && ['pending_payment', 'paid_review', 'confirmed'].includes(b.status) && (mvd
           ? <DatesForm b={b} busy={busy} run={run} onClose={() => setMvd(false)} />
           : <button type="button" className="btn sec sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => { setMvd(true); setExt(false); }}>เลื่อนวันเข้าพัก / เปลี่ยนห้อง</button>)}

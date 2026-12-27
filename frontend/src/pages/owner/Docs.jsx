@@ -1,5 +1,5 @@
 // ใบเสร็จ / เอกสารทั้งหมด: ดูรายการตามวันที่ออก (รายวัน · รายเดือน · ทั้งหมด) และดาวน์โหลดรวมเป็นไฟล์ PDF (A4 หน้าละ 1 ฉบับ)
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { flushSync } from 'react-dom';
 import { ownerApi } from '../../api/endpoints.js';
@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext.jsx';
 import { Loading, ErrorBox, Icon } from '../../components/ui.jsx';
 import SignatureModal from '../../components/SignatureModal.jsx';
 import DocSheet from '../../components/DocSheet.jsx';
+import { OtaSheets } from '../../components/OtaProof.jsx';
 import { sheetsToPdf } from '../../utils/docsPdf.js';
 import { th, thMonth, money, todayIso, addDays, monthShift } from '../../utils/format.js';
 
@@ -25,15 +26,17 @@ export default function Docs() {
   const { data, error, reload } = useLoad(() => ownerApi.docs(q), [view, d, m]);
   const [pdf, setPdf] = useState(null); // { list, i, n } ระหว่างสร้างไฟล์
   const [sign, setSign] = useState(false);
+  const [proof, setProof] = useState(true); // รวมหลักฐานราคาจาก OTA ต่อท้ายใบเสร็จ
   const stage = useRef(null);
   const go = (p) => setSp({ v: view, ...(view === 'day' ? { d } : view === 'month' ? { m } : {}), ...p });
 
   const label = view === 'day' ? th(d) : view === 'month' ? thMonth(m) : 'ทั้งหมด';
   const file = `เอกสาร-${view === 'day' ? d : view === 'month' ? m : 'ทั้งหมด'}.pdf`;
+  const nProof = (data?.list || []).reduce((a, x) => a + (x.ota?.files.length || 0), 0); // จำนวนหน้าหลักฐาน
   const download = async () => {
     const list = data?.list || [];
     if (!list.length) return;
-    flushSync(() => setPdf({ list, i: 0, n: list.length })); // วาดแผ่นเอกสารทั้งหมดไว้นอกจอก่อน
+    flushSync(() => setPdf({ list, i: 0, n: list.length + (proof ? nProof : 0) })); // วาดแผ่นเอกสารทั้งหมดไว้นอกจอก่อน
     try {
       await imagesReady(stage.current);
       await sheetsToPdf([...stage.current.querySelectorAll('.docsheet')], file, (i, n) => setPdf((p) => p && { ...p, i, n }));
@@ -43,6 +46,7 @@ export default function Docs() {
 
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const list = data?.list || [];
+  const withProof = list.filter((x) => x.ota?.files.length), noProof = list.filter((x) => x.ota && !x.ota.files.length && !x.booking.cancelled);
   // ยอดรวมนับเหมือนรายได้: ใบที่ยังใช้อยู่ + เงินที่เก็บไว้จากการยกเลิกแบบไม่คืนเงิน · ยกเลิกแบบอื่นแยกแสดง ไม่นับ
   const add = (l, k) => l.reduce((a, x) => a + (x.booking[k] || 0), 0), off = list.filter((x) => x.booking.cancelled);
   const kept = off.filter((x) => x.noRefund && x.booking.paid > 0), gone = off.filter((x) => !kept.includes(x));
@@ -72,6 +76,10 @@ export default function Docs() {
         </div>
         {!data ? <Loading /> : !list.length ? <p className="muted">ยังไม่มีเอกสารที่ออกใน{view === 'all' ? 'ระบบ' : ' ' + label}</p> : <>
           <span className="muted sm">{label} · {list.length} ฉบับ · <b>ยอดรวม {money(sum)}</b>{kept.length > 0 && ` (รวมเงินที่ยกเลิกแล้วไม่คืน ${money(add(kept, 'paid'))})`}{gone.length > 0 && ` · ยกเลิก ${gone.length} ฉบับ ${money(add(gone, 'total'))} (ไม่นับในยอดรวม)`} · PDF ได้หน้าละ 1 ฉบับ เรียงตามวันที่และเลขที่</span>
+          {(withProof.length > 0 || noProof.length > 0) && <div className="row" style={{ gap: 12 }}>
+            {withProof.length > 0 && <label className="check"><input type="checkbox" checked={proof} onChange={(e) => setProof(e.target.checked)} />รวมหลักฐานราคาจาก OTA ใน PDF ({withProof.length} ใบเสร็จ · {nProof} หน้า)</label>}
+            {noProof.length > 0 && <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>ยังไม่ได้แนบหลักฐานราคา {noProof.length} ใบ: {noProof.map((x) => x.doc.no).join(', ')}</span>}
+          </div>}
           <div style={{ overflowX: 'auto' }}>
             <table className="tbl">
               <thead><tr><th>เลขที่</th><th>วันที่ออก</th><th>ประเภท</th><th>ลูกค้า / ผู้ซื้อ</th><th>การจอง</th><th className="r">ยอด</th><th /></tr></thead>
@@ -81,7 +89,7 @@ export default function Docs() {
                   <td>{th(x.doc.at)}</td>
                   <td className="sm">{x.doc.title}</td>
                   <td>{x.doc.buyer?.name || x.booking.name}</td>
-                  <td>{x.booking.code}{x.booking.lease && <div className="muted sm">รายเดือน · ห้อง {x.booking.lease.roomNo}</div>}{x.booking.split && <div className="muted sm">แยกบิล · ห้อง {x.booking.rooms}</div>}</td>
+                  <td>{x.booking.code}{x.booking.lease && <div className="muted sm">รายเดือน · ห้อง {x.booking.lease.roomNo}</div>}{x.ota && <div className="muted sm">{x.ota.channel} · {x.ota.files.length ? '✓ หลักฐานราคา' : 'ยังไม่แนบหลักฐาน'}</div>}{x.booking.split && <div className="muted sm">แยกบิล · ห้อง {x.booking.rooms}</div>}</td>
                   <td className="r">{x.booking.cancelled ? <s className="muted">{money(x.booking.total)}</s> : money(x.booking.total)}{kept.includes(x) && <div className="muted sm">เก็บไว้ {money(x.booking.paid)}</div>}</td>
                   <td><a className="btn sec sm" href={`/doc/${x.bookingId}/${encodeURIComponent(x.doc.no)}`} target="_blank" rel="noreferrer">เปิด</a></td>
                 </tr>
@@ -90,7 +98,7 @@ export default function Docs() {
           </div>
         </>}
       </div>
-      {pdf && <div className="pdfstage" ref={stage} aria-hidden="true">{pdf.list.map((x) => <DocSheet key={x.doc.no} view={x} signs={data.signs} pdf />)}</div>}
+      {pdf && <div className="pdfstage" ref={stage} aria-hidden="true">{pdf.list.map((x) => <Fragment key={x.doc.no}><DocSheet view={x} signs={data.signs} pdf />{proof && <OtaSheets view={x} />}</Fragment>)}</div>}
       {sign && <SignatureModal onClose={() => setSign(false)} />}
     </>
   );

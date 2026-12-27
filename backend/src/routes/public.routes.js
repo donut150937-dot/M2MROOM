@@ -8,7 +8,7 @@ import { bookingCode, bookingToken } from '../lib/ids.js';
 import { tenantStatus } from '../services/subscription.js';
 import { pricingOf, publicPricing } from '../services/pricing.js';
 import { syncOta, syncRooms, busyRanges, buildIcs } from '../services/ota.js';
-import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, holdRooms } from '../services/inventory.js';
+import { loadCtx, roomsOf, rc, guestFree, heldRoomIds, priceRange, priceOn, fullOn, fullRange, holdRooms } from '../services/inventory.js';
 import { kdCalc, kdLabel, newKeyDep, serializeBooking, refundAccOf, refundAccErr, guestName } from '../services/bookings.js';
 import { notifyGuest, channelsText, lineOffered, lineLoginReady } from '../services/notify.js';
 import { lineLoginUrl, readState, exchangeCode, signLineToken, verifyLineToken, callbackPage, openHold } from '../services/lineLogin.js';
@@ -182,11 +182,12 @@ r.get('/plans', ah(async (_req, res) => {
 
 r.get('/sites/:slug', ah(async (req, res) => {
   const t = req.site, s = req.siteSettings;
-  const ctx = await loadCtx(prisma, t.id, { from: today(), to: today() });
+  const d0 = bookDay(s.lateUntil), ctx = await loadCtx(prisma, t.id, { from: d0, to: addDays(d0, 1) });
   const roomTypes = ctx.roomTypes.filter((x) => x.active && rc(ctx, x) > 0).map((x) => localType(x, s, req.lang)).map((x) => ({
     id: x.id, name: x.name, price: x.price, weekendPrice: x.weekendPrice, capacity: x.capacity, size: x.size, desc: x.desc, photos: x.photos || [], roomCount: rc(ctx, x),
+    now: fullOn(ctx, x, d0) > priceOn(ctx, x, d0) ? { price: priceOn(ctx, x, d0), full: fullOn(ctx, x, d0) } : null, // คืนนี้ลดราคา (full = ราคาปกติ)
   }));
-  res.json({ id: t.id, slug: t.slug, name: siteName(t, s, req.lang), type: t.type, open: req.siteStatus.canUse, settings: publicSettings(req.loc, req.lang), roomTypes, today: bookDay(s.lateUntil), lateNight: lateWindow(s.lateUntil) });
+  res.json({ id: t.id, slug: t.slug, name: siteName(t, s, req.lang), type: t.type, open: req.siteStatus.canUse, settings: publicSettings(req.loc, req.lang), roomTypes, today: d0, lateNight: lateWindow(s.lateUntil) });
 }));
 
 // ลูกค้าเปิดลิงก์เชื่อม LINE: ใช้ได้ = สรุปการจองสั้น ๆ · ใช้แล้ว/ปิดแล้ว = บอกแค่สถานะ ไม่บอกข้อมูลการจอง
@@ -232,7 +233,7 @@ r.get('/sites/:slug/availability', ah(async (req, res) => {
     const free = new Set(guestFree(ctx, x, ci, co, holdKey).map((z) => z.id));
     const total = priceRange(ctx, x, ci, co);
     return {
-      id: x.id, total, avg: Math.round(total / n),
+      id: x.id, total, avg: Math.round(total / n), full: fullRange(ctx, x, ci, co), // full = ราคาปกติ (มากกว่า total = ลดราคา)
       // ห้องที่ลงขายใน OTA อยู่ท้ายรายการ: เว็บเราขายห้องอื่นก่อน ลดโอกาสจองซ้อน
       rooms: roomsOf(ctx, x.id, true).sort((a, b) => ctx.otaRooms.has(a.id) - ctx.otaRooms.has(b.id)).map((z) => ({ id: z.id, number: z.number, floor: z.floor, state: free.has(z.id) ? 'free' : held.has(z.id) ? 'held' : 'booked' })),
     };
@@ -266,7 +267,7 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
 
   const lines = rooms.map((z) => {
     const x = ctx.typeById.get(z.typeId);
-    return { roomId: z.id, number: z.number, typeName: localType(x, s, req.lang).name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d) })) };
+    return { roomId: z.id, number: z.number, typeName: localType(x, s, req.lang).name, capacity: x.capacity, total: priceRange(ctx, x, ci, co), full: fullRange(ctx, x, ci, co), nightly: nightsList(ci, co).map((d) => ({ date: d, price: priceOn(ctx, x, d), full: fullOn(ctx, x, d) })) };
   });
   const lb = labelTxt(s, req.lang), extras = extrasAt(guestMenu(s, picks), diffDays(ci, co)).map((x) => ({ ...x, name: lb(x.name), desc: x.desc && lb(x.desc) }));
   const extrasTotal = extrasSum(extras), total = lines.reduce((a, l) => a + l.total, 0) + extrasTotal;
@@ -274,7 +275,7 @@ r.post('/sites/:slug/holds', ah(async (req, res) => {
   const kd = kdCalc(req.loc, rooms.length);
   const kdOnline = s.keyDeposit.mode === 'online' ? kd.amount : 0;
   res.json({
-    until: hold.until, lines, total, roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep, extras, extrasTotal, extrasGone: extrasGone.map(lb),
+    until: hold.until, lines, total, saved: lines.reduce((a, l) => a + l.full - l.total, 0), roomDep, payNow: roomDep + kdOnline, payAtHotel: total - roomDep, extras, extrasTotal, extrasGone: extrasGone.map(lb),
     capacity: lines.reduce((a, l) => a + l.capacity, 0),
     keyDeposit: { amount: kd.amount, items: kd.items, label: tr(req.lang)(kdLabel(req.loc)), online: kdOnline },
   });

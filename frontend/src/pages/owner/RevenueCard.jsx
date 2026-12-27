@@ -6,7 +6,7 @@ import { ownerApi } from '../../api/endpoints.js';
 import { useLoad } from '../../utils/useLoad.js';
 import { useToast } from '../../context/ToastContext.jsx';
 import { Loading } from '../../components/ui.jsx';
-import { th, thShort, thMonth, money, monthShift, parse, TM, WD, BK, PM, srcTxt } from '../../utils/format.js';
+import { th, thShort, thMonth, money2 as money, monthShift, parse, TM, WD, BK, PM, srcTxt } from '../../utils/format.js';
 import { downloadCsv } from '../../utils/csv.js';
 
 const HEAD = ['จำนวนการจอง', 'ห้อง-คืน', 'ยอดจอง (ยืนยันแล้ว)', 'รับเงินจริง', 'ในนั้นเป็นเงินประกัน', 'รอชำระ/รอตรวจ', 'ค่าบริการ OTA (หักออกแล้ว)'];
