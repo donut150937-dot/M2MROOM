@@ -60,12 +60,22 @@ const ID_MAX = 4; // รูปบัตรต่อการจอง (ตรง
 
 function CheckinForm({ b, onDone, busy, onView }) {
   const { user } = useAuth();
-  const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash', idPhotos: [] });
+  const toast = useToast();
+  const [f, setF] = useState({ idType: 'thai', idcard: '', idname: b.name, nation: 'ไทย', payNow: b.due > 0, pm: 'cash', kdm: 'cash', kdSame: true, idPhotos: [] });
   const set = (k) => (e) => setF({ ...f, [k]: e?.target ? (e.target.type === 'checkbox' ? e.target.checked : e.target.value) : e });
   const idWarn = f.idType === 'thai' && f.idcard.replace(/\D/g, '').length === 13 && !thaiIdOk(f.idcard);
   const idMode = b.guestId || 'required'; // ตั้งค่าที่พัก: required / optional / off
+  // เงินประกันแบบโอนต้องแนบสลิป · โอนมาพร้อมค่าห้อง = ใช้สลิปค่าห้องใบเดียว
+  const kdTr = b.keyDep?.amount > 0 && b.keyDep.status === 'none' && f.kdm === 'transfer', roomTr = b.due > 0 && can(user, 'payments') && f.payNow && f.pm === 'transfer';
+  const same = kdTr && roomTr && f.kdSame;
+  const submit = (e) => {
+    e.preventDefault();
+    if (kdTr && !(same ? f.slip : f.kdSlip)) { toast(`แนบสลิปการโอน${same ? 'ค่าห้องและ' : ''}${b.keyDep.label}ก่อนยืนยันเช็คอิน`, true); return; }
+    const v = { ...f, kdSame: same, slip: roomTr ? f.slip : null, kdSlip: kdTr && !same ? f.kdSlip : null };
+    onDone(idMode === 'off' ? { ...v, idcard: '', idPhotos: [] } : v);
+  };
   return (
-    <form className="box" onSubmit={(e) => { e.preventDefault(); onDone(idMode === 'off' ? { ...f, idcard: '', idPhotos: [] } : f); }}>
+    <form className="box" onSubmit={submit}>
       <b>{idMode === 'off' ? 'เช็คอิน' : 'เช็คอิน · กรอกบัตรผู้เข้าพัก'}{idMode === 'optional' && <span className="muted sm" style={{ fontWeight: 400 }}> (ไม่บังคับ · ไม่กรอกก็เช็คอินได้)</span>}</b>
       {idMode !== 'off' && <>
       <Radios name="idType" value={f.idType} onChange={set('idType')} options={[['thai', 'บัตรประชาชน'], ['passport', 'พาสปอร์ต']]} />
@@ -82,11 +92,13 @@ function CheckinForm({ b, onDone, busy, onView }) {
       {b.due > 0 && can(user, 'payments') && <>
         <Check label={`รับชำระยอดคงเหลือ ${money(b.due)} ตอนนี้`} checked={f.payNow} onChange={set('payNow')} />
         {f.payNow && <Radios name="pm" value={f.pm} onChange={set('pm')} options={PAY_METHODS} />}
-        {f.payNow && <PaySlip method={f.pm} value={f.slip} onChange={(v) => setF({ ...f, slip: v })} />}
+        {f.payNow && f.pm === 'transfer' && <SlipInput value={f.slip} onChange={(v) => setF((o) => ({ ...o, slip: v }))} label={same ? `แนบสลิปค่าห้อง + ${b.keyDep.label} (บังคับ)` : 'แนบสลิปค่าห้อง (ไม่บังคับ)'} />}
       </>}
       {b.keyDep?.amount > 0 && b.keyDep.status === 'none' && <>
         <span className="lbl">รับ{b.keyDep.label} {money(b.keyDep.amount)}</span>
         <Radios name="kdm" value={f.kdm} onChange={set('kdm')} options={[...PAY_METHODS, ['waived', 'ยกเว้น']]} />
+        {kdTr && roomTr && <Check label={`โอนรวมกับค่าห้องในสลิปเดียว (${money(b.due + b.keyDep.amount)})`} checked={f.kdSame} onChange={set('kdSame')} />}
+        {kdTr && !same && <SlipInput value={f.kdSlip} onChange={(v) => setF((o) => ({ ...o, kdSlip: v }))} label={`แนบสลิป${b.keyDep.label} (บังคับ)`} />}
       </>}
       <button className="btn" style={{ justifySelf: 'start' }} disabled={busy}>ยืนยันเช็คอิน</button>
     </form>
@@ -606,6 +618,17 @@ const pickSum = (b, ids, k) => b.items.filter((i) => ids.includes(i.id)).reduce(
 // ใบเสร็จที่ออกแล้วกับยอดใหม่ เช่น "RC6912-0001 ฿3,000 → ฿4,500"
 const docsChange = (docs) => docs.map((x) => `${x.no} ${money(x.old)} → ${money(x.total)}`).join(', ');
 
+// แนบ / เปลี่ยนสลิปที่ลูกค้าโอนเงินประกันมา ภายหลัง
+function DepSlipAdd({ b, has, busy, ask, run }) {
+  const [slip, setSlip] = useState(null), l = b.keyDep.label;
+  return (
+    <div className="stack-sm">
+      <SlipInput value={slip} onChange={setSlip} label={(has ? 'เปลี่ยนสลิป' : 'แนบสลิป') + l} />
+      {slip && <button type="button" className="btn sm" style={{ justifySelf: 'start' }} disabled={busy} onClick={() => ask(has ? `เปลี่ยนสลิป${l}เป็นรูปที่เลือก?` : `บันทึกสลิป${l}?`, () => run(() => ownerApi.depositSlip(b.id, slip)), { ok: 'บันทึกสลิป' }).then((ok) => ok && setSlip(null))}>บันทึกสลิป{l}</button>}
+    </div>
+  );
+}
+
 // แนบ / เปลี่ยนสลิปโอนคืนเงินประกัน ภายหลัง
 function RefundSlipAdd({ b, has, busy, ask, run }) {
   const [slip, setSlip] = useState(null);
@@ -795,10 +818,14 @@ export default function BookingModal({ id, onClose, onChanged }) {
   };
   const payRoomTxt = (ids) => 'ห้อง ' + b.items.filter((i) => ids.includes(i.id)).map((i) => i.roomNo).join(', ');
   // สลิปทุกแหล่ง: ลูกค้าแนบเอง/แนบแทนลูกค้า · แนบตอนรับชำระ (เช่น Walk-in) · แนบตอนรับเงินประกัน
+  // เงินประกันที่โอนมาพร้อมค่าห้อง สลิปอยู่กับรายการค่าห้อง (บันทึกพร้อมกัน = วันและเวลาเดียวกัน) · รายการเก่าไม่มีเวลา จึงไม่ระบุและไม่เตือน
+  const kc = kd.collect, kdTr = kc?.method === 'transfer' && kd.status !== 'waived';
+  const kdWith = kdTr && !kc.slip && (b.pays || []).find((p) => p.slip && p.at === kc.at && p.method === 'transfer' && (p.time || '') === (kc.time || ''));
+  const kdNoSlip = kdTr && !kc.slip && !kdWith && !(kd.mode === 'online' && b.slip) && kd.status === 'held' && b.status !== 'cancelled';
   const slips = [
     b.slip && { src: b.slip, label: 'สลิปการจอง' },
-    ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)} · ${th(p.at)}` })),
-    kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)}` },
+    ...(b.pays || []).filter((p) => p.slip).map((p) => ({ src: p.slip, label: `รับชำระ ${money(p.amount)}${p === kdWith && p.time ? ` + ${kd.label} ${money(kd.amount)}` : ''} · ${th(p.at)}` })),
+    kd.collect?.slip && { src: kd.collect.slip, label: `${kd.label || 'เงินประกัน'} ${money(kd.amount)} · ${th(kd.collect.at)}` },
     kd.refund?.slip && { src: kd.refund.slip, label: `โอนคืน${kd.label || 'เงินประกัน'} ${money(kd.refund.amount)} · ${th(kd.refund.at)}` },
   ].filter(Boolean);
   const op = (o, confirmMsg, opts) => async () => { if (confirmMsg && !(await confirm(confirmMsg, opts))) return; run(() => ownerApi.bookingOp(b.id, o)); };
@@ -852,6 +879,10 @@ export default function BookingModal({ id, onClose, onChanged }) {
               <SlipInput value={newSlip} onChange={setNewSlip} label={b.slip ? 'เปลี่ยนสลิปแทนลูกค้า' : 'แนบสลิปแทนลูกค้า'} />
               {newSlip && <button type="button" className="btn sm" disabled={busy} onClick={() => ask(b.slip ? 'เปลี่ยนสลิปของการจองนี้เป็นรูปที่เลือก?' : 'บันทึกสลิปแทนลูกค้า?', () => run(() => ownerApi.attachSlip(b.id, newSlip)), { ok: 'บันทึกสลิป' }).then((ok) => ok && setNewSlip(null))}>บันทึกสลิป</button>}
             </>}
+            {kdNoSlip && manage && <>
+              <span className="sm" style={{ color: '#A35A00', fontWeight: 600 }}>รับ{kd.label} {money(kd.amount)} แบบโอน · ยังไม่มีสลิป</span>
+              <DepSlipAdd b={b} busy={busy} ask={ask} run={run} />
+            </>}
           </div>
         </div>
         {ge && <GuestForm b={b} busy={busy} onCancel={() => setGe(false)} onSave={(f) => ask('บันทึกการแก้ไขข้อมูลลูกค้า?', () => run(() => ownerApi.editGuest(b.id, f)), { ok: 'บันทึก' }).then((ok) => ok && setGe(false))} />}
@@ -872,7 +903,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
             <button type="button" className="btn sm" style={{ flex: 'none' }} disabled={busy} onClick={() => setTab('pay')}>บันทึกรับชำระ</button>
           </div>
         )}
-        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => ask(`ยืนยันเช็คอิน ${b.code} · ห้อง ${b.items.map((i) => i.roomNo).join(', ')}?${f.payNow && b.due > 0 && can(user, 'payments') ? `\nรับชำระ ${money(b.due)}` : ''}`, () => run(() => ownerApi.checkin(b.id, f)), { ok: 'เช็คอิน' })} />}
+        {b.status === 'confirmed' && manage && <CheckinForm b={b} busy={busy} onView={(src) => setView({ src, title: 'รูปบัตร / พาสปอร์ต' })} onDone={(f) => ask(`ยืนยันเช็คอิน ${b.code} · ห้อง ${b.items.map((i) => i.roomNo).join(', ')}?${f.payNow && b.due > 0 && can(user, 'payments') ? `\nรับชำระ ${money(b.due)} (${PM[f.pm]})` : ''}${kdLeft > 0 ? (f.kdm === 'waived' ? `\nยกเว้น${kd.label}` : `\nรับ${kd.label} ${money(kdLeft)} (${PM[f.kdm]})`) : ''}`, () => run(() => ownerApi.checkin(b.id, f)), { ok: 'เช็คอิน' })} />}
         {b.status === 'checked_in' && manage && <CheckoutForm b={b} busy={busy} onDone={(f) => run(() => ownerApi.checkout(b.id, f), b.keyDep?.status === 'held' && !f.refund ? 'dep' : null)} />}
         <div className="row">
           {manage && b.status === 'pending_payment' && <button className="btn" disabled={busy} onClick={op('confirm', `ยืนยันว่าได้รับเงินของ ${b.code} แล้ว?\nระบบจะยืนยันการจองและแจ้งลูกค้า`, { ok: 'ยืนยันการจอง' })}>ยืนยันได้รับเงินแล้ว</button>}
@@ -931,6 +962,7 @@ export default function BookingModal({ id, onClose, onChanged }) {
             <div className="row" style={{ gap: 6 }}><button className="btn sm" disabled={busy}>บันทึกบัญชี</button><button type="button" className="btn ghost sm" onClick={() => setAccEdit(false)}>ยกเลิก</button></div>
           </form>}
           {kd.collect && <KV k="รับเงินประกัน">{th(kd.collect.at)} · {PM[kd.collect.method]}{kd.collect.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.collect.slip)}>ดูสลิป</button></>}</KV>}
+          {kdTr && !(kd.mode === 'online' && b.slip) && can(user, 'bookings_manage') && <DepSlipAdd b={b} has={!!kc.slip} busy={busy} ask={ask} run={run} />}
           {kd.refund && !kd.refund.forfeit && <KV k="คืนเงิน">{money(kd.refund.amount)} · {PM[kd.refund.method]} · {th(kd.refund.at)}{kd.refund.deduct ? ` (หัก ${money(kd.refund.deduct)}: ${kd.refund.reason})` : ''}{kd.refund.slip && <> · <button type="button" className="btn ghost sm" style={{ minHeight: 24, padding: '0 4px', textDecoration: 'underline' }} onClick={() => setView(kd.refund.slip)}>ดูสลิปโอนคืน</button></>}</KV>}
           {kd.refund && !kd.refund.forfeit && kd.refund.method === 'transfer' && can(user, 'deposit') && <RefundSlipAdd b={b} has={!!kd.refund.slip} busy={busy} ask={ask} run={run} />}
           {kd.refund?.forfeit && <KV k="ไม่คืนเงินประกัน">{kd.refund.reason} {kd.refund.note && '· ' + kd.refund.note}</KV>}

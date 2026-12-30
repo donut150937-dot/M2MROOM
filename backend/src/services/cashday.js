@@ -27,11 +27,12 @@ async function load(db, tenantId, day, waits) {
 export async function cashDay(db, tenantId, day) {
   const now = day === today(), [bookings, leases, bills] = await load(db, tenantId, day, now);
   const ins = [], outs = [], ota = [], old = [], waits = [];
-  // รับค่าห้อง + เงินประกันพร้อมกัน = แถวเดียว
+  // รับค่าห้อง + เงินประกันพร้อมกัน = แถวเดียว · คนละสลิป = โอนคนละครั้ง แยกแถว
   const push = (list, who, x) => {
-    const same = list.find((y) => y.id === who.id && y.method === x.method && y.time === (x.time || '') && y.by === (x.by || '') && y.what === (x.what || ''));
+    const slip = slipUrl(x.slip) || null;
+    const same = list.find((y) => y.id === who.id && y.method === x.method && y.time === (x.time || '') && y.by === (x.by || '') && y.what === (x.what || '') && !(slip && y.slip && y.slip !== slip));
     const row = same || { ...who, method: x.method, time: x.time || '', by: x.by || '', what: x.what || '', amount: 0, room: 0, dep: 0, slip: null };
-    row.amount += x.room + x.dep; row.room += x.room; row.dep += x.dep; row.slip ||= slipUrl(x.slip) || null;
+    row.amount += x.room + x.dep; row.room += x.room; row.dep += x.dep; row.slip ||= slip;
     if (!same) list.push(row);
   };
   for (const b of bookings) {

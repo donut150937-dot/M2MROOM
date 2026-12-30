@@ -978,15 +978,18 @@ r.post('/bookings/:id/checkin', requireActive, requirePerm('bookings_manage'), a
   const photos = idMode === 'off' ? [] : (Array.isArray(d.idPhotos) ? d.idPhotos : []).filter(Boolean);
   if (photos.length > ID_PHOTO_MAX) throw bad(`แนบรูปบัตรได้ไม่เกิน ${ID_PHOTO_MAX} รูป`);
   const parsed = photos.map(parseIdPhoto);
-  const ctx = await loadCtx(prisma, req.tenant.id);
-  await autoAssign(ctx, b);
   const pays = [...(b.pays || [])];
-  const due = balanceDue(b);
-  if (due && d.payNow && can(req.user, 'payments')) pays.push(payBy(req, due, PM[d.pm] ? d.pm : 'cash', 'counter', slipOf(d.slip)));
+  const due = balanceDue(b), payRoom = due > 0 && !!d.payNow && can(req.user, 'payments'), pm = PM[d.pm] ? d.pm : 'cash';
+  if (payRoom) pays.push(payBy(req, due, pm, 'counter', slipOf(d.slip)));
   let keyDep = b.keyDep;
   if (keyDep?.amount && keyDep.status === 'none') {
-    keyDep = d.kdm === 'waived' ? { ...keyDep, status: 'waived' } : { ...keyDep, status: 'held', collect: { method: PM[d.kdm] ? d.kdm : 'cash', at: today(), ...who(req) } };
+    // เงินประกันแบบโอนต้องมีสลิป · kdSame = โอนมาพร้อมค่าห้องในสลิปเดียว (เก็บกับรายการค่าห้อง)
+    const kdm = PM[d.kdm] ? d.kdm : 'cash', same = kdm === 'transfer' && !!d.kdSame && payRoom && pm === 'transfer', kdSlip = kdm === 'transfer' && !same ? slipOf(d.kdSlip) : null;
+    if (d.kdm !== 'waived' && kdm === 'transfer' && !(same ? slipOf(d.slip) : kdSlip)) throw bad(`แนบสลิปการโอน${same ? 'ค่าห้องและ' : ''}${keyDep.label}ก่อนยืนยันเช็คอิน`);
+    keyDep = d.kdm === 'waived' ? { ...keyDep, status: 'waived' } : { ...keyDep, status: 'held', collect: { method: kdm, at: today(), ...who(req), ...(kdSlip ? { slip: kdSlip } : {}) } };
   }
+  const ctx = await loadCtx(prisma, req.tenant.id);
+  await autoAssign(ctx, b);
   const upd = await save(b, {
     status: 'checked_in', pays, keyDep,
     ...(hasId ? {
@@ -1052,6 +1055,15 @@ r.put('/bookings/:id/refund-acc', requireActive, requirePerm('bookings_manage'),
   const { refundAcc, ...rest } = b.keyDep;
   const upd = await save(b, { keyDep: acc ? { ...rest, refundAcc: acc } : rest, hist: histAdd(b, req.user, acc ? 'บันทึกบัญชีโอนคืนเงินประกัน' : 'ลบบัญชีโอนคืนเงินประกัน') });
   res.json({ message: acc ? 'บันทึกบัญชีโอนคืนแล้ว' : 'ลบบัญชีโอนคืนแล้ว', booking: await detail(req, upd) });
+}));
+
+// แนบ / เปลี่ยนสลิปที่ลูกค้าโอนเงินประกันมา ภายหลัง (เช่น เช็คอินไปก่อนมีช่องแนบสลิป)
+r.post('/bookings/:id/deposit/slip', requireActive, requirePerm('bookings_manage'), ah(async (req, res) => {
+  const b = await getBooking(req), kd = b.keyDep, slip = slipOf(req.body?.slip);
+  if (!kd?.collect || kd.status === 'waived' || kd.collect.method !== 'transfer') throw bad('แนบสลิปได้เฉพาะเงินประกันที่รับแบบโอน');
+  if (!slip) throw bad('กรุณาแนบรูปสลิป');
+  const upd = await save(b, { keyDep: { ...kd, collect: { ...kd.collect, slip } }, hist: histAdd(b, req.user, (kd.collect.slip ? 'เปลี่ยน' : 'แนบ') + 'สลิปการโอน' + kd.label) });
+  res.json({ message: `บันทึกสลิป${kd.label}แล้ว`, booking: await detail(req, upd) });
 }));
 
 // แนบ / เปลี่ยนสลิปโอนคืนเงินประกัน ภายหลัง (เช่น รายการที่คืนไปก่อนมีระบบแนบสลิป)

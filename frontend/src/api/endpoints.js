@@ -55,6 +55,7 @@ export const ownerApi = {
   changeDates: (id, body) => api.post(`/owner/bookings/${id}/dates`, body),
   refundDeposit: (id, body) => api.post(`/owner/bookings/${id}/deposit/refund`, body),
   refundSlip: (id, slip) => api.post(`/owner/bookings/${id}/deposit/refund-slip`, { slip }),
+  depositSlip: (id, slip) => api.post(`/owner/bookings/${id}/deposit/slip`, { slip }), // สลิปที่ลูกค้าโอนเงินประกันมา
   setRefundAcc: (id, acc) => api.put(`/owner/bookings/${id}/refund-acc`, acc || {}),
   addIdPhoto: (id, photo) => api.post(`/owner/bookings/${id}/id-photos`, { photo }),
   delIdPhoto: (id, pid) => api.del(`/owner/bookings/${id}/id-photos/${pid}`),
