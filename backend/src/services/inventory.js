@@ -118,7 +118,11 @@ export const typeName = (ctx, id) => (ctx.typeById.get(id) || {}).name || '(ล�
 export const lineWithoutPark = (ln) => { if (!ln) return Prisma.DbNull; const { park, ...x } = ln; return Object.keys(x).length ? x : Prisma.DbNull; }; // eslint-disable-line no-unused-vars
 
 // ล็อกห้องให้ผู้เข้าชม (holdKey) เป็นเวลา N นาที — คืนค่า hold ล่าสุด
-export async function holdRooms(prisma, tenantId, key, roomIds, ci, co, minutes) {
+export async function holdRooms(...a) {
+  // การล็อกถูกลบ/สร้างพร้อมกันพอดี (เช่น สัญญาณปิดหน้ามาถึงพร้อมตอนกลับมา) → ลองใหม่ 1 ครั้ง แทนที่ลูกค้าจะเจอข้อผิดพลาด
+  try { return await lockRooms(...a); } catch (e) { if (!['P2025', 'P2002'].includes(e.code)) throw e; return lockRooms(...a); }
+}
+async function lockRooms(prisma, tenantId, key, roomIds, ci, co, minutes) {
   const existing = await prisma.hold.findUnique({ where: { key } });
   if (existing && existing.tenantId === tenantId && existing.until > new Date()
     && existing.rooms.join() === roomIds.join() && existing.ci === ci && existing.co === co) return existing;

@@ -19,6 +19,25 @@ import { curLang, t, tx } from '../../i18n/index.js';
 
 const HEAD_OFFICE = 'สำนักงานใหญ่'; // ข้อมูลที่ไปอยู่บนใบกำกับภาษี (ไทยเสมอ) · ภาษาอื่นเว้นว่าง = ระบบใส่ให้
 
+// รายการที่ยังกรอกไม่ครบ/ไม่ถูกต้อง [{label, el}] — แสดงข้างปุ่มยืนยัน แทนการเด้งขึ้นไปที่ช่องนั้นเองโดยลูกค้าไม่รู้ว่าเกิดอะไรขึ้น
+function findMissing(form, f, nt) {
+  if (!form) return [];
+  const out = [...form.elements].filter((x) => x.willValidate && !x.checkValidity()).map((el) => {
+    const label = (el.labels?.[0]?.textContent || '').trim();
+    return { el, label: el.value && el.type !== 'checkbox' ? t('{0} ไม่ถูกต้อง', [label]) : label };
+  });
+  const lineOk = f.viaLine && (!nt.lineLogin || !!f.lineToken), box = form.querySelector('#book-notify');
+  if (f.viaLine && !lineOk) out.push({ el: box, label: t('กดเข้าสู่ระบบด้วย LINE (หรือเอาติ๊ก LINE ออก)') });
+  else if (nt.email && f.viaEmail && !f.email.trim() && !lineOk) out.push({ el: form.querySelector('input[type=email]'), label: nt.line ? t('อีเมล (หรือเข้าสู่ระบบด้วย LINE)') : t('อีเมล') });
+  else if ((nt.email || nt.line) && !f.viaEmail && !lineOk) out.push({ el: box, label: t('เลือกช่องทางรับรหัสการจอง') });
+  return out;
+}
+function goTo(el) {
+  const d = el.closest('details'); if (d) d.open = true;
+  el.scrollIntoView({ block: 'center' });
+  if (el.matches('input,select,textarea')) el.focus({ preventScroll: true });
+}
+
 export default function SiteBook() {
   const { site } = useOutletContext();
   const s = site.settings, slug = site.slug, nt = s.notify;
@@ -41,10 +60,22 @@ export default function SiteBook() {
   const [f, setF] = useState(() => {
     const base = { fname: '', lname: '', phone: '', email: '', note: '', viaEmail: nt.email, viaLine: false, lineName: '', wantTax: false, tax: { name: '', taxId: '', phone: '', branch: curLang() === 'th' ? HEAD_OFFICE : '', address: '' }, accept: false, refundAcc: { bank: '', no: '', name: '' } };
     const d = takeDraft(slug, path), lr = lineResult(slug);
-    const x = d ? { ...base, ...d.f } : base;
+    const x = d ? { ...base, ...d.f, ...(nt.lineLogin ? { viaLine: false, lineName: '', linePic: '' } : {}) } : base; // ผล LINE มาจาก lineResult / เซิร์ฟเวอร์เท่านั้น
     return lr && !lr.error && lr.token ? { ...x, viaLine: true, lineName: lr.name, linePic: lr.pic, lineToken: lr.token } : x;
   });
   const [lw, setLw] = useState(false); // Alert รอเชื่อมต่อ LINE
+  // เก็บข้อมูลที่กรอกไว้ในเครื่องลูกค้าระหว่างจอง: มือถือโหลดหน้าใหม่เองหลังไปแอปธนาคาร = ไม่ต้องกรอกใหม่ (ลบเมื่อจองสำเร็จ · หมดอายุ 40 นาที)
+  useEffect(() => {
+    if (!f.fname && !f.phone) return undefined;
+    const k = setTimeout(() => saveDraft(slug, path, f), 400);
+    return () => clearTimeout(k);
+  }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [tried, setTried] = useState(false); // กดยืนยันแล้วแต่ยังกรอกไม่ครบ → บอกรายการที่ขาดข้างปุ่ม
+  const [miss, setMiss] = useState([]);
+  const [fail, setFail] = useState('');
+  const [netErr, setNetErr] = useState(false);
+  const formRef = useRef(null), againRef = useRef(null), busyRef = useRef(false);
+  useEffect(() => { if (tried) setMiss(findMissing(formRef.current, f, nt)); }, [tried, f]); // eslint-disable-line react-hooks/exhaustive-deps
   // ผลจากหน้าต่าง LINE (แท็บ/หน้าต่างอื่น) → อัปเดตทันที
   useEffect(() => {
     const on = (e) => {
@@ -93,24 +124,33 @@ export default function SiteBook() {
     try { gotQuote(await publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: [...picksRef.current.filter((x) => x.id !== id || x.room !== room), ...(qty > 0 ? [{ id, qty, room }] : [])] })); }
     catch (x) { toast(x.message, true); } finally { setXb(false); }
   };
-  const hold = useCallback(() => {
+  const hold = useCallback((again) => {
+    clearTimeout(againRef.current);
+    if (again === true && (busyRef.current || document.visibilityState === 'hidden')) return;
     setExpired(false); setErr('');
-    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: picksRef.current }).then((q) => { gotQuote(q); sync(true); }).catch((x) => setErr(x.message));
+    publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: picksRef.current }).then((q) => { gotQuote(q); sync(true); }).catch((x) => {
+      const net = !x.status || x.status >= 500;
+      // เน็ตสะดุดตอนกลับมาจากแอปอื่น: อยู่หน้าเดิม ข้อมูลไม่หาย แล้วลองใหม่เอง
+      if (net && untilRef.current && new Date(untilRef.current) > new Date()) { againRef.current = setTimeout(() => hold(true), 3000); return; }
+      setNetErr(net); setErr(x.message);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug, ci, co, sp.get('rooms'), curLang()]);
   // ล็อกห้องเมื่อเข้าหน้านี้ · ออกจากหน้า/ย้อนกลับไปเลือกห้องใหม่ = ปล่อยห้องทันที
   // (หน่วง 0ms เพื่อไม่ปล่อยห้องตอน React mount ซ้ำ หรือตอนลบห้องบางห้องแล้วล็อกชุดใหม่)
+  // กลับมาที่หน้านี้: ล็อกคืนทันที แล้วล็อกซ้ำอีกครั้ง เผื่อสัญญาณ "ออกจากหน้าจอ" มาถึงเซิร์ฟเวอร์ทีหลัง
+  const rehold = () => { hold(); clearTimeout(againRef.current); againRef.current = setTimeout(() => hold(true), 3000); };
   useEffect(() => {
     if (!ids.length) { releaseHold(slug); return undefined; }
     clearTimeout(releaseTimer); hold();
-    return () => { releaseTimer = setTimeout(() => releaseHold(slug), 0); };
+    return () => { clearTimeout(againRef.current); releaseTimer = setTimeout(() => releaseHold(slug), 0); };
   }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
   // ปิดแท็บ/ออกไปเว็บอื่น = ปล่อยห้อง · กดย้อนกลับมาหน้านี้จากแคชเบราว์เซอร์ = ล็อกใหม่
   // (สลับไปแอปธนาคารเพื่อโอนเงินไม่นับว่าออก ห้องยังล็อกอยู่)
   useEffect(() => {
     if (!ids.length) return undefined;
     const onHide = () => { if (!keepHold) releaseHold(slug); }; // ไปหน้า LINE ในหน้าเดิม = ยังล็อกห้องไว้
-    const onShow = (e) => { keepHold = false; if (e.persisted) hold(); }; // กดย้อนกลับจากหน้า LINE = ล็อกห้องเดิมคืน
+    const onShow = (e) => { keepHold = false; if (e.persisted) rehold(); }; // กดย้อนกลับจากหน้า LINE = ล็อกห้องเดิมคืน
     window.addEventListener('pagehide', onHide);
     window.addEventListener('pageshow', onShow);
     return () => { window.removeEventListener('pagehide', onHide); window.removeEventListener('pageshow', onShow); };
@@ -129,14 +169,14 @@ export default function SiteBook() {
       keepHold = false;
       if (!untilRef.current) return;
       if (new Date(untilRef.current) <= new Date()) setExpired(true); // หมดเวลาแล้ว ไม่ต่อเวลาให้
-      else hold();
+      else rehold();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [hold]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ci || !co || !ids.length) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{t('ยังไม่ได้เลือกห้อง')}</h1><Link className="btn" to={`/h/${slug}`}>{t('เลือกห้อง')}</Link></div>;
-  if (err) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{err}</h1><Link className="btn" to={back}>{t('เลือกห้องใหม่')}</Link></div>;
+  if (err) return <div className="wrap lock"><h1 style={{ fontSize: 24 }}>{err}</h1><div className="row" style={{ justifyContent: 'center' }}>{netErr && <button className="btn" onClick={hold}>{t('ลองใหม่')}</button>}<Link className={netErr ? 'btn sec' : 'btn'} to={back}>{t('เลือกห้องใหม่')}</Link></div></div>;
   if (!quote) return <Loading />;
   const nums = quote.lines.map((l) => l.number).join(', ');
   if (expired) {
@@ -166,16 +206,30 @@ export default function SiteBook() {
 
   const removeRoom = (id) => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${ids.filter((x) => x !== id).join(',')}`);
   const submit = async (e) => {
-    e.preventDefault(); setBusy(true);
+    e.preventDefault(); setFail(''); setTried(true);
+    const lack = findMissing(formRef.current, f, nt);
+    setMiss(lack);
+    if (lack.length) return;
+    clearTimeout(againRef.current); busyRef.current = true; setBusy(true);
+    // เชื่อม LINE แล้วแต่ไม่ได้กรอกอีเมล = ส่งทาง LINE อย่างเดียว
+    const send = () => publicApi.book(slug, { holdKey: getHoldKey(), ci, co, guests: g, ...f, viaEmail: f.viaEmail && !!f.email.trim(), slip });
     try {
-      const r = await publicApi.book(slug, { holdKey: getHoldKey(), ci, co, guests: g, ...f, slip });
+      let r;
+      try { r = await send(); } catch (x) {
+        // เวลายังเหลือแต่เซิร์ฟเวอร์ไม่มีการล็อกแล้ว (เช่น เปิดไว้ 2 แท็บ): ล็อกใหม่แล้วจองต่อ ถ้าห้องยังว่าง
+        if (!x.data?.holdExpired || new Date(quote.until) <= new Date()) throw x;
+        const q = await publicApi.hold(slug, { holdKey: getHoldKey(), roomIds: ids, ci, co, extras: picksRef.current });
+        gotQuote(q);
+        if (q.payNow !== quote.payNow) throw new Error(t('ยอดชำระเปลี่ยนแปลง กรุณาตรวจสอบยอดแล้วกดยืนยันอีกครั้ง'));
+        r = await send();
+      }
       clearLineState();
       toast(r.sent ? t('จองสำเร็จ · ส่งรายละเอียดทาง {0}', [r.sent]) : t('จองสำเร็จ'));
       nav(`/h/${slug}/done/${r.token}`);
     } catch (x) {
       if (x.data?.holdExpired) setExpired(true);
-      toast(x.message, true);
-    } finally { setBusy(false); }
+      setFail(x.message); toast(x.message, true);
+    } finally { busyRef.current = false; setBusy(false); }
   };
   const many = quote.lines.length > 1, room1 = quote.lines[0].roomId;
   const kd = quote.keyDeposit, picked = quote.extras.filter((x) => x.qty > 0);
@@ -189,7 +243,7 @@ export default function SiteBook() {
       </div>
       <div className="steps" style={{ marginTop: 12 }}><span className="pill bk-checked_out">{t('1 เลือกห้อง ✓')}</span><span className="pill bk-confirmed">{t('2 ข้อมูลและชำระเงิน')}</span><span className="pill bk-checked_out">{t('3 ยืนยัน')}</span></div>
 
-      <form className="row" style={{ alignItems: 'flex-start', gap: 24 }} onSubmit={submit}>
+      <form className={'row' + (miss.length ? ' tried' : '')} style={{ alignItems: 'flex-start', gap: 24 }} ref={formRef} noValidate onSubmit={submit}>
         <div className="stack" style={{ flex: '999 1 480px', minWidth: 0 }}>
           <div className="card stack"><h2 style={{ fontSize: 20 }}>{t('ข้อมูลผู้จอง')}</h2>
             <div className="grid"><Field label={t('ชื่อ')} value={f.fname} onChange={set('fname')} required autoComplete="given-name" /><Field label={t('นามสกุล')} value={f.lname} onChange={set('lname')} required autoComplete="family-name" /></div>
@@ -224,7 +278,7 @@ export default function SiteBook() {
             <RefundAccFields required value={f.refundAcc} onChange={(v) => setF({ ...f, refundAcc: v })} />
           </div>}
 
-          <div className="card stack-sm"><h2 style={{ fontSize: 20 }}>{t('รับรหัสการจองและการแจ้งเตือนทาง')}</h2>
+          <div className="card stack-sm" id="book-notify"><h2 style={{ fontSize: 20 }}>{t('รับรหัสการจองและการแจ้งเตือนทาง')}</h2>
             <p className="muted sm">{tx('เราจะส่งรหัสการจอง ลิงก์ดูการจอง สถานะการชำระเงิน และเตือนก่อนวันเข้าพัก {0} วัน — ไม่ต้องกลัวลืมรหัส', [nt.reminderDays])}</p>
             {nt.email && <Check label={<>{tx('อีเมล {0}', [<span className="muted sm">{t('(กรอกอีเมลด้านบน)')}</span>])}</>} checked={f.viaEmail} onChange={set('viaEmail')} />}
             {nt.line && <>
@@ -240,12 +294,12 @@ export default function SiteBook() {
           <details className="card stack-sm"><summary style={{ cursor: 'pointer', fontWeight: 700, fontSize: 17 }}>{s.invoiceVat ? t('ต้องการใบกำกับภาษี') : t('ต้องการใบเสร็จเต็มรูป')}</summary>
             <Check label={s.invoiceVat ? t('ขอใบกำกับภาษีเต็มรูป') : t('ขอใบเสร็จรับเงินเต็มรูป')} checked={f.wantTax} onChange={set('wantTax')} />
             <div className="grid">
-              <Field label={t('ชื่อผู้ซื้อ / บริษัท')} value={f.tax.name} onChange={setTax('name')} />
-              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} inputMode="numeric" maxLength={13} value={f.tax.taxId} onChange={setTax('taxId')} />
+              <Field label={t('ชื่อผู้ซื้อ / บริษัท')} value={f.tax.name} onChange={setTax('name')} required={f.wantTax} />
+              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} inputMode="numeric" maxLength={13} value={f.tax.taxId} onChange={setTax('taxId')} required={f.wantTax && !!s.invoiceVat} pattern={s.invoiceVat ? '[0-9]{13}' : undefined} />
               <Field label={t('เบอร์โทร')} type="tel" value={f.tax.phone} onChange={setTax('phone')} />
               <Field label={t('สาขา')} placeholder={t('สำนักงานใหญ่')} value={f.tax.branch} onChange={setTax('branch')} />
             </div>
-            <Area label={t('ที่อยู่')} value={f.tax.address} onChange={setTax('address')} />
+            <Area label={t('ที่อยู่')} value={f.tax.address} onChange={setTax('address')} required={f.wantTax} />
           </details>
 
           <div className="card stack" onPointerDownCapture={() => { payingRef.current = true; }}><h2 style={{ fontSize: 20 }}>{s.depositPct < 100 ? t('ชำระเงิน (มัดจำ {0}%)', [s.depositPct]) : t('ชำระเงิน')}</h2>
@@ -282,6 +336,11 @@ export default function SiteBook() {
           {(s.depositPct < 100 || kd.online > 0) && <><KV k={t('ชำระตอนนี้')}><b>{money(quote.payNow)}</b></KV>{quote.payAtHotel > 0 && <KV k={t('ชำระที่ที่พัก')}>{money(quote.payAtHotel)}</KV>}</>}
           <BookingTerms s={s} />
           <Check label={t('ยอมรับเงื่อนไขการจอง')} checked={f.accept} onChange={set('accept')} required />
+          {(miss.length > 0 || fail) && <div className="missbox" role="alert">
+            {miss.length > 0 ? <><b>{t('ยังจองไม่ได้ · กรอกให้ครบก่อน')}</b><span className="sm">{t('แตะรายการเพื่อไปกรอก')}</span>
+              {miss.map((m) => <button key={m.label} type="button" onClick={() => goTo(m.el)}>{m.label} →</button>)}</>
+              : <><b>{t('จองไม่สำเร็จ')}</b><span>{fail}</span></>}
+          </div>}
           <button className="btn block" style={{ minHeight: 50 }} disabled={busy || xb}>{tx('ยืนยันการจอง {0} ห้อง', [quote.lines.length])}</button>
         </aside>
       </form>

@@ -10,12 +10,13 @@ import { mapLink } from '../../components/BookingTerms.jsx';
 import { curLang, t, tx } from '../../i18n/index.js';
 
 // คีย์ของผู้เข้าชมคนนี้ — ใช้แยกการล็อกห้องของตัวเองกับคนอื่น
+let memKey = ''; // เบราว์เซอร์ที่ปิดการเก็บข้อมูล (เช่น iPhone ปิดคุกกี้ทั้งหมด): ใช้คีย์เดิมตลอดที่เปิดหน้านี้
 export function getHoldKey() {
   try {
     let k = sessionStorage.getItem('hotelhub_hold');
     if (!k) { k = crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); sessionStorage.setItem('hotelhub_hold', k); }
     return k;
-  } catch { return 'anon-' + Date.now(); }
+  } catch { return (memKey ||= 'anon-' + Math.random().toString(36).slice(2) + Date.now()); }
 }
 
 // ปล่อยห้องที่ผู้เข้าชมคนนี้ล็อกไว้ทันที (ใช้ sendBeacon จึงยังส่งได้แม้กำลังปิดแท็บ)

@@ -116,7 +116,7 @@ r.get('/idphotos/:id/:sig', ah(async (req, res) => {
 async function park(tenantId, key) {
   const h = await prisma.hold.findUnique({ where: { key } });
   if (!h || h.tenantId !== tenantId || h.until <= new Date() || !h.rooms?.length) return;
-  await prisma.hold.update({ where: { key }, data: { rooms: [], line: { ...(h.line || {}), park: h.rooms } } });
+  await prisma.hold.updateMany({ where: { key, tenantId }, data: { rooms: [], line: { ...(h.line || {}), park: h.rooms } } }); // ถูกปล่อยไปพร้อมกันพอดี = ไม่ต้องทำอะไร
 }
 
 // ---------- ลิงก์เชื่อม LINE ของการจองที่หลังบ้านสร้าง (ใช้ได้ครั้งเดียว · services/lineLink.js) ----------
@@ -332,7 +332,9 @@ r.post('/sites/:slug/bookings', ah(async (req, res) => {
   if (!name || !phone) throw bad('กรอกชื่อและเบอร์โทรศัพท์');
   const hold = await prisma.hold.findUnique({ where: { key: holdKey } });
   if (!hold || hold.tenantId !== t.id || hold.until <= new Date()) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true });
-  const roomIds = hold.rooms;
+  // ห้องที่ปล่อยไว้ตอนสลับแอป: สัญญาณ "ออกจากหน้าจอ" อาจมาถึงช้ากว่าตอนกลับมา (iPhone) · กดจองได้ = ลูกค้าอยู่หน้าจอง → ใช้ห้องเดิม ถ้ายังว่าง
+  const roomIds = hold.rooms.length ? hold.rooms : hold.line?.park || [];
+  if (!roomIds.length) throw bad('หมดเวลาล็อกห้องแล้ว', { holdExpired: true });
   await syncRooms(prisma, t.id, roomIds); // ถาม OTA ล่าสุดก่อนรับจอง
   const ctx = await loadCtx(prisma, t.id, { from: ci, to: co });
   const rooms = roomIds.map((id) => ctx.roomById.get(id)).filter(Boolean);

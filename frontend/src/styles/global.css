@@ -222,6 +222,10 @@ table.tbl{width:100%;border-collapse:collapse;font-size:15px}
 .x{background:none;border:0;font-size:26px;line-height:1;cursor:pointer;color:var(--muted);width:40px;height:40px;border-radius:8px}
 .x:hover{background:var(--soft)}
 /* แจ้งเตือนแบบ Alert: แถบผลลัพธ์ด้านบนกลางจอ + กล่องยืนยันกลางจอ */
+/* หน้าจองลูกค้า: รายการที่ยังขาด ข้างปุ่มยืนยัน */
+.missbox{display:grid;gap:6px;border:1px solid #E3B4AB;border-left:5px solid var(--danger);background:#FDF1EF;border-radius:12px;padding:12px 14px}
+.tried .fld :invalid{border-color:var(--danger);background:#FDF6F5}
+.missbox button{text-align:left;background:#fff;border:1px solid #E3B4AB;border-radius:8px;padding:10px 12px;min-height:44px;font:inherit;color:var(--danger);font-weight:600;cursor:pointer}
 #toasts{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:95;display:grid;gap:8px;width:min(440px,calc(100% - 24px));pointer-events:none}
 .toast{pointer-events:auto;display:flex;align-items:flex-start;gap:10px;background:#fff;color:var(--ink);padding:12px 10px 12px 14px;border-radius:12px;border:1px solid var(--line);border-left:5px solid var(--brand);box-shadow:0 10px 30px rgba(20,28,27,.18);font-size:15px;animation:alert-in .18s ease-out}
 .toast.ok{border-left-color:#1E8E5A;background:#F1FAF5}
