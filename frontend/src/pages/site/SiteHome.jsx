@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
 import { publicApi } from '../../api/endpoints.js';
 import { photoUrl } from '../../api/client.js';
+import CheckedForm from '../../components/CheckedForm.jsx';
+import { useToast } from '../../context/ToastContext.jsx';
 import { Field, Select, Modal } from '../../components/ui.jsx';
 import { getHoldKey, releaseHold } from './SiteLayout.jsx';
 import { addDays, money, th, thShort, floorTxt, todayIso } from '../../i18n/format.js';
@@ -26,7 +28,7 @@ export default function SiteHome() {
   const { site } = useOutletContext();
   const s = site.settings, slug = site.slug;
   const [sp] = useSearchParams();
-  const nav = useNavigate();
+  const nav = useNavigate(), toast = useToast();
   const d = site.today || todayIso();
   const ci = sp.get('ci') || '', co = sp.get('co') || '', g = +(sp.get('g') || 2);
   const [form, setForm] = useState({ ci: ci || d, co: co || addDays(d, 1), g });
@@ -80,12 +82,12 @@ export default function SiteHome() {
         {site.lateNight && (
           <div className="banner" style={{ background: '#FBF3E4', color: '#4a3000', margin: 0, fontSize: 15, display: 'block' }}>{tx('🌙 เลยเที่ยงคืนแล้ว แต่ยัง{0} ได้ถึง {1} · เข้าพักได้ทันที เช็คเอาท์ {2} ก่อน {3} น.', [<b>{tx('จองคืนวันที่ {0}', [th(site.lateNight.date)])}</b>, <b>{tx('{0} น.', [site.lateNight.until])}</b>, th(addDays(site.lateNight.date, 1)), s.checkout])}</div>
         )}
-        <form id="search" className="card search" onSubmit={search}>
+        <CheckedForm id="search" className="card search" onSubmit={search}>
           <Field label={t('วันเช็คอิน')} type="date" value={form.ci} min={d} required onChange={(e) => setForm({ ...form, ci: e.target.value, co: form.co <= e.target.value ? addDays(e.target.value, 1) : form.co })} />
           <Field label={t('วันเช็คเอาท์')} type="date" value={form.co} min={addDays(form.ci || d, 1)} required onChange={(e) => setForm({ ...form, co: e.target.value })} />
           <Select label={t('ผู้เข้าพักทั้งหมด')} value={form.g} onChange={(e) => setForm({ ...form, g: +e.target.value })} options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20].map((i) => [i, t('{0} ท่าน', [i])])} />
           <button className="btn">{t('ค้นหาห้องว่าง')}</button>
-        </form>
+        </CheckedForm>
         {err && <div className="banner" style={{ background: '#F6D9D4', color: '#7A1F14', margin: 0 }}>{err}</div>}
       </div></section>
 
@@ -139,7 +141,7 @@ export default function SiteHome() {
           <div><b>{tx('เลือก {0} ห้อง:', [picked.length])}</b> {picked.map((p) => p.z.number).join(', ')} <span className="muted">{tx('· {0} คืน', [avail.nights])}</span>
             <div className="sm" style={{ color: cap < g ? '#A35A00' : 'var(--muted)' }}>{cap < g ? t('รองรับ {0} ท่าน — เลือกห้องเพิ่มให้พอสำหรับ {1} ท่าน', [cap, g]) : t('รองรับได้ {0} ท่าน', [cap])}</div></div>
           <div className="row"><Was full={full} now={tot} /><b style={{ fontSize: 20 }}>{money(tot)}</b><CutTag full={full} now={tot} /><button className="btn ghost sm" onClick={() => setCart([])}>{t('ล้าง')}</button>
-            <button className="btn" onClick={() => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${cart.join(',')}`)}>{tx('จอง {0} ห้อง', [picked.length])}</button></div>
+            <button className="btn" onClick={() => (cap < g ? toast(t('รองรับ {0} ท่าน — เลือกห้องเพิ่มให้พอสำหรับ {1} ท่าน', [cap, g]), true) : nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${cart.join(',')}`))}>{tx('จอง {0} ห้อง', [picked.length])}</button></div>
         </div></div>
       )}
       {gallery && <Gallery type={gallery} onClose={() => setGallery(null)} />}

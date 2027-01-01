@@ -1,30 +1,37 @@
 // ชิ้นส่วน UI ที่ใช้ซ้ำทุกหน้า (ช่องกรอก, ป้ายสถานะ, modal, แบ่งหน้า, แนบสลิป ฯลฯ)
-import { useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BK } from '../utils/format.js';
+import { FormErr } from './formErr.js';
 import QRCode from 'qrcode';
 import { resizeImage, fakeSlip } from '../utils/images.js';
 import { promptpayPayload } from '../utils/promptpay.js';
 import { curLang, t, tx } from '../i18n/index.js';
 
+// อยู่ใน CheckedForm (ฟอร์มลูกค้า): ช่องบังคับมี * และแสดงข้อความเตือนใต้ช่อง
+function useNeed(id, required) {
+  const errs = useContext(FormErr), e = errs?.[id];
+  return { star: errs && required ? <span className="req" aria-hidden="true"> *</span> : null, bad: e ? { 'aria-invalid': true } : {}, note: e ? <span className="fld-err" role="alert">{e}</span> : null };
+}
 export function Field({ label, type = 'text', ...props }) {
-  const id = useId();
-  return <div className="fld"><label htmlFor={id}>{label}</label><input id={id} type={type} {...props} /></div>;
+  const id = useId(), n = useNeed(id, props.required);
+  return <div className="fld"><label htmlFor={id}>{label}{n.star}</label><input id={id} type={type} {...n.bad} {...props} />{n.note}</div>;
 }
 export function Select({ label, options, ...props }) {
-  const id = useId();
+  const id = useId(), n = useNeed(id, props.required);
   return (
-    <div className="fld"><label htmlFor={id}>{label}</label>
-      <select id={id} {...props}>{options.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{t}</option>; })}</select>
+    <div className="fld"><label htmlFor={id}>{label}{n.star}</label>
+      <select id={id} {...n.bad} {...props}>{options.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; return <option key={v} value={v}>{t}</option>; })}</select>{n.note}
     </div>
   );
 }
 export function Area({ label, ...props }) {
-  const id = useId();
-  return <div className="fld"><label htmlFor={id}>{label}</label><textarea id={id} {...props} /></div>;
+  const id = useId(), n = useNeed(id, props.required);
+  return <div className="fld"><label htmlFor={id}>{label}{n.star}</label><textarea id={id} {...n.bad} {...props} />{n.note}</div>;
 }
 export function Check({ label, ...props }) {
-  return <label className="check"><input type="checkbox" {...props} /> {label}</label>;
+  const id = useId(), n = useNeed(id, props.required);
+  return <><label className="check"><input id={id} type="checkbox" {...n.bad} {...props} /> {n.star ? <span>{label}{n.star}</span> : label}</label>{n.note}</>;
 }
 export function Radios({ name, value, onChange, options }) {
   return (

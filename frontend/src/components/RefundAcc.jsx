@@ -14,7 +14,7 @@ export function RefundAccFields({ value, onChange, required }) {
   return (
     <div className="grid">
       <Select label={required ? t('ธนาคาร') : t('ธนาคาร (ไม่บังคับ)')} value={v.bank} onChange={set('bank')} required={required} options={[['', t('— เลือกธนาคาร —')], ...BANKS.map((x) => [x, t(x)])]} />
-      <Field label={v.bank === PROMPTPAY ? t('เบอร์ / เลขบัตรพร้อมเพย์') : t('เลขบัญชี')} inputMode="numeric" value={v.no} onChange={set('no')} required={required} pattern="[0-9\- ]{6,24}" title={t('ตัวเลขอย่างน้อย 6 หลัก')} placeholder={t('เช่น 123-4-56789-0')} />
+      <Field label={v.bank === PROMPTPAY ? t('เบอร์ / เลขบัตรพร้อมเพย์') : t('เลขบัญชี')} inputMode="numeric" value={v.no} onChange={set('no')} required={required} pattern="(?:[\- ]*[0-9]){6,20}[\- ]*" title={t('เลขบัญชีไม่ถูกต้อง ต้องเป็นตัวเลขอย่างน้อย 6 หลัก')} placeholder={t('เช่น 123-4-56789-0')} />
       <Field label={t('ชื่อบัญชี')} value={v.name} onChange={set('name')} required={required} placeholder={t('ชื่อ-นามสกุล ตามบัญชี')} />
     </div>
   );

@@ -8,6 +8,7 @@ import { BkPill, KV, Field, Area, SlipInput, QR, Countdown, Icon, Loading, copyT
 import { th, money, hhmm, pm, kdBreak, discText } from '../../i18n/format.js';
 import { kdRooms } from '../../utils/format.js';
 import { DOMAIN } from '../../components/PlatformHeader.jsx';
+import CheckedForm from '../../components/CheckedForm.jsx';
 import { LineConnected } from './SiteLine.jsx';
 import PayMethods from '../../components/PayMethods.jsx';
 import { BookingTerms, PlaceBox, mapLink } from '../../components/BookingTerms.jsx';
@@ -30,6 +31,7 @@ export function ReservationCard({ site, b, actions, onChange }) {
   const [slip, setSlip] = useState(null);
   const [tax, setTax] = useState({ name: '', taxId: '', phone: b.phone, branch: curLang() === 'th' ? HEAD_OFFICE : '', address: '' });
   const [busy, setBusy] = useState(false);
+  const [noSlip, setNoSlip] = useState(false); // กดส่งโดยยังไม่แนบสลิป
   const run = async (fn, okMsg) => { setBusy(true); try { const r = await fn(); toast(r?.sent ? t('{0} · แจ้งทาง {1}', [okMsg, r.sent]) : okMsg); onChange(); } catch (x) { toast(x.message, true); } finally { setBusy(false); } };
   const kd = b.keyDep || {};
   const kdIn = kd.mode === 'online' && kd.amount > 0 ? kd.amount : 0; // เงินประกันที่รวมอยู่ในยอดชำระตอนจอง
@@ -50,7 +52,8 @@ export function ReservationCard({ site, b, actions, onChange }) {
         <div className="stack"><b>{tx('แนบสลิปการชำระ {0}', [money(b.payNow)])}</b>
           <PayMethods s={s} amount={b.payNow} name={site.name} qrSize={140} />
           <SlipInput value={slip} onChange={setSlip} />
-          <button className="btn" disabled={busy || !slip} onClick={() => run(() => publicApi.sendSlip(site.slug, b.token, slip), t('ส่งสลิปแล้ว รอที่พักตรวจสอบ'))}>{t('ส่งสลิป')}</button>
+          {noSlip && !slip && <span className="fld-err" role="alert">{t('กรุณาแนบรูปสลิปก่อนกดส่ง')}</span>}
+          <button className="btn" disabled={busy} onClick={() => (!slip ? (setNoSlip(true), toast(t('กรุณาแนบรูปสลิปก่อนกดส่ง'), true)) : run(() => publicApi.sendSlip(site.slug, b.token, slip), t('ส่งสลิปแล้ว รอที่พักตรวจสอบ')))}>{t('ส่งสลิป')}</button>
         </div>
       )}
       {st === 'paid_review' && <p className="muted">{t('ที่พักได้รับสลิปแล้ว กำลังตรวจสอบ เราจะแจ้งผลให้ทราบ')}</p>}
@@ -79,16 +82,16 @@ export function ReservationCard({ site, b, actions, onChange }) {
 
       {actions && !b.taxReq && st !== 'cancelled' && (
         <details className="box"><summary style={{ cursor: 'pointer', fontWeight: 600 }}>{t('ขอใบกำกับภาษี')}</summary>
-          <form className="stack-sm" onSubmit={(e) => { e.preventDefault(); run(() => publicApi.taxRequest(site.slug, b.token, tax), t('ส่งคำขอใบกำกับภาษีแล้ว')); }}>
+          <CheckedForm className="stack-sm" onSubmit={() => { run(() => publicApi.taxRequest(site.slug, b.token, tax), t('ส่งคำขอใบกำกับภาษีแล้ว')); }}>
             <div className="grid">
               <Field label={t('ชื่อผู้ซื้อ / บริษัท')} value={tax.name} onChange={(e) => setTax({ ...tax, name: e.target.value })} required />
-              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} value={tax.taxId} onChange={(e) => setTax({ ...tax, taxId: e.target.value })} required inputMode="numeric" maxLength={13} />
+              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} value={tax.taxId} onChange={(e) => setTax({ ...tax, taxId: e.target.value })} required inputMode="numeric" maxLength={13} pattern="[0-9]{13}" title={t('ต้องเป็นตัวเลข 13 หลัก')} />
               <Field label={t('เบอร์โทร')} type="tel" value={tax.phone} onChange={(e) => setTax({ ...tax, phone: e.target.value })} />
               <Field label={t('สาขา')} placeholder={t('สำนักงานใหญ่')} value={tax.branch} onChange={(e) => setTax({ ...tax, branch: e.target.value })} />
             </div>
             <Area label={t('ที่อยู่')} value={tax.address} onChange={(e) => setTax({ ...tax, address: e.target.value })} required />
             <button className="btn sec" style={{ justifySelf: 'start' }} disabled={busy}>{t('ส่งคำขอ')}</button>
-          </form>
+          </CheckedForm>
         </details>
       )}
       {b.taxReq && st !== 'cancelled' && <p className="muted sm">{t('ส่งคำขอใบกำกับภาษีแล้ว ที่พักจะออกเอกสารให้')}</p>}

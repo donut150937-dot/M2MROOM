@@ -7,6 +7,7 @@ import { Field, Area, Check, KV, SlipInput, QR, Countdown, Icon, Loading, LinePr
 import { useToast } from '../../context/ToastContext.jsx';
 import { getHoldKey, releaseHold, parkHold } from './SiteLayout.jsx';
 import { RefundAccFields } from '../../components/RefundAcc.jsx';
+import CheckedForm, { FormNote } from '../../components/CheckedForm.jsx';
 import RoomQty from '../../components/RoomQty.jsx';
 import PayMethods, { hasPay } from '../../components/PayMethods.jsx';
 import { LINE_RESULT, saveDraft, takeDraft, lineResult, firstNotice, clearLineState } from '../../utils/lineConnect.js';
@@ -18,25 +19,6 @@ import { BookingTerms } from '../../components/BookingTerms.jsx';
 import { curLang, t, tx } from '../../i18n/index.js';
 
 const HEAD_OFFICE = 'สำนักงานใหญ่'; // ข้อมูลที่ไปอยู่บนใบกำกับภาษี (ไทยเสมอ) · ภาษาอื่นเว้นว่าง = ระบบใส่ให้
-
-// รายการที่ยังกรอกไม่ครบ/ไม่ถูกต้อง [{label, el}] — แสดงข้างปุ่มยืนยัน แทนการเด้งขึ้นไปที่ช่องนั้นเองโดยลูกค้าไม่รู้ว่าเกิดอะไรขึ้น
-function findMissing(form, f, nt) {
-  if (!form) return [];
-  const out = [...form.elements].filter((x) => x.willValidate && !x.checkValidity()).map((el) => {
-    const label = (el.labels?.[0]?.textContent || '').trim();
-    return { el, label: el.value && el.type !== 'checkbox' ? t('{0} ไม่ถูกต้อง', [label]) : label };
-  });
-  const lineOk = f.viaLine && (!nt.lineLogin || !!f.lineToken), box = form.querySelector('#book-notify');
-  if (f.viaLine && !lineOk) out.push({ el: box, label: t('กดเข้าสู่ระบบด้วย LINE (หรือเอาติ๊ก LINE ออก)') });
-  else if (nt.email && f.viaEmail && !f.email.trim() && !lineOk) out.push({ el: form.querySelector('input[type=email]'), label: nt.line ? t('อีเมล (หรือเข้าสู่ระบบด้วย LINE)') : t('อีเมล') });
-  else if ((nt.email || nt.line) && !f.viaEmail && !lineOk) out.push({ el: box, label: t('เลือกช่องทางรับรหัสการจอง') });
-  return out;
-}
-function goTo(el) {
-  const d = el.closest('details'); if (d) d.open = true;
-  el.scrollIntoView({ block: 'center' });
-  if (el.matches('input,select,textarea')) el.focus({ preventScroll: true });
-}
 
 export default function SiteBook() {
   const { site } = useOutletContext();
@@ -70,12 +52,9 @@ export default function SiteBook() {
     const k = setTimeout(() => saveDraft(slug, path, f), 400);
     return () => clearTimeout(k);
   }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [tried, setTried] = useState(false); // กดยืนยันแล้วแต่ยังกรอกไม่ครบ → บอกรายการที่ขาดข้างปุ่ม
-  const [miss, setMiss] = useState([]);
   const [fail, setFail] = useState('');
   const [netErr, setNetErr] = useState(false);
-  const formRef = useRef(null), againRef = useRef(null), busyRef = useRef(false);
-  useEffect(() => { if (tried) setMiss(findMissing(formRef.current, f, nt)); }, [tried, f]); // eslint-disable-line react-hooks/exhaustive-deps
+  const againRef = useRef(null), busyRef = useRef(false);
   // ผลจากหน้าต่าง LINE (แท็บ/หน้าต่างอื่น) → อัปเดตทันที
   useEffect(() => {
     const on = (e) => {
@@ -206,10 +185,7 @@ export default function SiteBook() {
 
   const removeRoom = (id) => nav(`/h/${slug}/book?ci=${ci}&co=${co}&g=${g}&rooms=${ids.filter((x) => x !== id).join(',')}`);
   const submit = async (e) => {
-    e.preventDefault(); setFail(''); setTried(true);
-    const lack = findMissing(formRef.current, f, nt);
-    setMiss(lack);
-    if (lack.length) return;
+    e.preventDefault(); setFail('');
     clearTimeout(againRef.current); busyRef.current = true; setBusy(true);
     // เชื่อม LINE แล้วแต่ไม่ได้กรอกอีเมล = ส่งทาง LINE อย่างเดียว
     const send = () => publicApi.book(slug, { holdKey: getHoldKey(), ci, co, guests: g, ...f, viaEmail: f.viaEmail && !!f.email.trim(), slip });
@@ -231,6 +207,13 @@ export default function SiteBook() {
       setFail(x.message); toast(x.message, true);
     } finally { busyRef.current = false; setBusy(false); }
   };
+  // เงื่อนไขนอกเหนือจากช่องกรอก (ช่องที่ required ตรวจใน CheckedForm)
+  const lineOk = f.viaLine && (!nt.lineLogin || !!f.lineToken), needMail = nt.email && f.viaEmail && !lineOk;
+  const extra = [
+    f.viaLine && !lineOk && { id: 'book-notify', msg: t('กรุณากดปุ่ม “เข้าสู่ระบบด้วย LINE” (หรือเอาติ๊ก LINE ออก)') },
+    !f.viaLine && !f.viaEmail && (nt.email || nt.line) && { id: 'book-notify', msg: t('กรุณาเลือกช่องทางรับรหัสการจองอย่างน้อย 1 ช่องทาง') },
+    quote.capacity < g && { id: 'book-cap', msg: t('กรุณาเลือกห้องเพิ่ม ห้องที่เลือกพักได้ {0} ท่าน แต่ระบุผู้เข้าพัก {1} ท่าน', [quote.capacity, g]) },
+  ].filter(Boolean);
   const many = quote.lines.length > 1, room1 = quote.lines[0].roomId;
   const kd = quote.keyDeposit, picked = quote.extras.filter((x) => x.qty > 0);
 
@@ -243,12 +226,13 @@ export default function SiteBook() {
       </div>
       <div className="steps" style={{ marginTop: 12 }}><span className="pill bk-checked_out">{t('1 เลือกห้อง ✓')}</span><span className="pill bk-confirmed">{t('2 ข้อมูลและชำระเงิน')}</span><span className="pill bk-checked_out">{t('3 ยืนยัน')}</span></div>
 
-      <form className={'row' + (miss.length ? ' tried' : '')} style={{ alignItems: 'flex-start', gap: 24 }} ref={formRef} noValidate onSubmit={submit}>
+      <p className="sm muted" style={{ marginBottom: 8 }}>{tx('ช่องที่มี {0} ต้องกรอก', [<span className="req">*</span>])}</p>
+      <CheckedForm className="row" style={{ alignItems: 'flex-start', gap: 24 }} bar extra={extra} onSubmit={submit}>
         <div className="stack" style={{ flex: '999 1 480px', minWidth: 0 }}>
           <div className="card stack"><h2 style={{ fontSize: 20 }}>{t('ข้อมูลผู้จอง')}</h2>
             <div className="grid"><Field label={t('ชื่อ')} value={f.fname} onChange={set('fname')} required autoComplete="given-name" /><Field label={t('นามสกุล')} value={f.lname} onChange={set('lname')} required autoComplete="family-name" /></div>
             <div className="grid"><Field label={t('เบอร์โทรศัพท์ (ใช้ค้นหาการจอง)')} type="tel" value={f.phone} onChange={set('phone')} required /></div>
-            <Field label={t('อีเมล')} type="email" value={f.email} onChange={set('email')} />
+            <Field label={t('อีเมล')} type="email" value={f.email} onChange={set('email')} required={needMail} data-need={nt.line ? t('กรุณากรอกอีเมล หรือเข้าสู่ระบบด้วย LINE ด้านล่าง เพื่อรับรหัสการจอง') : undefined} />
             <Area label={t('คำขอพิเศษ')} value={f.note} onChange={set('note')} placeholder={t('เช่น ขอห้องติดกัน, มาถึงดึก')} />
           </div>
 
@@ -288,6 +272,7 @@ export default function SiteBook() {
                 <span className="sm" style={f.lineName ? { color: '#06893B', fontWeight: 600 } : { color: 'var(--muted)' }}>{f.lineName ? <>{tx('✓ เชื่อมต่อแล้ว: {0}{1}', [f.linePic ? <LineProfile name={f.lineName} pic={f.linePic} size={24} /> : f.lineName, nt.lineLogin ? '' : t(' (จำลอง LINE Login)')])}</> : t('ยังไม่เชื่อมต่อ')}</span>
               </div>
             </>}
+            <FormNote id="book-notify" />
             {!nt.email && !nt.line && <p className="muted">{t('ที่พักนี้ยังไม่เปิดการแจ้งเตือนออนไลน์ กรุณาบันทึกรหัสการจองไว้ในหน้าถัดไป')}</p>}
           </div>
 
@@ -295,7 +280,7 @@ export default function SiteBook() {
             <Check label={s.invoiceVat ? t('ขอใบกำกับภาษีเต็มรูป') : t('ขอใบเสร็จรับเงินเต็มรูป')} checked={f.wantTax} onChange={set('wantTax')} />
             <div className="grid">
               <Field label={t('ชื่อผู้ซื้อ / บริษัท')} value={f.tax.name} onChange={setTax('name')} required={f.wantTax} />
-              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} inputMode="numeric" maxLength={13} value={f.tax.taxId} onChange={setTax('taxId')} required={f.wantTax && !!s.invoiceVat} pattern={s.invoiceVat ? '[0-9]{13}' : undefined} />
+              <Field label={t('เลขประจำตัวผู้เสียภาษี (13 หลัก)')} inputMode="numeric" maxLength={13} value={f.tax.taxId} onChange={setTax('taxId')} required={f.wantTax && !!s.invoiceVat} pattern={s.invoiceVat ? '[0-9]{13}' : undefined} title={t('ต้องเป็นตัวเลข 13 หลัก')} />
               <Field label={t('เบอร์โทร')} type="tel" value={f.tax.phone} onChange={setTax('phone')} />
               <Field label={t('สาขา')} placeholder={t('สำนักงานใหญ่')} value={f.tax.branch} onChange={setTax('branch')} />
             </div>
@@ -329,21 +314,17 @@ export default function SiteBook() {
             </div>
           ))}
           {picked.map((x) => <KV key={x.id} k={<>+ {x.name}{x.qty > 1 && ' × ' + x.qty}{many && <span className="muted sm" style={{ display: 'block' }}>{quote.lines.filter((l) => x.rooms[l.roomId]).map((l) => t('ห้อง {0}', [l.number]) + (x.rooms[l.roomId] > 1 ? ' × ' + x.rooms[l.roomId] : '')).join(', ')}</span>}</>}>{money(x.amount)}</KV>)}
-          {quote.capacity < g && <div className="banner" style={{ background: '#FBE7C2', color: '#5b3a00', margin: 0, fontSize: 14 }}>{tx('ห้องที่เลือกรองรับ {0} ท่าน (คุณระบุ {1} ท่าน) {2}', [quote.capacity, g, <Link to={back}>{t('เพิ่มห้อง')}</Link>])}</div>}
+          {quote.capacity < g && <div id="book-cap" className="banner" style={{ background: '#FBE7C2', color: '#5b3a00', margin: 0, fontSize: 14 }}>{tx('ห้องที่เลือกรองรับ {0} ท่าน (คุณระบุ {1} ท่าน) {2}', [quote.capacity, g, <Link to={back}>{t('เพิ่มห้อง')}</Link>])}</div>}
           {quote.saved > 0 && <><KV k={t('ราคาปกติ')}><s className="was">{money(quote.total + quote.saved)}</s></KV><KV k={t('ส่วนลด')}><b className="cuttxt">-{money(quote.saved)}</b></KV></>}
           <div className="kv" style={{ fontSize: 19, fontWeight: 700 }}><span>{t('ยอดรวม')}</span><span>{money(quote.total)}</span></div>
           {kd.online > 0 && <KV k={t('{0} (ได้คืน)', [kd.label])}>{money(kd.online)}</KV>}
           {(s.depositPct < 100 || kd.online > 0) && <><KV k={t('ชำระตอนนี้')}><b>{money(quote.payNow)}</b></KV>{quote.payAtHotel > 0 && <KV k={t('ชำระที่ที่พัก')}>{money(quote.payAtHotel)}</KV>}</>}
           <BookingTerms s={s} />
           <Check label={t('ยอมรับเงื่อนไขการจอง')} checked={f.accept} onChange={set('accept')} required />
-          {(miss.length > 0 || fail) && <div className="missbox" role="alert">
-            {miss.length > 0 ? <><b>{t('ยังจองไม่ได้ · กรอกให้ครบก่อน')}</b><span className="sm">{t('แตะรายการเพื่อไปกรอก')}</span>
-              {miss.map((m) => <button key={m.label} type="button" onClick={() => goTo(m.el)}>{m.label} →</button>)}</>
-              : <><b>{t('จองไม่สำเร็จ')}</b><span>{fail}</span></>}
-          </div>}
+          {fail && <div className="missbox" role="alert"><b>{t('จองไม่สำเร็จ')}</b><span>{fail}</span></div>}
           <button className="btn block" style={{ minHeight: 50 }} disabled={busy || xb}>{tx('ยืนยันการจอง {0} ห้อง', [quote.lines.length])}</button>
         </aside>
-      </form>
+      </CheckedForm>
       {lw && <div className="ov alert-ov">
         <div className="alertbox" role="alertdialog" aria-modal="true" aria-label={t('กำลังเชื่อมต่อ LINE')}>
           <span className="alert-ic" style={{ background: '#06C755' }} aria-hidden="true">L</span>
