@@ -30,7 +30,7 @@ import { mergeLineSettings, maskLine, testWith, lineCallbackUrl, isFriend } from
 import leaseRoutes from './lease.routes.js';
 import { leaseSum } from '../services/leases.js';
 import { backable, cancelBack, overPaid, cancelOut, overOut, histOut } from '../services/refunds.js';
-import { cashDay } from '../services/cashday.js';
+import { cashDay, LATE_PAY } from '../services/cashday.js';
 
 const r = Router();
 r.use(authenticate, requireRole('owner', 'operator'), loadTenant);
@@ -350,9 +350,11 @@ r.get('/revenue', requireActive, requirePerm('revenue'), ah(async (req, res) => 
 r.get('/cash', requireActive, ah(async (req, res) => {
   const full = can(req.user, 'revenue'), d = today();
   if (!full && !can(req.user, 'payments')) throw forbidden();
-  const day = full && isDate(req.query.d) && req.query.d <= d ? req.query.d : d, out = await cashDay(prisma, req.tenant.id, day);
+  // พนักงานดูได้เฉพาะวันนี้ · หลังเที่ยงคืนถึงเช้า ดูของเมื่อวานได้ด้วย (เงินที่เพิ่งรับนับเป็นของเมื่อวาน)
+  const min = full ? '' : hhmm(new Date()) < LATE_PAY ? addDays(d, -1) : d, q = req.query.d;
+  const day = isDate(q) && q <= d && q >= min ? q : d, out = await cashDay(prisma, req.tenant.id, day);
   if (!full) { out.ota = out.ota.map(({ net, ...x }) => x); delete out.totals.otaNet; delete out.totals.otaWait; } // eslint-disable-line no-unused-vars
-  res.json({ ...out, today: d, full });
+  res.json({ ...out, today: d, min, full });
 }));
 
 async function getBooking(req) {
