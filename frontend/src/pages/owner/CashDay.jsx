@@ -67,7 +67,7 @@ export default function CashDay() {
   const go = (d) => setSp(d === c.today ? {} : { d });
   // เปิดรายการได้เฉพาะผู้มีสิทธิ์ดูการจอง / ห้องรายเดือน
   const openRow = (x) => (can(user, x.kind === 'lease' ? 'leases' : 'bookings_view') ? setOpen(x) : toast('ไม่มีสิทธิ์เปิดดูรายการนี้', true));
-  const p = { day: c.day, onOpen: openRow, onSlip: setSlip }, t = c.totals, isToday = c.day === c.today, day = isToday ? 'วันนี้' : 'วันนั้น';
+  const p = { day: c.day, onOpen: openRow, onSlip: setSlip }, t = c.totals, isToday = c.day === c.today, day = isToday ? 'วันนี้' : 'วันนั้น', dayName = isToday ? 'วันนี้' : thShort(c.day);
   const ways = c.ways.filter((w) => w.key !== 'card' || w.nIn || w.nOut), inWay = (w) => c.ins.filter((x) => w.methods.includes(x.method));
   const empty = !c.ins.length && !c.outs.length && !c.ota.length;
   return (
@@ -88,17 +88,18 @@ export default function CashDay() {
       {!c.full && !isToday && <div className="noprint" style={{ marginBottom: 14 }}><button className="btn sec sm" onClick={() => setSp({})}>กลับไปวันนี้</button></div>}
       <div className="stack">
         <div className="card stack">
-          <div className="kpi"><span className="muted">{isToday ? 'วันนี้' : thShort(c.day)} เงินเข้าที่พักสุทธิ</span><span className="v" style={{ fontSize: 36, color: t.net < 0 ? 'var(--danger)' : 'var(--brand)' }}>{money(t.net)}</span><span className="muted sm">รับ {money(t.in)} ({c.ins.length} รายการ) − คืนลูกค้า {money(t.out)} ({c.outs.length} รายการ)</span></div>
-          <div className="grid-s">
-            <div className="box kpi"><span className="muted">ค่าห้อง{c.ins.some((x) => x.extras && x.room) && ' / รายการเสริม'}</span><span className="v">{money(t.roomIn - t.roomOut)}</span><span className="muted sm">{t.roomOut > 0 ? `รับ ${money(t.roomIn)} − คืน ${money(t.roomOut)}` : 'เงินของที่พัก'}</span></div>
-            <div className="box kpi"><span className="muted">เงินประกัน</span><span className="v">{money(t.depIn - t.depOut)}</span><span className="muted sm">รับ {money(t.depIn)} − คืน {money(t.depOut)} · เงินของลูกค้า ไม่ใช่รายได้</span></div>
+          {/* ยอดเต็มทั้งรับและคืน · หักกันเฉพาะช่องสุดท้าย */}
+          <div className="cash3">
+            <div><span className="muted">{dayName} เงินเข้าที่พัก</span><b style={{ color: 'var(--brand)' }}>{money(t.in)}</b><span className="muted sm">{t.depIn > 0 ? `ค่าห้อง ${money(t.roomIn)} + เงินประกัน ${money(t.depIn)}` : `${c.ins.length} รายการ`}</span></div>
+            <div><span className="muted">คืนเงินประกัน{isToday ? 'วันนี้' : ''}</span><b>{money(t.depOut)}</b><span className="muted sm">{c.outs.filter((x) => x.dep).length} รายการ</span></div>
+            <div><span className="muted">ยอดสุทธิ</span><b style={t.net < 0 ? { color: 'var(--danger)' } : undefined}>{money(t.net)}</b><span className="muted sm">เงินเข้า − คืนเงินประกัน{t.roomOut > 0 && ` − คืนค่าห้อง ${money(t.roomOut)}`}</span></div>
           </div>
+          {t.net < 0 && <span className="sm">ยอดสุทธิติดลบ เพราะ{day}คืนเงินให้ลูกค้ามากกว่าที่รับเข้ามา · เงินประกันที่คืนมักรับไว้ตั้งแต่วันก่อน</span>}
           {!empty && <table className="cashtbl">
-            <thead><tr><th scope="col">รับทาง</th><th scope="col">ค่าห้อง</th><th scope="col">เงินประกัน</th><th scope="col">คืนลูกค้า</th><th scope="col">คงเหลือ</th></tr></thead>
-            <tbody>{ways.map((w) => <tr key={w.key}><th scope="row">{WAY[w.key]}</th><td>{money(w.roomIn)}</td><td>{money(w.depIn)}</td><td>{money(-w.out)}</td><td><b>{money(w.in - w.out)}</b></td></tr>)}</tbody>
-            <tfoot><tr><th scope="row">รวม</th><td>{money(t.roomIn)}</td><td>{money(t.depIn)}</td><td>{money(-t.out)}</td><td>{money(t.net)}</td></tr></tfoot>
+            <thead><tr><th scope="col">แยกตามวิธี</th><th scope="col">ค่าห้อง</th><th scope="col">เงินประกัน</th><th scope="col">รวมเงินเข้า</th><th scope="col">คืนลูกค้า</th></tr></thead>
+            <tbody>{ways.map((w) => <tr key={w.key}><th scope="row">{WAY[w.key]}</th><td>{money(w.roomIn)}</td><td>{money(w.depIn)}</td><td><b>{money(w.in)}</b></td><td>{money(w.out)}</td></tr>)}</tbody>
+            <tfoot><tr><th scope="row">รวม</th><td>{money(t.roomIn)}</td><td>{money(t.depIn)}</td><td>{money(t.in)}</td><td>{money(t.out)}</td></tr></tfoot>
           </table>}
-          {ways.filter((w) => w.in < w.out).map((w) => <span key={w.key} className="sm">{WAY[w.key]}ติดลบ เพราะ{day}คืนลูกค้า {money(w.out)} มากกว่าที่รับเข้ามา {money(w.in)} · เงินที่คืนมักเป็นเงินประกันที่รับไว้ตั้งแต่วันก่อน</span>)}
           {t.lease > 0 && <span className="muted sm">ในยอดรับ เป็นของห้องรายเดือน {money(t.lease)}</span>}
         </div>
         {empty && <div className="card empty">{day}ยังไม่มีการรับหรือคืนเงิน</div>}

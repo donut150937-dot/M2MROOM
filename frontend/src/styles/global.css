@@ -407,6 +407,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 /* สรุปเงินรายวัน */
 .cashrow{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;padding:10px 0;border-top:1px solid var(--soft);align-items:start}
 .cashstay{color:#8A4B00;font-weight:600}
+.cash3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.cash3>div{display:grid;gap:4px;align-content:start;border:1px solid var(--line2);border-radius:12px;padding:14px 16px}.cash3 b{font-size:32px;line-height:1.25;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.cash3{gap:6px}.cash3>div{padding:10px 8px;grid-template-rows:subgrid;grid-row:span 3}.cash3 b{font-size:20px}.cash3 .muted{font-size:12.5px}}
 .cashtbl{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.cashtbl th,.cashtbl td{padding:9px 6px;border-top:1px solid var(--soft);text-align:right;font-weight:400;white-space:nowrap}
 .cashtbl th:first-child{text-align:left;padding-left:0;white-space:normal}.cashtbl td:last-child,.cashtbl th:last-child{padding-right:0}.cashtbl thead th{border-top:0;color:var(--muted);font-size:14px}.cashtbl tfoot th,.cashtbl tfoot td{font-weight:700;border-top:2px solid var(--line2)}
 @media(max-width:480px){.cashtbl{font-size:13px}.cashtbl thead th{font-size:12px}.cashtbl th,.cashtbl td{padding:8px 3px}}
