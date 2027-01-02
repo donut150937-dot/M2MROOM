@@ -17,7 +17,7 @@ async function load(db, tenantId, day, waits) {
   return Promise.all([
     bIds.length ? db.booking.findMany({
       where: { id: { in: bIds }, tenantId },
-      select: { id: true, code: true, name: true, status: true, noRefund: true, source: true, slip: true, deposit: true, createdAt: true, total: true, extras: true, pays: true, keyDep: true, hist: true, ota: true, items: { orderBy: { sort: 'asc' }, select: { room: { select: { number: true } } } } },
+      select: { id: true, code: true, name: true, status: true, noRefund: true, source: true, slip: true, deposit: true, createdAt: true, checkin: true, total: true, extras: true, pays: true, keyDep: true, hist: true, ota: true, items: { orderBy: { sort: 'asc' }, select: { room: { select: { number: true } } } } },
     }) : [],
     lIds.length ? db.lease.findMany({ where: { id: { in: lIds }, tenantId }, select: { ...L, deposit: true } }) : [],
     pIds.length ? db.leaseBill.findMany({ where: { id: { in: pIds }, tenantId }, select: { id: true, month: true, kind: true, pays: true, lease: { select: L } } }) : [],
@@ -36,7 +36,7 @@ export async function cashDay(db, tenantId, day) {
     if (!same) list.push(row);
   };
   for (const b of bookings) {
-    const kd = b.keyDep, who = { kind: 'booking', id: b.id, code: b.code, name: b.name, rooms: b.items.map((i) => i.room?.number || '').filter(Boolean).join(', '), cancelled: b.status === 'cancelled', extras: (b.extras || []).length > 0, depName: kd?.label || 'เงินประกัน' };
+    const kd = b.keyDep, who = { kind: 'booking', id: b.id, code: b.code, name: b.name, stay: b.checkin, rooms: b.items.map((i) => i.room?.number || '').filter(Boolean).join(', '), cancelled: b.status === 'cancelled', extras: (b.extras || []).length > 0, depName: kd?.label || 'เงินประกัน' };
     const back = cancelBack(b);
     if (back?.state === 'wait' && (now || back.at === day)) waits.push({ ...who, amount: back.amount, at: back.at, claim: back.claim });
     if (back?.state === 'void') continue;
@@ -67,9 +67,9 @@ export async function cashDay(db, tenantId, day) {
   ins.sort(byTime); outs.sort(byTime); ota.sort(byTime);
   const sum = (l, f = (x) => x.amount) => l.reduce((a, x) => a + f(x), 0), way = (l, ms) => l.filter((x) => ms.includes(x.method));
   // พร้อมเพย์ = เงินโอน
-  const ways = [['cash', ['cash']], ['transfer', ['transfer', 'promptpay']], ['card', ['card']]].map(([k, ms]) => ({ key: k, methods: ms, in: sum(way(ins, ms)), out: sum(way(outs, ms)), nIn: way(ins, ms).length, nOut: way(outs, ms).length }));
+  const ways = [['cash', ['cash']], ['transfer', ['transfer', 'promptpay']], ['card', ['card']]].map(([k, ms]) => ({ key: k, methods: ms, in: sum(way(ins, ms)), out: sum(way(outs, ms)), roomIn: sum(way(ins, ms), (x) => x.room), depIn: sum(way(ins, ms), (x) => x.dep), nIn: way(ins, ms).length, nOut: way(outs, ms).length }));
   return {
     day, ins, outs, ota, waits, old, ways,
-    totals: { in: sum(ins), out: sum(outs), net: sum(ins) - sum(outs), depIn: sum(ins, (x) => x.dep), depOut: sum(outs, (x) => x.dep), lease: sum(ins.filter((x) => x.kind === 'lease')), otaNet: r2(sum(ota, (x) => x.net || 0)), otaWait: ota.filter((x) => x.net == null).length },
+    totals: { in: sum(ins), out: sum(outs), net: sum(ins) - sum(outs), roomIn: sum(ins, (x) => x.room), roomOut: sum(outs, (x) => x.room), depIn: sum(ins, (x) => x.dep), depOut: sum(outs, (x) => x.dep), lease: sum(ins.filter((x) => x.kind === 'lease')), otaNet: r2(sum(ota, (x) => x.net || 0)), otaWait: ota.filter((x) => x.net == null).length },
   };
 }
